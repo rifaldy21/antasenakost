@@ -60,6 +60,14 @@ export const revenue = [
   { m: 'Jul', v: 55.1 }, { m: 'Agu', v: 57.4 }, { m: 'Sep', v: 58.0 }, { m: 'Okt', v: 60.3 }, { m: 'Nov', v: 60.6 }, { m: 'Des', v: 64.2 },
 ];
 
+/** Pendapatan per properti (Rp juta). Jumlah kedua properti = `revenue`. */
+export const revenueByProp: Record<string, number[]> = {
+  BGR: [34.2, 35.6, 36.0, 37.4, 37.6, 39.8],
+  CLD: [20.9, 21.8, 22.0, 22.9, 23.0, 24.4],
+};
+export const revenueTarget: Record<string, number> = { BGR: 42, CLD: 26 };
+export const revenueFor = (ids: string[]) => revenue.map((r, i) => ({ m: r.m, v: Math.round(ids.reduce((s, id) => s + (revenueByProp[id]?.[i] ?? 0), 0) * 10) / 10 }));
+
 export const revenueReport = [
   { month: 'Oktober', rent: 55.8, electricity: 3.2, water: 0.8, lateFee: 0.3, other: 0.2 },
   { month: 'November', rent: 56.1, electricity: 3.2, water: 0.8, lateFee: 0.4, other: 0.1 },
@@ -67,10 +75,11 @@ export const revenueReport = [
 ];
 
 export const agenda = [
-  { t: '09.00', what: 'Check-in Nadia Putri', where: 'Kamar 302 · Bogor', href: '/checkin' },
-  { t: '13.00', what: 'Check-out Rizky Hidayat', where: 'Kamar 107 · Ciledug', href: '/checkin' },
-  { t: '15.00', what: 'Verifikasi 2 bukti transfer', where: 'Tagihan Desember', href: '/tagihan' },
-  { t: '16.00', what: 'Check-in tenant baru', where: 'Kamar 118 · Bogor', href: '/checkin' },
+  { t: '09.00', what: 'Check-in Nadia Putri', where: 'Kamar 302 · Bogor', href: '/checkin', propertyId: 'BGR' },
+  { t: '13.00', what: 'Check-out Rizky Hidayat', where: 'Kamar 107 · Ciledug', href: '/checkin', propertyId: 'CLD' },
+  { t: '15.00', what: 'Verifikasi 2 bukti transfer', where: 'Tagihan Desember · Bogor', href: '/tagihan', propertyId: 'BGR' },
+  { t: '16.00', what: 'Check-in tenant baru', where: 'Kamar 118 · Bogor', href: '/checkin', propertyId: 'BGR' },
+  { t: '17.00', what: 'Serah terima kunci kamar 109', where: 'Kamar 109 · Ciledug', href: '/checkin', propertyId: 'CLD' },
 ];
 
 export const users = [
