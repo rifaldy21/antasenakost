@@ -1,23 +1,31 @@
 'use client';
 import { useState } from 'react';
-import { rooms, tenants } from '@/lib/data';
+import { properties, rooms, tenants } from '@/lib/data';
+import PropertyFilter from '@/components/PropertyFilter';
 import { rupiah } from '@/lib/format';
 import { Badge, PageHead } from '@/components/ui';
 import { useRole } from '@/components/RoleProvider';
 
 const steps = ['Pilih kamar', 'Data tenant', 'Detail kontrak', 'Tanda tangan'];
 const expiring = [
-  { name: 'Rizky Hidayat', room: '107', date: '20-12-2026' },
-  { name: 'Bayu Santoso', room: '203', date: '28-12-2026' },
-  { name: 'Citra Maharani', room: '115', date: '02-01-2027' },
-  { name: 'Yoga Firmansyah', room: '306', date: '05-01-2027' },
+  { name: 'Rizky Hidayat', room: '107', date: '20-12-2026', propertyId: 'CLD' },
+  { name: 'Bayu Santoso', room: '203', date: '28-12-2026', propertyId: 'BGR' },
+  { name: 'Citra Maharani', room: '115', date: '02-01-2027', propertyId: 'CLD' },
+  { name: 'Yoga Firmansyah', room: '306', date: '05-01-2027', propertyId: 'BGR' },
 ];
 
-export default function Booking() {
+export default function Booking({ searchParams }: { searchParams: { p?: string } }) {
   const { def, can } = useRole();
-  const available = rooms.filter((r) => r.status === 'Available' && def.scope.includes(r.propertyId));
+  const sel = searchParams.p && def.scope.includes(searchParams.p) ? searchParams.p : 'all';
+  const ids = sel === 'all' ? def.scope : [sel];
+  const options = properties.filter((p) => def.scope.includes(p.id)).map((p) => ({ id: p.id, name: p.name }));
+  const filter = <PropertyFilter options={options} value={sel} />;
+  const pname = (id: string) => (id === 'BGR' ? 'Bogor' : 'Ciledug');
+  const myExpiring = expiring.filter((e) => ids.includes(e.propertyId));
+  const bookable = ids.filter((id) => can('booking.create', id));
+  const available = rooms.filter((r) => r.status === 'Available' && bookable.includes(r.propertyId));
   const [step, setStep] = useState(0);
-  const [room, setRoom] = useState(available[0]?.no ?? '');
+  const [room, setRoom] = useState(available[0] ? available[0].propertyId + available[0].no : '');
   const [tenant, setTenant] = useState('Nadia Putri');
   const [months, setMonths] = useState(12);
   const [start, setStart] = useState('2027-01-01');
@@ -25,26 +33,27 @@ export default function Booking() {
   const [fee, setFee] = useState(500_000);
   const [discount, setDiscount] = useState(0);
   const [done, setDone] = useState(false);
-  const r = available.find((x) => x.no === room) ?? available[0];
+  const r = available.find((x) => x.propertyId + x.no === room) ?? available[0];
   const rent = r ? r.monthly : 0;
   const end = (() => { const d = new Date(start); d.setMonth(d.getMonth() + months); return d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }); })();
   const firstPay = rent - discount + deposit - fee;
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
 
-  if (!can('booking.create')) {
-    const contracts = tenants.filter((t) => def.scope.includes(t.propertyId) && (t.status === 'Active' || t.status === 'Reserved'));
+  if (!bookable.length) {
+    const contracts = tenants.filter((t) => ids.includes(t.propertyId) && (t.status === 'Active' || t.status === 'Reserved'));
     return (
       <>
-        <PageHead title="Kontrak" sub="Kontrak sewa di seluruh properti"><span className="readonly">Mode lihat · {def.label}</span></PageHead>
+        <PageHead title="Kontrak" sub={sel === 'all' ? 'Kontrak sewa di seluruh properti' : `Kontrak sewa di ${options.find((o) => o.id === sel)?.name}`}>{filter}<span className="readonly">Mode lihat{can('booking.create') ? ' · tidak ada izin booking di properti ini' : ` · ${def.label}`}</span></PageHead>
         <section className="card table-wrap">
           <table>
             <thead><tr><th>Tenant</th><th>Kamar</th><th>Properti</th><th>Berakhir</th><th>Status</th></tr></thead>
-            <tbody>{contracts.map((t) => <tr key={t.id}><td style={{ fontWeight: 600 }}>{t.name}</td><td>{t.room}</td><td>{t.propertyId === 'BGR' ? 'Bogor' : 'Ciledug'}</td><td>{t.contractEnd}</td><td><Badge s={t.status === 'Reserved' ? 'Reserved' : 'Active'} /></td></tr>)}</tbody>
+            <tbody>{contracts.map((t) => <tr key={t.id}><td style={{ fontWeight: 600 }}>{t.name}</td><td>{t.room}</td><td>{pname(t.propertyId)}</td><td>{t.contractEnd}</td><td><Badge s={t.status === 'Reserved' ? 'Reserved' : 'Active'} /></td></tr>)}</tbody>
           </table>
         </section>
         <section className="card stack">
           <h2>Kontrak habis ≤ 30 hari</h2>
-          {expiring.map((e) => <div key={e.name} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}><span><b>{e.name}</b> · Kamar {e.room}</span><span className="muted">{e.date}</span></div>)}
+          {myExpiring.length === 0 && <p className="small muted" style={{ margin: 0 }}>Tidak ada.</p>}
+          {myExpiring.map((e) => <div key={e.name} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}><span><b>{e.name}</b> · Kamar {e.room} · {pname(e.propertyId)}</span><span className="muted">{e.date}</span></div>)}
         </section>
       </>
     );
@@ -52,17 +61,19 @@ export default function Booking() {
 
   return (
     <>
-      <PageHead title="Booking & Kontrak" sub="Booking tanpa bentrok, hold otomatis 24 jam, kontrak PDF siap ditandatangani" />
+      <PageHead title="Booking & Kontrak" sub="Booking tanpa bentrok, hold otomatis 24 jam, kontrak PDF siap ditandatangani">{filter}</PageHead>
+      {bookable.length < ids.length && <div className="alert small">Booking hanya bisa dibuat di {bookable.map(pname).join(', ')}. Properti lain dalam mode lihat.</div>}
       <ol className="steps" aria-label="Langkah">
         {steps.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>{i < step ? '✓ ' : ''}{i + 1}. {s}</li>)}
       </ol>
       <section className="grid g3" style={{ alignItems: 'start' }}>
         <div className="card span2 stack">
           {step === 0 && (<>
-            <h2>Pilih kamar yang tersedia</h2>
+            <h2>Pilih kamar yang tersedia{sel !== 'all' ? ` · ${pname(sel)}` : ''}</h2>
+            {available.length === 0 && <p className="muted" style={{ margin: 0 }}>Tidak ada kamar Available di properti ini.</p>}
             <div className="grid g3">
               {available.map((x) => (
-                <button key={x.propertyId + x.no} className="card" onClick={() => setRoom(x.no)} aria-pressed={room === x.no} style={{ textAlign: 'left', cursor: 'pointer', borderColor: room === x.no ? 'var(--wood)' : undefined, borderWidth: room === x.no ? 2 : 1 }}>
+                <button key={x.propertyId + x.no} className="card" onClick={() => setRoom(x.propertyId + x.no)} aria-pressed={r === x} style={{ textAlign: 'left', cursor: 'pointer', borderColor: r === x ? 'var(--wood)' : undefined, borderWidth: r === x ? 2 : 1 }}>
                   <b>Kamar {x.no}</b><div className="small muted">{x.propertyId === 'BGR' ? 'Bogor' : 'Ciledug'} · Lantai {x.floor} · {x.type}</div><div style={{ fontWeight: 700, marginTop: 6 }}>{rupiah(x.monthly)}/bulan</div>
                 </button>
               ))}
@@ -118,9 +129,10 @@ export default function Booking() {
           </aside>
           <aside className="card stack" aria-label="Kontrak akan habis">
             <h2>Kontrak habis ≤ 30 hari</h2>
-            {expiring.map((e) => (
+            {myExpiring.length === 0 && <p className="small muted" style={{ margin: 0 }}>Tidak ada.</p>}
+            {myExpiring.map((e) => (
               <div key={e.name} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}>
-                <span><b>{e.name}</b><br /><span className="muted">Kamar {e.room} · {e.date}</span></span>
+                <span><b>{e.name}</b><br /><span className="muted">Kamar {e.room} · {pname(e.propertyId)} · {e.date}</span></span>
                 <button className="btn sm">Perpanjang</button>
               </div>
             ))}

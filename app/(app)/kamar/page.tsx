@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { properties, rooms as seed, type Room, type RoomStatus } from '@/lib/data';
 import { rupiah } from '@/lib/format';
@@ -34,7 +35,7 @@ export default function Kamar() {
   return (
     <>
       <PageHead title="Kamar" sub="Denah status kamar per lantai. Status berubah otomatis dari booking, check-in, dan check-out.">
-        {can('room.status') ? <button className="btn primary">+ Tambah kamar</button> : <span className="readonly">Mode lihat · {def.label}</span>}
+        {can('room.create', pid) ? <Link href={`/kamar/baru?p=${pid}`} className="btn primary">+ Tambah kamar</Link> : <span className="readonly">{can('room.status', pid) ? 'Tambah kamar: tidak diizinkan di properti ini' : `Mode lihat · ${def.label}`}</span>}
       </PageHead>
       <div className="tabs" role="tablist" aria-label="Properti">
         {myProps.map((p) => (
@@ -75,7 +76,7 @@ export default function Kamar() {
             <dt>Fasilitas</dt><dd>AC, kamar mandi dalam, kasur, meja, lemari, WiFi</dd>
             <dt>Penghuni</dt><dd>{room.tenant ?? '—'}</dd>
           </dl>
-          {can('room.status') && <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          {can('room.status', room.propertyId) && <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
             <h2>Ubah status manual</h2>
             <label className="field">Status baru
               <select value={next} onChange={(e) => setNext(e.target.value as RoomStatus)}>{statuses.map((s) => <option key={s}>{s}</option>)}</select>
@@ -83,7 +84,7 @@ export default function Kamar() {
             <label className="field">Alasan (wajib)<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: AC rusak, menunggu teknisi" /></label>
             <button className="btn primary" onClick={changeStatus}>Simpan perubahan</button>
           </div>}
-          {can('room.price') && <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          {can('room.price', room.propertyId) && <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
             <h2>{def.id === 'owner' ? 'Ubah harga kamar' : 'Ajukan perubahan harga'}</h2>
             <label className="field">Harga bulanan baru (berlaku untuk kontrak baru)<input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} placeholder={String(room.monthly)} /></label>
             <button className="btn" onClick={() => { if (!price) return; setToast(def.id === 'owner' ? `Harga kamar ${room.no} menjadi ${rupiah(Number(price))} untuk kontrak baru.` : `Perubahan harga kamar ${room.no} diajukan ke Owner.`); setPrice(''); setTimeout(() => setToast(''), 3000); }}>{def.id === 'owner' ? 'Simpan harga' : 'Ajukan ke Owner'}</button>

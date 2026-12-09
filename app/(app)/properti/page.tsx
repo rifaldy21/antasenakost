@@ -1,18 +1,18 @@
 import { properties, rooms } from '@/lib/data';
 import { PageHead } from '@/components/ui';
 import { getRoleDef } from '@/lib/session';
-import { can } from '@/lib/roles';
+import { canDo } from '@/lib/roles';
 
 export const metadata = { title: 'Properti' };
 
 export default function Properti() {
   const def = getRoleDef();
-  const manage = can(def.id, 'property.manage');
+  const manage = canDo(def, 'property.manage');
   const list = properties.filter((p) => def.scope.includes(p.id));
   return (
     <>
       <PageHead title="Properti" sub="Lokasi kost yang dikelola Antasena Tropical">
-        {manage ? <button className="btn primary">+ Tambah properti</button> : <span className="readonly">Mode lihat · {def.label}</span>}
+        {manage ? <a className="btn primary" href="/properti/baru">+ Tambah properti</a> : <span className="readonly">Mode lihat · {def.label}</span>}
       </PageHead>
       <section className="grid g2">
         {list.map((p) => {

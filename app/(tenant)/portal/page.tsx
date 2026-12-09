@@ -51,9 +51,13 @@ export default function Portal() {
         </div>
       </section>
       <section className="card row between">
-        <div><b>Butuh bantuan?</b><div className="small muted">Hubungi pengelola {prop.pic} untuk keluhan kamar atau pertanyaan tagihan.</div></div>
-        <a className="btn" href="https://wa.me/620000000000" target="_blank" rel="noreferrer">Chat WhatsApp pengelola</a>
+        <div><b>Ada yang rusak di kamar?</b><div className="small muted">Laporkan air mati, AC tidak dingin, lampu, atau WiFi. Laporan langsung masuk ke staff {prop.name}.</div></div>
+        <div className="row">
+          <Link href="/portal/laporan" className="btn primary">Lapor kerusakan</Link>
+          <a className="btn" href="https://wa.me/620000000000" target="_blank" rel="noreferrer">Chat WhatsApp pengelola</a>
+        </div>
       </section>
+      <a href="/logout" className="btn" style={{ alignSelf: 'flex-start' }}>Keluar dari akun</a>
     </>
   );
 }

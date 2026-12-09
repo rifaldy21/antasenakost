@@ -53,10 +53,10 @@ export default function Tenant() {
             <dt>Tagihan</dt><dd>{t.bill}</dd>
           </dl>
           <div className="row">
-            {can('tenant.create') && <button className="btn sm">Edit data</button>}
+            {can('tenant.create', t.propertyId) && <button className="btn sm">Edit data</button>}
             <button className="btn sm">Riwayat</button>
             {can('tenant.blacklist') && t.status !== 'Blacklisted' && <button className="btn sm danger" onClick={() => setMsg(`${t.name} dimasukkan ke blacklist. Tercatat di audit log.`)}>Blacklist</button>}
-            {can('tenant.blacklist.request') && t.status !== 'Blacklisted' && <button className="btn sm danger" onClick={() => setMsg(`Pengajuan blacklist ${t.name} dikirim ke Owner.`)}>Ajukan blacklist</button>}
+            {can('tenant.blacklist.request', t.propertyId) && t.status !== 'Blacklisted' && <button className="btn sm danger" onClick={() => setMsg(`Pengajuan blacklist ${t.name} dikirim ke Owner.`)}>Ajukan blacklist</button>}
           </div>
           {msg && <div className="alert ok small" role="status">{msg}</div>}
         </aside>

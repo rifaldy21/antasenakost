@@ -13,11 +13,11 @@ export default function Tagihan() {
   const [list, setList] = useState<Invoice[]>(() => seed.filter((i) => def.scope.includes(i.propertyId)));
   const [tab, setTab] = useState<(typeof tabs)[number]>('Semua');
   const [sel, setSel] = useState('INV-BGR-2612-210');
-  const verify = can('payment.verify');
   const [reason, setReason] = useState('');
   const [toast, setToast] = useState('');
   const shown = list.filter((i) => tab === 'Semua' || i.status === tab);
   const inv = list.find((i) => i.no === sel) ?? list[0];
+  const verify = !!inv && can('payment.verify', inv.propertyId);
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(''), 3000); };
   const update = (status: InvoiceStatus, method?: string) => setList((l) => l.map((i) => (i.no === inv.no ? { ...i, status, method: method ?? i.method } : i)));
 
@@ -71,8 +71,8 @@ export default function Tagihan() {
             <div className="row">
               <button className="btn primary" style={{ flex: 1 }} onClick={() => { update('Paid', 'Tunai'); notify('Pembayaran tunai dicatat. Kuitansi dibuat.'); }}>Catat bayar tunai</button>
               <button className="btn" onClick={() => { update('Pending', 'Transfer'); notify('Bukti transfer diunggah, menunggu verifikasi.'); }}>Unggah bukti</button>
-              {can('payment.cancel') && <button className="btn danger" onClick={() => { update('Cancelled'); notify('Invoice dibatalkan. Tercatat di audit log.'); }}>Batalkan</button>}
-              {can('payment.cancel.request') && <button className="btn danger" onClick={() => notify('Pengajuan pembatalan dikirim ke Owner.')}>Ajukan batal</button>}
+              {can('payment.cancel', inv.propertyId) && <button className="btn danger" onClick={() => { update('Cancelled'); notify('Invoice dibatalkan. Tercatat di audit log.'); }}>Batalkan</button>}
+              {can('payment.cancel.request', inv.propertyId) && <button className="btn danger" onClick={() => notify('Pengajuan pembatalan dikirim ke Owner.')}>Ajukan batal</button>}
             </div>
           )}
           {verify && inv.status === 'Paid' && <div className="row"><button className="btn" onClick={() => window.print()}>Cetak kuitansi</button><button className="btn" onClick={() => notify('Credit note dibuat untuk koreksi. Invoice Paid tidak bisa diubah.')}>Buat credit note</button></div>}
