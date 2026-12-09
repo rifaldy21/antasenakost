@@ -19,15 +19,15 @@ export function Sidebar() {
       </div>
       <div className="role-pill">{def.label}</div>
       {def.id !== 'tenant' && (
-        <label className="stack" style={{ gap: 6, padding: '0 6px', fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--champ-soft)' }}>
-          Properti
-          {props.length > 1 ? (
-            <select className="prop-select" defaultValue="all">
-              <option value="all">Semua properti</option>
-              {props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          ) : <span className="prop-select" style={{ textTransform: 'none', letterSpacing: 0 }}>{props[0]?.name}</span>}
-        </label>
+        <div className="stack" style={{ gap: 6, padding: '0 6px' }}>
+          <span style={{ fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--champ-soft)' }}>{def.id === 'staff' ? 'Ditugaskan di' : 'Akses properti'}</span>
+          {props.map((p) => (
+            <span key={p.id} className="prop-select" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              {p.name.replace('Kost Living ', '')}
+              {def.id === 'staff' && <span style={{ fontSize: 11, color: 'var(--champ-soft)' }}>{(def.assign?.find((x) => x.propertyId === p.id)?.perms.length ?? 0) >= 9 ? 'penuh' : 'terbatas'}</span>}
+            </span>
+          ))}
+        </div>
       )}
       {def.nav.map((g) => (
         <div className="nav-group" key={g.name}>
