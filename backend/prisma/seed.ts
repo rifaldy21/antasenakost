@@ -7,7 +7,7 @@
  *   - Melati Ayu      BGR 118 → BGR 108
  *   - Putri Amelia    BGR 224 → BGR 209
  * Kamar Occupied lain diisi tenant "Penghuni <KODE>-<NO>" agar okupansi & kontrak konsisten.
- * Password pengguna belum diisi; diatur di S1-01 (login).
+ * Semua akun pengelola demo memakai password: demo1234 (hanya untuk development).
  */
 import {
   PrismaClient,
@@ -18,6 +18,7 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '@prisma/client';
+import * as argon2 from 'argon2';
 import 'dotenv/config';
 import { STAFF_PERMISSIONS, type Permission } from '../src/auth/permissions';
 import { PiiCipher } from '../src/common/crypto/pii';
@@ -561,7 +562,9 @@ async function reset() {
   if (process.env.NODE_ENV === 'production')
     throw new Error('Seed tidak boleh dijalankan di produksi.');
   // Urutan dari anak ke induk.
+  // Audit log append-only (trigger DB); pengecualian purge hanya berlaku di transaksi ini.
   await prisma.$transaction([
+    prisma.$executeRaw`SELECT set_config('app.allow_audit_purge', 'on', true)`,
     prisma.ticketUpdate.deleteMany(),
     prisma.ticket.deleteMany(),
     prisma.notification.deleteMany(),
@@ -583,6 +586,7 @@ async function reset() {
     prisma.propertySetting.deleteMany(),
     prisma.staffAssignment.deleteMany(),
     prisma.refreshToken.deleteMany(),
+    prisma.passwordToken.deleteMany(),
     prisma.otpCode.deleteMany(),
     prisma.tenant.deleteMany(),
     prisma.property.deleteMany(),
@@ -596,10 +600,11 @@ async function main() {
   await reset();
 
   // Pengguna
+  const passwordHash = await argon2.hash('demo1234');
   const users: Record<string, { id: string; label: string }> = {};
   for (const u of USERS) {
     const row = await prisma.user.create({
-      data: { name: u.name, email: u.email, role: u.role },
+      data: { name: u.name, email: u.email, role: u.role, passwordHash },
     });
     users[u.key] = {
       id: row.id,

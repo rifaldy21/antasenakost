@@ -37,6 +37,26 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+
+  // Sesi (S1-01). JWT_SECRET juga dipakai middleware frontend untuk memverifikasi token.
+  JWT_SECRET: z.string().min(32, 'minimal 32 karakter'),
+  ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().positive().default(15),
+  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(8),
+  /** Kosongkan di lokal. Produksi: ".antasena.id" agar cookie terbaca app. dan api. */
+  COOKIE_DOMAIN: z.string().optional(),
+  LOGIN_MAX_FAILURES: z.coerce.number().int().positive().default(5),
+
+  /** URL frontend, untuk tautan di email undangan/reset password. */
+  APP_URL: z.string().url().default('http://localhost:3000'),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(1025),
+  SMTP_FROM: z.string().default('Antasena Smart Kost <no-reply@antasena.id>'),
+
+  /** Q-04 (menunggu keputusan Owner): apakah Super Admin boleh menyetujui permintaan. */
+  APPROVAL_ALLOW_SUPERADMIN: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
 });
 
 export type Env = z.infer<typeof envSchema>;

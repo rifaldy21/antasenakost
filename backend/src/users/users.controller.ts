@@ -1,0 +1,100 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Req,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import type { AuthUser } from '../auth/auth-user';
+import { CurrentUser, RequirePerm } from '../auth/decorators';
+import { STAFF_PERMISSIONS } from '../auth/permissions';
+import {
+  CeilingDto,
+  CreateUserDto,
+  SetAssignmentsDto,
+  UpdateUserDto,
+} from './users.dto';
+import { UsersService } from './users.service';
+
+@ApiTags('users')
+@Controller('users')
+@RequirePerm('users.manage')
+export class UsersController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get()
+  list() {
+    return this.users.list();
+  }
+
+  @Post()
+  create(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateUserDto,
+    @Req() req: Request,
+  ) {
+    return this.users.create(actor, dto, req.ip);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateUserDto,
+    @Req() req: Request,
+  ) {
+    return this.users.update(actor, id, dto, req.ip);
+  }
+
+  /** Kirim ulang undangan (belum aktivasi) atau tautan reset password. */
+  @Post(':id/password-link')
+  @HttpCode(200)
+  passwordLink(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    return this.users.resendPasswordLink(actor, id, req.ip);
+  }
+
+  @Put(':id/assignments')
+  setAssignments(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetAssignmentsDto,
+    @Req() req: Request,
+  ) {
+    return this.users.setAssignments(actor, id, dto, req.ip);
+  }
+}
+
+@ApiTags('users')
+@Controller('roles/staff/ceiling')
+@RequirePerm('users.manage')
+export class StaffCeilingController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get()
+  async get() {
+    return {
+      permissions: await this.users.getCeiling(),
+      available: STAFF_PERMISSIONS,
+    };
+  }
+
+  @Put()
+  set(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CeilingDto,
+    @Req() req: Request,
+  ) {
+    return this.users.setCeiling(actor, dto.permissions, req.ip);
+  }
+}
