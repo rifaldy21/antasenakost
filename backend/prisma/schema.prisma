@@ -1,0 +1,725 @@
+// Skema database Antasena Smart Kost (S0-03).
+// Rujukan: docs/Analisis-Bisnis-Antasena-Smart-Kost.md bagian 9.
+// Konvensi:
+//   - Nominal uang: Int dalam Rupiah penuh (tanpa desimal).
+//   - Waktu: timestamptz (disimpan UTC, ditampilkan WIB).
+//   - Tanggal kalender (jatuh tempo, periode kontrak): @db.Date.
+//   - Nama tabel/kolom snake_case di database, camelCase di kode.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enum ─────────────────────────────
+
+enum UserRole {
+  SUPERADMIN
+  OWNER
+  STAFF
+}
+
+enum RoomStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  MAINTENANCE
+  CLEANING
+}
+
+enum MeterType {
+  TOKEN // token prabayar, tidak ditagih
+  POSTPAID // dicatat bulanan, ditagih
+  INCLUDED // termasuk sewa
+}
+
+enum TenantStatus {
+  RESERVED
+  ACTIVE
+  CHECKED_OUT
+  BLACKLISTED
+}
+
+enum ContractStatus {
+  DRAFT
+  PENDING_APPROVAL
+  HOLD
+  AWAITING_SIGNATURE
+  ACTIVE // ditandatangani, menunggu check-in
+  RUNNING // sudah check-in
+  COMPLETED
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum InvoiceLineType {
+  RENT
+  ELECTRICITY
+  WATER
+  LATE_FEE
+  DISCOUNT
+  DEPOSIT
+  BOOKING_FEE_CREDIT
+  SHORTFALL
+  OTHER
+}
+
+enum PaymentMethod {
+  TRANSFER
+  CASH
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum InspectionType {
+  CHECKIN
+  CHECKOUT
+}
+
+enum ItemCondition {
+  GOOD
+  MINOR_DAMAGE
+  MAJOR_DAMAGE
+}
+
+enum TicketCategory {
+  WATER
+  AC
+  ELECTRICITY
+  INTERNET
+  FURNITURE
+  CLEANLINESS
+  SECURITY
+  OTHER
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  EMERGENCY
+}
+
+enum TicketStatus {
+  NEW
+  IN_PROGRESS
+  WAITING_PARTS
+  RESOLVED
+  CLOSED
+}
+
+enum ApprovalType {
+  DISCOUNT
+  LATE_FEE_WAIVER
+  DEPOSIT_REFUND
+  BLACKLIST
+  PRICE_CHANGE
+  INVOICE_CANCELLATION
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  WHATSAPP
+  EMAIL
+}
+
+enum FileVisibility {
+  PRIVATE // KTP, bukti transfer, kontrak: hanya lewat signed URL
+  INTERNAL // foto kamar/properti
+}
+
+// ─────────────────────── Pengguna & akses ───────────────────────
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  email        String    @unique
+  phone        String?
+  passwordHash String?   @map("password_hash")
+  role         UserRole
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  assignments       StaffAssignment[]
+  refreshTokens     RefreshToken[]
+  picOf             Property[]          @relation("PropertyPic")
+  approvalsCreated  ApprovalRequest[]   @relation("ApprovalRequester")
+  approvalsDecided  ApprovalRequest[]   @relation("ApprovalDecider")
+  ticketsAssigned   Ticket[]            @relation("TicketAssignee")
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  roomStatusChanges RoomStatusHistory[]
+  paymentsVerified  Payment[]           @relation("PaymentVerifier")
+  inspections       Inspection[]
+
+  @@map("users")
+}
+
+/// Penugasan staff per properti; izin bisa berbeda di tiap properti (FR-M1-06).
+model StaffAssignment {
+  userId      String   @map("user_id") @db.Uuid
+  propertyId  String   @map("property_id") @db.Uuid
+  permissions String[] // nilai dari daftar izin di src/auth/permissions.ts
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, propertyId])
+  @@map("staff_assignments")
+}
+
+/// Batas maksimal izin peran Staff (FR-M1-07). Satu baris global.
+model StaffPermissionCeiling {
+  id          Int      @id @default(1)
+  permissions String[]
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("staff_permission_ceiling")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String?   @map("user_id") @db.Uuid
+  tenantId  String?   @map("tenant_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model OtpCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  phone     String
+  codeHash  String    @map("code_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([phone, createdAt])
+  @@map("otp_codes")
+}
+
+// ─────────────────────── Properti & kamar ───────────────────────
+
+model Property {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique @db.VarChar(3) // BR-24: 3 huruf kapital, tidak diubah
+  name         String
+  city         String
+  address      String
+  mapsUrl      String?  @map("maps_url")
+  picUserId    String?  @map("pic_user_id") @db.Uuid
+  phone        String?
+  floors       Int
+  roomCapacity Int      @map("room_capacity")
+  facilities   String[]
+  photoIds     String[] @map("photo_ids") @db.Uuid
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  pic         User?             @relation("PropertyPic", fields: [picUserId], references: [id])
+  setting     PropertySetting?
+  roomTypes   RoomType[]
+  rooms       Room[]
+  assignments StaffAssignment[]
+  tickets     Ticket[]
+  approvals   ApprovalRequest[]
+  auditLogs   AuditLog[]
+
+  @@map("properties")
+}
+
+/// Parameter per properti P-01–P-09 (Analisis 6.1) + field tambahan dari temuan T-02/T-03/T-04.
+model PropertySetting {
+  propertyId        String   @id @map("property_id") @db.Uuid
+  checkInTime       String   @default("14:00") @map("check_in_time") @db.VarChar(5)
+  checkOutTime      String   @default("12:00") @map("check_out_time") @db.VarChar(5)
+  holdHours         Int      @default(24) @map("hold_hours")
+  dueDay            Int      @default(1) @map("due_day") // 1–28
+  invoiceLeadDays   Int      @default(7) @map("invoice_lead_days")
+  lateFeePerDay     Int      @default(50000) @map("late_fee_per_day")
+  lateFeeGraceDays  Int      @default(0) @map("late_fee_grace_days") // menunggu Q-01
+  lateFeeCap        Int?     @map("late_fee_cap") // null = tanpa batas, menunggu Q-01
+  defaultDeposit    Int      @default(1000000) @map("default_deposit") // menunggu Q-02
+  discountCap       Int      @default(100000) @map("discount_cap")
+  refundApprovalCap Int?     @map("refund_approval_cap") // null = semua refund perlu approval, menunggu Q-03
+  electricityTariff Int?     @map("electricity_tariff") // Rp per kWh, menunggu Q-05
+  waterFlatFee      Int?     @map("water_flat_fee") // menunggu Q-05
+  monthlyTarget     Int?     @map("monthly_target") // P-09
+  bankName          String?  @map("bank_name")
+  accountNo         String?  @map("account_no")
+  accountName       String?  @map("account_name")
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@map("property_settings")
+}
+
+model RoomType {
+  id             String   @id @default(uuid()) @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  name           String
+  defaultArea    Int      @map("default_area")
+  defaultMonthly Int      @map("default_monthly")
+  defaultDaily   Int      @map("default_daily")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  rooms    Room[]
+
+  @@unique([propertyId, name])
+  @@map("room_types")
+}
+
+model Room {
+  id           String     @id @default(uuid()) @db.Uuid
+  propertyId   String     @map("property_id") @db.Uuid
+  roomTypeId   String     @map("room_type_id") @db.Uuid
+  number       String     @db.VarChar(5) // BR-23: 3–4 digit + opsional 1 huruf
+  floor        Int
+  area         Int
+  monthlyPrice Int        @map("monthly_price")
+  dailyPrice   Int        @map("daily_price")
+  facilities   String[]
+  meterType    MeterType  @default(TOKEN) @map("meter_type")
+  meterNo      String?    @map("meter_no")
+  status       RoomStatus @default(AVAILABLE)
+  photoIds     String[]   @map("photo_ids") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  property      Property            @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  roomType      RoomType            @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  statusHistory RoomStatusHistory[]
+  priceChanges  PriceChange[]
+  contracts     Contract[]
+  meterReadings MeterReading[]
+  tickets       Ticket[]
+
+  @@unique([propertyId, number])
+  @@index([propertyId, status])
+  @@map("rooms")
+}
+
+model RoomStatusHistory {
+  id     String     @id @default(uuid()) @db.Uuid
+  roomId String     @map("room_id") @db.Uuid
+  from   RoomStatus
+  to     RoomStatus
+  reason String
+  userId String?    @map("user_id") @db.Uuid // null = otomatis oleh sistem
+  at     DateTime   @default(now()) @db.Timestamptz
+
+  room Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([roomId, at])
+  @@map("room_status_history")
+}
+
+model PriceChange {
+  id            String    @id @default(uuid()) @db.Uuid
+  roomId        String    @map("room_id") @db.Uuid
+  oldMonthly    Int       @map("old_monthly")
+  newMonthly    Int       @map("new_monthly")
+  effectiveDate DateTime  @map("effective_date") @db.Date
+  appliedAt     DateTime? @map("applied_at") @db.Timestamptz
+  approvalId    String?   @unique @map("approval_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  room     Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  approval ApprovalRequest? @relation(fields: [approvalId], references: [id])
+
+  @@map("price_changes")
+}
+
+// ───────────────────────────── Tenant ─────────────────────────────
+
+model Tenant {
+  id              String       @id @default(uuid()) @db.Uuid
+  fullName        String       @map("full_name")
+  nikEncrypted    String       @map("nik_encrypted") // AES-GCM, NFR-04
+  nikHash         String       @unique @map("nik_hash") // HMAC-SHA256 untuk cari & cek unik (BR-17)
+  nikLast4        String       @map("nik_last4") @db.VarChar(4) // untuk tampilan tersamar
+  phone           String       @unique // dipakai login OTP
+  emergencyName   String?      @map("emergency_name")
+  emergencyPhone  String?      @map("emergency_phone")
+  ktpPhotoId      String?      @map("ktp_photo_id") @db.Uuid
+  selfiePhotoId   String?      @map("selfie_photo_id") @db.Uuid
+  status          TenantStatus @default(RESERVED)
+  blacklistReason String?      @map("blacklist_reason")
+  blacklistedAt   DateTime?    @map("blacklisted_at") @db.Timestamptz
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  contracts     Contract[]
+  tickets       Ticket[]
+  refreshTokens RefreshToken[]
+  notifications Notification[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+// ─────────────────────── Kontrak & check-in/out ───────────────────────
+
+model Contract {
+  id                 String         @id @default(uuid()) @db.Uuid
+  number             String         @unique
+  tenantId           String         @map("tenant_id") @db.Uuid
+  roomId             String         @map("room_id") @db.Uuid
+  startDate          DateTime       @map("start_date") @db.Date
+  endDate            DateTime       @map("end_date") @db.Date
+  months             Int
+  monthlyRent        Int            @map("monthly_rent") // dikunci saat kontrak dibuat (BR-06)
+  deposit            Int
+  bookingFee         Int            @default(0) @map("booking_fee")
+  bookingFeePaidAt   DateTime?      @map("booking_fee_paid_at") @db.Timestamptz
+  firstMonthDiscount Int            @default(0) @map("first_month_discount")
+  dueDay             Int            @map("due_day")
+  lateFeePerDay      Int            @map("late_fee_per_day")
+  status             ContractStatus @default(DRAFT)
+  holdUntil          DateTime?      @map("hold_until") @db.Timestamptz
+  signedFileId       String?        @map("signed_file_id") @db.Uuid
+  signedAt           DateTime?      @map("signed_at") @db.Timestamptz
+  renewedFromId      String?        @unique @map("renewed_from_id") @db.Uuid
+  cancelledReason    String?        @map("cancelled_reason")
+  createdById        String?        @map("created_by_id") @db.Uuid
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  room        Room               @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  renewedFrom Contract?          @relation("ContractRenewal", fields: [renewedFromId], references: [id])
+  renewal     Contract?          @relation("ContractRenewal")
+  invoices    Invoice[]
+  inspections Inspection[]
+  settlement  DepositSettlement?
+
+  // Cek bentrok periode (BR-01) ditambahkan sebagai exclusion constraint di S3-04.
+  @@index([roomId, status])
+  @@index([tenantId])
+  @@index([endDate])
+  @@map("contracts")
+}
+
+model Inspection {
+  id             String         @id @default(uuid()) @db.Uuid
+  contractId     String         @map("contract_id") @db.Uuid
+  type           InspectionType
+  photoIds       String[]       @map("photo_ids") @db.Uuid
+  reportFileId   String?        @map("report_file_id") @db.Uuid
+  doneById       String         @map("done_by_id") @db.Uuid
+  doneAt         DateTime       @map("done_at") @db.Timestamptz
+  idempotencyKey String?        @unique @map("idempotency_key") // sinkron offline (S8-05)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  contract Contract         @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  doneBy   User             @relation(fields: [doneById], references: [id])
+  items    InspectionItem[]
+
+  @@unique([contractId, type])
+  @@map("inspections")
+}
+
+model InspectionItem {
+  id           String        @id @default(uuid()) @db.Uuid
+  inspectionId String        @map("inspection_id") @db.Uuid
+  name         String
+  condition    ItemCondition
+  damageCost   Int           @default(0) @map("damage_cost")
+  note         String?
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@map("inspection_items")
+}
+
+model DepositSettlement {
+  contractId         String    @id @map("contract_id") @db.Uuid
+  deposit            Int
+  damageTotal        Int       @map("damage_total")
+  arrearsTotal       Int       @map("arrears_total")
+  refundAmount       Int       @map("refund_amount") // negatif = kekurangan
+  shortfallInvoiceId String?   @unique @map("shortfall_invoice_id") @db.Uuid
+  approvalId         String?   @unique @map("approval_id") @db.Uuid
+  paidAt             DateTime? @map("paid_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  contract         Contract         @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  shortfallInvoice Invoice?         @relation("ShortfallInvoice", fields: [shortfallInvoiceId], references: [id])
+  approval         ApprovalRequest? @relation(fields: [approvalId], references: [id])
+
+  @@map("deposit_settlements")
+}
+
+// ─────────────────────── Tagihan & pembayaran ───────────────────────
+
+model Invoice {
+  id              String        @id @default(uuid()) @db.Uuid
+  number          String        @unique // INV-{KODE}-{YYMM}-{KAMAR}
+  contractId      String        @map("contract_id") @db.Uuid
+  period          String        @db.VarChar(4) // YYMM
+  issueDate       DateTime      @map("issue_date") @db.Date
+  dueDate         DateTime      @map("due_date") @db.Date
+  total           Int // dihitung dari lines, disimpan untuk query & laporan
+  status          InvoiceStatus @default(UNPAID)
+  paidAt          DateTime?     @map("paid_at") @db.Timestamptz
+  receiptNo       String?       @unique @map("receipt_no")
+  cancelledReason String?       @map("cancelled_reason")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  contract    Contract           @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  lines       InvoiceLine[]
+  payments    Payment[]
+  creditNotes CreditNote[]
+  shortfallOf DepositSettlement? @relation("ShortfallInvoice")
+
+  @@unique([contractId, period]) // job penerbitan idempoten (S4-01)
+  @@index([status, dueDate])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id          String          @id @default(uuid()) @db.Uuid
+  invoiceId   String          @map("invoice_id") @db.Uuid
+  type        InvoiceLineType
+  description String
+  amount      Int // negatif untuk diskon/kredit
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_lines")
+}
+
+model Payment {
+  id           String        @id @default(uuid()) @db.Uuid
+  invoiceId    String        @map("invoice_id") @db.Uuid
+  method       PaymentMethod
+  amount       Int
+  proofFileId  String?       @map("proof_file_id") @db.Uuid
+  status       PaymentStatus @default(PENDING)
+  rejectReason String?       @map("reject_reason")
+  verifiedById String?       @map("verified_by_id") @db.Uuid
+  verifiedAt   DateTime?     @map("verified_at") @db.Timestamptz
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  verifiedBy User?   @relation("PaymentVerifier", fields: [verifiedById], references: [id])
+
+  @@index([status])
+  @@map("payments")
+}
+
+model CreditNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  number      String   @unique
+  invoiceId   String   @map("invoice_id") @db.Uuid
+  amount      Int
+  reason      String
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@map("credit_notes")
+}
+
+model MeterReading {
+  id           String   @id @default(uuid()) @db.Uuid
+  roomId       String   @map("room_id") @db.Uuid
+  period       String   @db.VarChar(4) // YYMM
+  startKwh     Int      @map("start_kwh")
+  endKwh       Int      @map("end_kwh")
+  tariff       Int // Rp per kWh saat dicatat
+  amount       Int
+  waterAmount  Int      @default(0) @map("water_amount")
+  photoId      String?  @map("photo_id") @db.Uuid
+  recordedById String   @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, period])
+  @@map("meter_readings")
+}
+
+// ───────────────────────── Keluhan / tiket ─────────────────────────
+
+model Ticket {
+  id          String         @id @default(uuid()) @db.Uuid
+  number      String         @unique // TK-0001
+  propertyId  String         @map("property_id") @db.Uuid
+  roomId      String         @map("room_id") @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  category    TicketCategory
+  priority    TicketPriority
+  title       String
+  detail      String
+  photoIds    String[]       @map("photo_ids") @db.Uuid
+  visitWindow String         @map("visit_window")
+  allowEnter  Boolean        @default(false) @map("allow_enter")
+  status      TicketStatus   @default(NEW)
+  assigneeId  String?        @map("assignee_id") @db.Uuid
+  slaDueAt    DateTime       @map("sla_due_at") @db.Timestamptz
+  rating      Int?
+  resolvedAt  DateTime?      @map("resolved_at") @db.Timestamptz
+  closedAt    DateTime?      @map("closed_at") @db.Timestamptz
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  property Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  room     Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  assignee User?          @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  updates  TicketUpdate[]
+
+  @@index([propertyId, status])
+  @@map("tickets")
+}
+
+model TicketUpdate {
+  id           String        @id @default(uuid()) @db.Uuid
+  ticketId     String        @map("ticket_id") @db.Uuid
+  byName       String        @map("by_name")
+  byUserId     String?       @map("by_user_id") @db.Uuid
+  byTenantId   String?       @map("by_tenant_id") @db.Uuid
+  text         String
+  statusChange TicketStatus? @map("status_change")
+  at           DateTime      @default(now()) @db.Timestamptz
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, at])
+  @@map("ticket_updates")
+}
+
+// ─────────────────────── Approval, audit, notifikasi ───────────────────────
+
+model ApprovalRequest {
+  id            String         @id @default(uuid()) @db.Uuid
+  number        String         @unique // AP-031
+  type          ApprovalType
+  subjectType   String         @map("subject_type") // nama entitas, mis. "Invoice"
+  subjectId     String         @map("subject_id") @db.Uuid
+  subjectLabel  String         @map("subject_label") // teks tampilan, mis. "Dimas Pratama · Kamar 205"
+  payload       Json // data yang dieksekusi saat disetujui
+  amount        Int?
+  reason        String
+  attachmentIds String[]       @map("attachment_ids") @db.Uuid
+  propertyId    String         @map("property_id") @db.Uuid
+  requestedById String         @map("requested_by_id") @db.Uuid
+  status        ApprovalStatus @default(PENDING)
+  decidedById   String?        @map("decided_by_id") @db.Uuid
+  decisionNote  String?        @map("decision_note")
+  decidedAt     DateTime?      @map("decided_at") @db.Timestamptz
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  property    Property           @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  requestedBy User               @relation("ApprovalRequester", fields: [requestedById], references: [id])
+  decidedBy   User?              @relation("ApprovalDecider", fields: [decidedById], references: [id])
+  priceChange PriceChange?
+  settlement  DepositSettlement?
+
+  @@index([status, propertyId])
+  @@map("approval_requests")
+}
+
+/// Append-only (BR-22). Hak UPDATE/DELETE dicabut lewat migrasi SQL di S1-06.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz
+  userId     String?  @map("user_id") @db.Uuid
+  actorLabel String   @map("actor_label") // "Budi (Staff)"; tetap terbaca meski user dihapus
+  action     String
+  entity     String
+  entityId   String?  @map("entity_id")
+  summary    String // teks "Data" di halaman audit
+  before     Json?
+  after      Json?
+  propertyId String?  @map("property_id") @db.Uuid
+  ip         String?
+
+  user     User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  @@index([at])
+  @@index([propertyId, at])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id        String              @id @default(uuid()) @db.Uuid
+  userId    String?             @map("user_id") @db.Uuid
+  tenantId  String?             @map("tenant_id") @db.Uuid
+  channel   NotificationChannel
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?           @map("read_at") @db.Timestamptz
+  sentAt    DateTime?           @map("sent_at") @db.Timestamptz
+  error     String?
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([tenantId, readAt])
+  @@map("notifications")
+}
+
+// ─────────────────────────── File ───────────────────────────
+
+/// Metadata file di object storage (S0-07).
+model File {
+  id           String         @id @default(uuid()) @db.Uuid
+  key          String         @unique // path objek di bucket
+  originalName String         @map("original_name")
+  contentType  String         @map("content_type")
+  size         Int
+  visibility   FileVisibility @default(PRIVATE)
+  purpose      String // ktp, selfie, room_photo, payment_proof, contract_signed, ...
+  uploadedById String?        @map("uploaded_by_id") @db.Uuid
+  uploadedAt   DateTime?      @map("uploaded_at") @db.Timestamptz // diisi setelah konfirmasi unggah
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("files")
+}

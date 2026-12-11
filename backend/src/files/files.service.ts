@@ -1,0 +1,150 @@
+import {
+  CreateBucketCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
+import type { Env } from '../config/env';
+import { AppException } from '../common/http/http-exception.filter';
+import { PrismaService } from '../prisma/prisma.service';
+import { checkUpload, FILE_PURPOSES, objectKey } from './file-rules';
+import type { PresignUploadDto } from './dto/presign.dto';
+
+const UPLOAD_TTL_S = 10 * 60; // URL unggah berlaku 10 menit
+const DOWNLOAD_TTL_S = 5 * 60; // URL unduh file privat berlaku 5 menit
+
+/**
+ * Alur unggah (S0-07):
+ *  1. POST /files/presign      → metadata dibuat, klien menerima presigned POST (dengan batas ukuran & tipe).
+ *  2. Klien POST langsung ke object storage (file tidak melewati server API).
+ *  3. POST /files/:id/confirm  → server memeriksa objek benar-benar ada dan cocok, lalu menandai terunggah.
+ *  4. GET  /files/:id/url      → URL unduh bertanda tangan, berumur pendek.
+ */
+@Injectable()
+export class FilesService implements OnModuleInit {
+  private readonly logger = new Logger(FilesService.name);
+  private readonly s3: S3Client;
+  private readonly bucket: string;
+  private readonly isProd: boolean;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService<Env, true>,
+  ) {
+    this.bucket = config.get('S3_BUCKET', { infer: true });
+    this.isProd = config.get('NODE_ENV', { infer: true }) === 'production';
+    this.s3 = new S3Client({
+      region: config.get('S3_REGION', { infer: true }),
+      endpoint: config.get('S3_ENDPOINT', { infer: true }),
+      forcePathStyle: config.get('S3_FORCE_PATH_STYLE', { infer: true }),
+      credentials: {
+        accessKeyId: config.get('S3_ACCESS_KEY', { infer: true }),
+        secretAccessKey: config.get('S3_SECRET_KEY', { infer: true }),
+      },
+    });
+  }
+
+  /** Development: buat bucket bila belum ada. Produksi: bucket disiapkan lewat infrastruktur (S0-04.3). */
+  async onModuleInit() {
+    if (this.isProd) return;
+    try {
+      await this.s3.send(new HeadBucketCommand({ Bucket: this.bucket }));
+    } catch {
+      await this.s3
+        .send(new CreateBucketCommand({ Bucket: this.bucket }))
+        .catch((e: Error) =>
+          this.logger.warn(`Bucket ${this.bucket} gagal dibuat: ${e.message}`),
+        );
+      this.logger.log(`Bucket ${this.bucket} siap`);
+    }
+  }
+
+  async presignUpload(dto: PresignUploadDto, uploadedById?: string) {
+    const problem = checkUpload(dto.purpose, dto.contentType, dto.size);
+    if (problem) throw new AppException(422, 'FILE_REJECTED', problem);
+
+    const id = randomUUID();
+    const key = objectKey(dto.purpose, id, dto.contentType);
+    const rule = FILE_PURPOSES[dto.purpose];
+    await this.prisma.file.create({
+      data: {
+        id,
+        key,
+        originalName: dto.fileName,
+        contentType: dto.contentType,
+        size: dto.size,
+        visibility: rule.visibility,
+        purpose: dto.purpose,
+        uploadedById,
+      },
+    });
+
+    const post = await createPresignedPost(this.s3, {
+      Bucket: this.bucket,
+      Key: key,
+      Expires: UPLOAD_TTL_S,
+      Fields: { 'Content-Type': dto.contentType },
+      Conditions: [
+        ['content-length-range', 1, rule.maxBytes],
+        ['eq', '$Content-Type', dto.contentType],
+      ],
+    });
+    return {
+      fileId: id,
+      url: post.url,
+      fields: post.fields,
+      expiresAt: new Date(Date.now() + UPLOAD_TTL_S * 1000).toISOString(),
+    };
+  }
+
+  async confirm(id: string) {
+    const file = await this.prisma.file.findUnique({ where: { id } });
+    if (!file)
+      throw new AppException(404, 'NOT_FOUND', 'File tidak ditemukan.');
+    if (file.uploadedAt) return file;
+    const head = await this.s3
+      .send(new HeadObjectCommand({ Bucket: this.bucket, Key: file.key }))
+      .catch(() => null);
+    if (!head)
+      throw new AppException(
+        409,
+        'FILE_NOT_UPLOADED',
+        'File belum terunggah ke penyimpanan.',
+      );
+    if (head.ContentType !== file.contentType)
+      throw new AppException(
+        422,
+        'FILE_REJECTED',
+        'Tipe file tidak sesuai dengan yang diajukan.',
+      );
+    return this.prisma.file.update({
+      where: { id },
+      data: { uploadedAt: new Date(), size: head.ContentLength ?? file.size },
+    });
+  }
+
+  async downloadUrl(id: string) {
+    const file = await this.prisma.file.findUnique({ where: { id } });
+    if (!file?.uploadedAt)
+      throw new AppException(404, 'NOT_FOUND', 'File tidak ditemukan.');
+    const url = await getSignedUrl(
+      this.s3,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: file.key,
+        ResponseContentDisposition: `inline; filename="${encodeURIComponent(file.originalName)}"`,
+      }),
+      { expiresIn: DOWNLOAD_TTL_S },
+    );
+    return {
+      url,
+      expiresAt: new Date(Date.now() + DOWNLOAD_TTL_S * 1000).toISOString(),
+    };
+  }
+}
