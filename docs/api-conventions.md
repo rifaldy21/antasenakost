@@ -54,6 +54,9 @@ Daftar kode bisnis yang sudah dipakai:
 | `FORBIDDEN` (403) | Otorisasi (izin tidak dimiliki di properti terkait) |
 | `EMAIL_TAKEN` (409), `SELF_LOCKOUT`, `LAST_SUPERADMIN`, `NOT_STAFF`, `DUPLICATE_PROPERTY`, `PROPERTY_NOT_FOUND`, `PERMISSION_ABOVE_CEILING` (422) | Pengguna & hak akses |
 | `SELF_APPROVAL` (403), `ALREADY_DECIDED` (409) | Persetujuan |
+| `PROPERTY_CODE_TAKEN` (409), `PIC_INVALID`, `FLOORS_BELOW_ROOMS` (422) | Properti |
+| `ROOM_NUMBER_TAKEN`, `ROOM_TYPE_IN_USE`, `PRICE_CHANGE_PENDING` (409), `ROOM_TYPE_INVALID`, `FLOOR_OUT_OF_RANGE`, `INVALID_TRANSITION`, `PRICE_UNCHANGED`, `EFFECTIVE_DATE_PAST` (422) | Kamar & harga |
+| `FILE_INVALID` (422) | File yang dilampirkan belum terunggah atau peruntukannya salah |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -99,14 +102,19 @@ Tambahkan baris setiap kali membuat kode baru.
 3. `POST /files/:id/confirm` → server memastikan objek ada.
 4. Simpan `fileId` di entitas terkait (mis. `ktpPhotoId`). Tampilkan lewat `GET /files/:id/url` (berlaku 5 menit).
 
-Aturan tipe dan ukuran per `purpose` ada di `backend/src/files/file-rules.ts`. Di frontend cukup memakai `uploadFile()` atau komponen `<FileUpload>`.
+Aturan tipe dan ukuran per `purpose` ada di `backend/src/files/file-rules.ts`. Saat menyimpan entitas, backend memeriksa setiap `fileId` dengan `FilesService.assertAttachable(ids, purpose)`: file harus sudah dikonfirmasi dan `purpose`-nya cocok. Di frontend cukup memakai `uploadFile()` atau komponen `<FileUpload>`.
 
 ## 8. Audit
 Setiap endpoint yang mengubah data penting (daftar di FR-M11-02) wajib mencatat audit log dengan nilai sebelum dan sesudah lewat `AuditService.record(entry, tx)` **di dalam transaksi yang sama** dengan perubahannya. Field rahasia (hash password/token, NIK terenkripsi) otomatis disembunyikan.
 
 Tabel `audit_logs` bersifat append-only: trigger database menolak `UPDATE`, `DELETE`, dan `TRUNCATE`. Hanya seed development yang boleh mengosongkannya (`set_config('app.allow_audit_purge','on',true)`).
 
-## 8a. Persetujuan
+## 8a. Status kamar & harga
+- Status kamar hanya berubah lewat `RoomsService.applyStatus(tx, room, to, reason, actor)`, yang juga menulis riwayat status dan audit. Modul booking, check-in, dan check-out memanggilnya dengan `actor = null` (tercatat sebagai "Sistem").
+- Transisi manual yang diizinkan ada di `backend/src/rooms/room-rules.ts` (`manualTargets`). API denah mengirim `allowedTransitions` per kamar, jadi frontend tidak perlu menyalin aturannya.
+- Perubahan harga disimpan sebagai `PriceChange` dan diterapkan ke kamar pada tanggal berlaku oleh job harian 00.05 WIB (atau langsung bila tanggalnya hari ini). Harga sewa kontrak dikunci di kontrak, sehingga kontrak berjalan tidak terpengaruh (BR-06).
+
+## 8b. Persetujuan
 Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memanggil `ApprovalsService.create(actor, input, tx)` dan mendaftarkan eksekutor dengan `approvals.register(type, { onApproved, onRejected? })`. Eksekutor dijalankan dalam transaksi keputusan: bila gagal, keputusan ikut batal.
 - Pengaju tidak bisa memutus permintaannya sendiri (`SELF_APPROVAL`).
 - Super Admin boleh memutus selama `APPROVAL_ALLOW_SUPERADMIN=true` (default, menunggu keputusan Q-04).

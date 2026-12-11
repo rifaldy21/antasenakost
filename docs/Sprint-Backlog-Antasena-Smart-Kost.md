@@ -2,7 +2,7 @@
 
 | Item | Keterangan |
 |---|---|
-| Versi | 1.1 (status task per 11 Desember 2026) |
+| Versi | 1.2 (status task per 11 Desember 2026) |
 | Tanggal | 11 Desember 2026 |
 | Dasar | [Analisis-Bisnis-Antasena-Smart-Kost.md](Analisis-Bisnis-Antasena-Smart-Kost.md) — kode FR, BR, T, dan Q di bawah merujuk ke dokumen tersebut |
 | Versi impor | [Sprint-Backlog-Antasena-Smart-Kost.csv](Sprint-Backlog-Antasena-Smart-Kost.csv) (Jira / GitHub Projects / Trello) |
@@ -68,7 +68,7 @@
 |---|---|---|---|--:|---|--:|
 | 0 | 0 | Persiapan & fondasi teknis | 4–15 Jan 2027 | 25 | Repo backend, DB, CI/CD, staging, keputusan bisnis final | 16/24 |
 | 1 | 1 | Auth, pengguna, otorisasi, audit, kerangka approval | 18–29 Jan 2027 | 36 | Login nyata, kelola staff & penugasan, audit log | 27/28 |
-| 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status | 0/25 |
+| 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status | 24/25 |
 | 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 0/25 |
 | 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 0/22 |
 | 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 0/15 |
@@ -300,9 +300,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
 - Kriteria penerimaan:
   - `/properti` menampilkan properti dalam cakupan pengguna beserta okupansi yang dihitung dari data kamar.
 - Task:
-  - [ ] S2-01.1 [BE] `GET /properties`, `GET /properties/:id` (termasuk ringkasan okupansi)
-  - [ ] S2-01.2 [FE] Hubungkan halaman `/properti`
-  - [ ] S2-01.3 [QA] Uji tampilan per peran
+  - [x] S2-01.1 [BE] `GET /properties`, `GET /properties/:id` (termasuk ringkasan okupansi)
+  - [x] S2-01.2 [FE] Hubungkan halaman `/properti`
+  - [x] S2-01.3 [QA] Uji tampilan per peran _(otomatis (e2e); uji manual QA menyusul)_
 
 #### S2-02 · Tambah properti + kamar otomatis
 **SP:** 8 · **Prioritas:** Must · **Bergantung:** S2-01, S2-04 · **Ref:** FR-M2-02–04, FR-M2-08, BR-24
@@ -311,11 +311,11 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Properti, pengaturan, dan N kamar dibuat dalam **satu transaksi**. Bila gagal, semuanya dibatalkan.
   - Foto properti tersimpan di object storage.
 - Task:
-  - [ ] S2-02.1 [BE] `POST /properties` termasuk pengaturan dan generator nomor kamar (format lantai+urut / urut)
-  - [ ] S2-02.2 [BE] Validasi server (DTO) dan audit
-  - [ ] S2-02.3 [FE] Hubungkan form `/properti/baru` dan tampilkan error dari server
-  - [ ] S2-02.4 [FE] Unggah foto properti
-  - [ ] S2-02.5 [QA] Uji batas (20 lantai × 50 kamar), kode duplikat, dan rollback
+  - [x] S2-02.1 [BE] `POST /properties` termasuk pengaturan dan generator nomor kamar (format lantai+urut / urut)
+  - [x] S2-02.2 [BE] Validasi server (DTO) dan audit
+  - [x] S2-02.3 [FE] Hubungkan form `/properti/baru` dan tampilkan error dari server
+  - [x] S2-02.4 [FE] Unggah foto properti
+  - [x] S2-02.5 [QA] Uji batas (20 lantai × 50 kamar), kode duplikat, dan rollback _(otomatis (e2e: 20×50 = 1.000 kamar, kode duplikat tanpa data setengah jadi); uji manual QA menyusul)_
 
 #### S2-03 · Edit properti & pengaturan per properti
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S2-01 · **Ref:** FR-M2-05, FR-M2-07, P-01–P-09, T-10
@@ -324,17 +324,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Perubahan pengaturan finansial tercatat di audit dengan nilai lama dan baru.
   - Tabel "Pengaturan default per properti" menampilkan nilai nyata tiap properti.
 - Task:
-  - [ ] S2-03.1 [BE] `PATCH /properties/:id`, `GET/PUT /properties/:id/settings`
-  - [ ] S2-03.2 [FE] Form edit properti dan dialog "Ubah pengaturan"
-  - [ ] S2-03.3 [QA] Uji perubahan pengaturan dan audit
+  - [x] S2-03.1 [BE] `PATCH /properties/:id`, `GET/PUT /properties/:id/settings`
+  - [x] S2-03.2 [FE] Form edit properti dan dialog "Ubah pengaturan" _(halaman `/properti/[id]/ubah` (data, pengaturan, tipe kamar))_
+  - [x] S2-03.3 [QA] Uji perubahan pengaturan dan audit _(otomatis (e2e))_
 
 #### S2-04 · Master tipe kamar
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S0-03 · **Ref:** FR-M3-08
 - Kriteria penerimaan:
   - Tipe kamar per properti dengan luas dan harga default (Standard, Deluxe, Suite) bisa ditambah dan diubah.
 - Task:
-  - [ ] S2-04.1 [BE] CRUD `/room-types`
-  - [ ] S2-04.2 [FE] Pemilih tipe di form kamar mengambil data dari API
+  - [x] S2-04.1 [BE] CRUD `/room-types` _(termasuk hapus tipe yang tidak dipakai; UI kelola tipe di halaman edit properti)_
+  - [x] S2-04.2 [FE] Pemilih tipe di form kamar mengambil data dari API
 
 #### S2-05 · Denah kamar & detail kamar
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S2-01 · **Ref:** FR-M3-01, FR-M3-02
@@ -342,8 +342,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Denah per lantai dengan warna status dan jumlah per status diambil dari API.
   - Panel detail menampilkan penghuni dari kontrak aktif.
 - Task:
-  - [ ] S2-05.1 [BE] `GET /properties/:id/rooms` beserta penghuni aktif
-  - [ ] S2-05.2 [FE] Hubungkan halaman `/kamar` (tab properti, denah, detail)
+  - [x] S2-05.1 [BE] `GET /properties/:id/rooms` beserta penghuni aktif
+  - [x] S2-05.2 [FE] Hubungkan halaman `/kamar` (tab properti, denah, detail)
   - [ ] S2-05.3 [QA] Uji tampilan HP (grid kamar) dan aksesibilitas tombol kamar
 
 #### S2-06 · Ubah status kamar manual (transisi & riwayat)
@@ -352,9 +352,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Alasan wajib diisi, dan hanya transisi yang diizinkan (Analisis 7.1) yang diterima. Contoh: Occupied → Available ditolak.
   - Riwayat status tersimpan, dan perubahan tercatat di audit log.
 - Task:
-  - [ ] S2-06.1 [BE] `POST /rooms/:id/status` dengan validasi state machine dan tabel RoomStatusHistory
-  - [ ] S2-06.2 [FE] Dropdown hanya menampilkan status tujuan yang valid
-  - [ ] S2-06.3 [QA] Uji semua transisi valid dan tidak valid
+  - [x] S2-06.1 [BE] `POST /rooms/:id/status` dengan validasi state machine dan tabel RoomStatusHistory _(manual juga boleh Available → Cleaning dan Cleaning → Maintenance; aturan di `room-rules.ts`)_
+  - [x] S2-06.2 [FE] Dropdown hanya menampilkan status tujuan yang valid
+  - [x] S2-06.3 [QA] Uji semua transisi valid dan tidak valid _(otomatis (unit + e2e))_
 
 #### S2-07 · Tambah kamar (satu / banyak sekaligus)
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S2-04 · **Ref:** FR-M3-06, FR-M3-07, FR-M3-09, BR-23
@@ -362,9 +362,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Mode satu kamar dan banyak sekaligus (maks. 30). Nomor duplikat ditolak, dan lantai harus ≤ jumlah lantai properti.
   - Fasilitas, jenis meter, nomor meter, status awal, dan foto ikut tersimpan.
 - Task:
-  - [ ] S2-07.1 [BE] `POST /rooms` (single dan bulk) dengan validasi
-  - [ ] S2-07.2 [FE] Hubungkan form `/kamar/baru` beserta pratinjau nomor
-  - [ ] S2-07.3 [QA] Uji duplikat, batas lantai, dan format nomor `118A`
+  - [x] S2-07.1 [BE] `POST /rooms` (single dan bulk) dengan validasi
+  - [x] S2-07.2 [FE] Hubungkan form `/kamar/baru` beserta pratinjau nomor
+  - [x] S2-07.3 [QA] Uji duplikat, batas lantai, dan format nomor `118A` _(otomatis (unit + e2e))_
 
 #### S2-08 · Perubahan harga kamar
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S1-07, S2-05 · **Ref:** FR-M3-05, FR-M3-08, BR-06, BR-07
@@ -373,9 +373,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Kontrak yang sedang berjalan tidak berubah harganya.
   - Harga khusus saat tambah kamar tanpa izin `room.price` otomatis diajukan ke Owner.
 - Task:
-  - [ ] S2-08.1 [BE] `POST /rooms/:id/price-changes`, handler approval, dan job penerapan pada tanggal berlaku
-  - [ ] S2-08.2 [FE] Panel "Ubah harga / Ajukan perubahan harga"
-  - [ ] S2-08.3 [QA] Uji harga baru tidak mengubah kontrak lama
+  - [x] S2-08.1 [BE] `POST /rooms/:id/price-changes`, handler approval, dan job penerapan pada tanggal berlaku _(job harian 00.05 WIB (`@nestjs/schedule`); satu approval bisa mencakup banyak kamar)_
+  - [x] S2-08.2 [FE] Panel "Ubah harga / Ajukan perubahan harga"
+  - [x] S2-08.3 [QA] Uji harga baru tidak mengubah kontrak lama _(otomatis (e2e))_
 
 ---
 
