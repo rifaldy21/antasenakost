@@ -124,6 +124,7 @@ export interface ContractDetail extends Omit<ContractItem, 'tenant' | 'room' | '
   room: { id: string; number: string; floor: number; status: string; type: string };
   summary: ContractSummary;
   approval: { id: string; number: string; type: string; status: string; reason: string; decisionNote: string | null } | null;
+  invoices: { id: string; number: string; status: 'UNPAID' | 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED'; total: number; dueDate: string }[];
 }
 
 export interface ContractPreview {

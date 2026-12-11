@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, downloadFile, errorMessage } from '@/lib/api/client';
+import { INVOICE_BADGE } from '@/lib/api/billing';
 import { CONTRACT_BADGE, CONTRACT_STATUS_LABEL, dmy, useContract, type ContractDetail } from '@/lib/api/tenant';
 import { dateTimeWib, rupiah } from '@/lib/format';
 import { Badge } from '@/components/ui';
@@ -73,7 +74,7 @@ export default function ContractPanel({ id }: { id: string }) {
   });
   const sign = useMutation({
     mutationFn: () => api<ContractDetail>(`/contracts/${id}/signed`, { method: 'POST', body: { fileId: signed } }),
-    onSuccess: after('Kontrak aktif. Kamar Reserved sampai check-in; invoice pertama dijadwalkan.'),
+    onSuccess: after('Kontrak aktif. Kamar Reserved sampai check-in; invoice pertama sudah terbit.'),
     onError: fail,
   });
   const cancel = useMutation({
@@ -174,6 +175,19 @@ export default function ContractPanel({ id }: { id: string }) {
               </div>
             </>
           )}
+        </div>
+      )}
+      {c.invoices.length > 0 && (
+        <div className="stack small" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          <b>Tagihan</b>
+          {c.invoices.map((i) => (
+            <div key={i.id} className="row between">
+              <Link href={`/tagihan?i=${i.id}`}>{i.number}</Link>
+              <span>
+                {rupiah(i.total)} · jatuh tempo {dmy(i.dueDate)} <Badge s={INVOICE_BADGE[i.status]} />
+              </span>
+            </div>
+          ))}
         </div>
       )}
       {msg && <div className="alert ok small" role="status">{msg}</div>}

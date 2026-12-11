@@ -1,84 +1,155 @@
 'use client';
-import { useState } from 'react';
-import { invoices as seed, invoiceTotal, type Invoice, type InvoiceStatus } from '@/lib/data';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useProperties } from '@/lib/api/property';
+import {
+  INVOICE_BADGE,
+  INVOICE_TAB_LABEL,
+  INVOICE_TABS,
+  useInvoiceCounts,
+  useInvoiceSchedule,
+  useInvoices,
+  type ApiInvoiceStatus,
+} from '@/lib/api/billing';
+import { dmy } from '@/lib/api/tenant';
 import { rupiah } from '@/lib/format';
 import { Badge, PageHead } from '@/components/ui';
+import { EmptyState, ErrorState, Loading } from '@/components/states';
+import PropertyFilter from '@/components/PropertyFilter';
+import InvoicePanel from '@/components/billing/InvoicePanel';
 import { useRole } from '@/components/RoleProvider';
-import Link from 'next/link';
 
-const tabs: ('Semua' | InvoiceStatus)[] = ['Semua', 'Unpaid', 'Pending', 'Overdue', 'Paid', 'Cancelled'];
+const PAGE_SIZE = 20;
+const short = (name: string) => name.replace('Kost Living ', '');
+
+/** FR-M7-14: jadwal terbit invoice berikutnya. */
+function Schedule({ propertyId, onClose }: { propertyId?: string; onClose: () => void }) {
+  const q = useInvoiceSchedule(propertyId);
+  return (
+    <div className="card stack" role="region" aria-label="Jadwal terbit invoice">
+      <div className="row between">
+        <h2 style={{ margin: 0 }}>Jadwal terbit invoice</h2>
+        <button className="btn sm" onClick={onClose}>Tutup</button>
+      </div>
+      {q.isPending ? <Loading rows={2} /> : q.error ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : q.data.length === 0 ? (
+        <p className="small muted" style={{ margin: 0 }}>Tidak ada kontrak berjalan.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Terbit</th><th>Periode</th><th>Jatuh tempo</th><th>Jumlah invoice</th></tr></thead>
+            <tbody>
+              {q.data.map((r) => (
+                <tr key={r.issueDate + r.period}>
+                  <td style={{ fontWeight: 600 }}>{dmy(r.issueDate)}</td>
+                  <td>{r.periodLabel}</td>
+                  <td>{r.dueDates.map(dmy).join(', ')}</td>
+                  <td>{r.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="small muted" style={{ margin: 0 }}>Invoice terbit otomatis setiap hari pukul 00.05 WIB, H-n sebelum jatuh tempo sesuai pengaturan properti. Catat meter listrik sebelum tanggal terbit.</p>
+    </div>
+  );
+}
 
 export default function Tagihan() {
   const { def, can } = useRole();
-  const [list, setList] = useState<Invoice[]>(() => seed.filter((i) => def.scope.includes(i.propertyId)));
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Semua');
-  const [sel, setSel] = useState('INV-BGR-2612-210');
-  const [reason, setReason] = useState('');
-  const [toast, setToast] = useState('');
-  const shown = list.filter((i) => tab === 'Semua' || i.status === tab);
-  const inv = list.find((i) => i.no === sel) ?? list[0];
-  const verify = !!inv && can('payment.verify', inv.propertyId);
-  const notify = (m: string) => { setToast(m); setTimeout(() => setToast(''), 3000); };
-  const update = (status: InvoiceStatus, method?: string) => setList((l) => l.map((i) => (i.no === inv.no ? { ...i, status, method: method ?? i.method } : i)));
+  const router = useRouter();
+  const path = usePathname();
+  const params = useSearchParams();
+  const props = useProperties();
+  const code = params.get('p') ?? 'all';
+  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const [tab, setTab] = useState<'ALL' | ApiInvoiceStatus>('ALL');
+  const [qInput, setQInput] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const selected = params.get('i') ?? undefined;
+
+  useEffect(() => {
+    const t = setTimeout(() => setQ(qInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [qInput]);
+  useEffect(() => setPage(1), [tab, q, sel]);
+
+  const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
+  const filter = { property: propertyId, q: q || undefined };
+  const list = useInvoices({ ...filter, status: tab === 'ALL' ? undefined : tab, page, pageSize: PAGE_SIZE });
+  const counts = useInvoiceCounts(filter);
+  const select = (id: string) => {
+    const next = new URLSearchParams(params.toString());
+    next.set('i', id);
+    router.replace(`${path}?${next.toString()}`, { scroll: false });
+  };
+
+  const options = (props.data ?? []).map((p) => ({ id: p.code, name: p.name }));
+  const items = list.data?.items ?? [];
+  const current = selected ?? items[0]?.id;
 
   return (
     <>
-      <PageHead title="Tagihan & Pembayaran" sub="Invoice terbit otomatis H-7 jatuh tempo · denda dihitung per hari">
-        <button className="btn" onClick={() => notify('Invoice periode Januari 2027 akan terbit otomatis pada 25-12-2026.')}>Jadwal invoice</button>
+      <PageHead title="Tagihan & Pembayaran" sub="Invoice terbit otomatis sebelum jatuh tempo · denda dihitung per hari">
+        {options.length > 0 && <PropertyFilter options={options} value={sel} />}
+        {can('payment.verify') && <Link href={`/tagihan/meter${sel !== 'all' ? `?p=${sel}` : ''}`} className="btn">Catat meter</Link>}
+        <button className="btn" onClick={() => setShowSchedule((v) => !v)} aria-expanded={showSchedule}>Jadwal invoice</button>
       </PageHead>
+      {showSchedule && <div style={{ marginBottom: 16 }}><Schedule propertyId={propertyId} onClose={() => setShowSchedule(false)} /></div>}
       <div className="tabs" role="tablist" aria-label="Status invoice">
-        {tabs.map((t) => (
+        {INVOICE_TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>
-            {t} {t === 'Semua' ? list.length : list.filter((i) => i.status === t).length}
+            {INVOICE_TAB_LABEL[t]} {counts.data ? counts.data[t] : ''}
           </button>
         ))}
       </div>
       <section className="grid g3" style={{ alignItems: 'start' }}>
-        <div className="card span2 table-wrap" style={{ padding: 8 }}>
-          <table>
-            <thead><tr><th>No. invoice</th><th>Tenant</th><th>Kamar</th><th>Jatuh tempo</th><th>Total</th><th>Status</th></tr></thead>
-            <tbody>
-              {shown.map((i) => (
-                <tr key={i.no} className={'click' + (i.no === sel ? ' sel' : '')} onClick={() => setSel(i.no)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setSel(i.no)}>
-                  <td className="small">{i.no}</td><td style={{ fontWeight: 600 }}>{i.tenant}</td><td>{i.room}</td><td>{i.due}</td><td style={{ fontWeight: 600 }}>{rupiah(invoiceTotal(i))}</td><td><Badge s={i.status} /></td>
-                </tr>
-              ))}
-              {shown.length === 0 && <tr><td colSpan={6} className="muted">Tidak ada invoice.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <aside className="card stack" aria-label="Detail invoice">
-          <div className="row between"><h2>{inv.no}</h2><Badge s={inv.status} /></div>
-          <div className="small muted">{inv.tenant} · Kamar {inv.room} · jatuh tempo {inv.due}</div>
-          <div className="sum">
-            <span className="muted">Sewa</span><span>{rupiah(inv.rent)}</span>
-            {inv.electricity > 0 && (<><span className="muted">Listrik</span><span>{rupiah(inv.electricity)}</span></>)}
-            {inv.water > 0 && (<><span className="muted">Air</span><span>{rupiah(inv.water)}</span></>)}
-            {inv.lateFee > 0 && (<><span className="muted">Denda keterlambatan</span><span style={{ color: 'var(--red)' }}>{rupiah(inv.lateFee)}</span></>)}
-            {inv.discount > 0 && (<><span className="muted">Diskon</span><span>− {rupiah(inv.discount)}</span></>)}
-            <span className="total">Total</span><span className="total">{rupiah(invoiceTotal(inv))}</span>
-          </div>
-          {!verify && <div className="stack"><span className="readonly" style={{ alignSelf: 'flex-start' }}>Mode lihat · {def.label}</span><p className="small muted" style={{ margin: 0 }}>Diskon, hapus denda, dan pembatalan yang diajukan staff muncul di halaman Persetujuan.</p>{can('approve') && <Link href="/persetujuan" className="btn">Buka Persetujuan</Link>}</div>}
-          {verify && inv.status === 'Pending' && (<>
-            <div style={{ height: 120, borderRadius: 10, background: 'var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} className="small muted">[Foto bukti transfer]</div>
-            <label className="field">Alasan bila ditolak<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: nominal tidak sesuai" /></label>
-            <div className="row">
-              <button className="btn danger" onClick={() => { if (!reason) return notify('Isi alasan penolakan.'); update('Unpaid'); setReason(''); notify('Bukti ditolak. Invoice kembali Unpaid.'); }}>Tolak</button>
-              <button className="btn primary" style={{ flex: 1 }} onClick={() => { update('Paid'); notify('Pembayaran diverifikasi. Kuitansi PDF dibuat.'); }}>Setujui → Paid</button>
-            </div>
-          </>)}
-          {verify && (inv.status === 'Unpaid' || inv.status === 'Overdue') && (
-            <div className="row">
-              <button className="btn primary" style={{ flex: 1 }} onClick={() => { update('Paid', 'Tunai'); notify('Pembayaran tunai dicatat. Kuitansi dibuat.'); }}>Catat bayar tunai</button>
-              <button className="btn" onClick={() => { update('Pending', 'Transfer'); notify('Bukti transfer diunggah, menunggu verifikasi.'); }}>Unggah bukti</button>
-              {can('payment.cancel', inv.propertyId) && <button className="btn danger" onClick={() => { update('Cancelled'); notify('Invoice dibatalkan. Tercatat di audit log.'); }}>Batalkan</button>}
-              {can('payment.cancel.request', inv.propertyId) && <button className="btn danger" onClick={() => notify('Pengajuan pembatalan dikirim ke Owner.')}>Ajukan batal</button>}
+        <div className="card span2 stack" style={{ padding: 8 }}>
+          <label className="field" style={{ padding: '4px 8px 0' }}>
+            <span className="sr-only">Cari</span>
+            <input type="search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Cari no. invoice, nama tenant, atau no. kamar" />
+          </label>
+          {list.isPending ? <Loading /> : list.error ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : items.length === 0 ? (
+            <EmptyState title="Tidak ada invoice." hint={q ? 'Coba kata kunci lain.' : undefined} />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>No. invoice</th><th>Tenant</th><th>Kamar</th><th>Jatuh tempo</th><th>Total</th><th>Status</th></tr></thead>
+                <tbody>
+                  {items.map((i) => (
+                    <tr key={i.id} className={'click' + (i.id === current ? ' sel' : '')} onClick={() => select(i.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && select(i.id)}>
+                      <td className="small">{i.number}</td>
+                      <td style={{ fontWeight: 600 }}>{i.tenant.fullName}</td>
+                      <td>{i.room.number}{sel === 'all' && options.length > 1 ? <span className="small muted"> · {short(i.property.name)}</span> : null}</td>
+                      <td>
+                        {dmy(i.dueDate)}
+                        {i.status === 'OVERDUE' && i.lateDays > 0 && <span className="small" style={{ color: 'var(--red)' }}> · {i.lateDays} hr</span>}
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{rupiah(i.total)}</td>
+                      <td><Badge s={INVOICE_BADGE[i.status]} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-          {verify && inv.status === 'Paid' && <div className="row"><button className="btn" onClick={() => window.print()}>Cetak kuitansi</button><button className="btn" onClick={() => notify('Credit note dibuat untuk koreksi. Invoice Paid tidak bisa diubah.')}>Buat credit note</button></div>}
+          {list.data && list.data.meta.totalPages > 1 && (
+            <div className="row between small" style={{ padding: '0 8px 4px' }}>
+              <span className="muted">Halaman {list.data.meta.page} dari {list.data.meta.totalPages} · {list.data.meta.total} invoice</span>
+              <div className="row">
+                <button className="btn sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Sebelumnya</button>
+                <button className="btn sm" disabled={page >= list.data.meta.totalPages} onClick={() => setPage((p) => p + 1)}>Berikutnya</button>
+              </div>
+            </div>
+          )}
+        </div>
+        <aside className="card stack" aria-label="Detail invoice">
+          {current ? <InvoicePanel id={current} /> : <p className="small muted" style={{ margin: 0 }}>Pilih invoice untuk melihat rincian.</p>}
         </aside>
       </section>
-      {toast && <div className="toast" role="status">{toast}</div>}
     </>
   );
 }
