@@ -1,0 +1,10 @@
+node_modules
+.next
+backend
+docs
+docker
+.github
+.husky
+.env*
+!.env.example
+*.log

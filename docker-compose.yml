@@ -1,0 +1,45 @@
+# Layanan pendukung untuk development lokal (S0-04.1).
+# Jalankan: docker compose up -d
+# Port host dibuat tidak bentrok dengan instalasi lokal (PostgreSQL di 5433).
+# Layanan: postgres (5433), storage S3 (8333), mailpit SMTP (1025) & UI (8025).
+name: antasena
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: antasena
+      POSTGRES_PASSWORD: antasena
+      POSTGRES_DB: antasena
+      TZ: Asia/Jakarta
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U antasena -d antasena']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Object storage S3-compatible untuk development. Image MinIO resmi tidak lagi tersedia publik,
+  # jadi dipakai SeaweedFS. Backend memakai AWS S3 SDK, sehingga staging/produksi bisa memakai S3 apa pun.
+  # Bucket dibuat otomatis oleh backend saat start di mode development.
+  storage:
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024
+    ports:
+      - '8333:8333' # S3 API
+    volumes:
+      - storagedata:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - '1025:1025' # SMTP
+      - '8025:8025' # UI email
+
+volumes:
+  pgdata:
+  storagedata:

@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "antasena-dev",
+      "credentials": [{ "accessKey": "antasena", "secretKey": "antasena-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
