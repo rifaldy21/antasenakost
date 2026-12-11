@@ -148,7 +148,7 @@ const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage',
 
 export function allowed(def: RoleDef, path: string) {
   if (path === '/menu') return def.id !== 'tenant';
-  const need = ROUTE_PERMS[path];
+  const need = ROUTE_PERMS[path] ?? (/^\/properti\/[^/]+\/ubah$/.test(path) ? 'property.manage' : undefined);
   if (need && !canDo(def, need)) return false;
   const hrefs = def.nav.flatMap((g) => g.items.map((i) => i.href));
   return hrefs.some((h) => path === h || (h !== '/portal' && path.startsWith(h + '/')) || (h === '/portal' && path.startsWith('/portal')));

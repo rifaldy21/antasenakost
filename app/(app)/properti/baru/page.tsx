@@ -1,70 +1,119 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { properties } from '@/lib/data';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, errorMessage } from '@/lib/api/client';
+import type { UserRow } from '@/lib/api/access';
+import { useProperties, type PropertySettings } from '@/lib/api/property';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
+import FileUpload from '@/components/FileUpload';
+import { DEFAULT_SETTINGS, FacilityPicker, MoneyInput, PROPERTY_FACILITIES, SettingsFields } from '@/components/property/fields';
 
-const FACILITIES = ['WiFi', 'Parkir motor', 'Parkir mobil', 'Dapur bersama', 'Laundry', 'CCTV 24 jam', 'Akses kartu', 'Ruang tamu', 'Rooftop / jemuran', 'Musala'];
-const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
+const TYPES: Record<string, { monthly: number; daily: number }> = {
+  Standard: { monthly: 1_500_000, daily: 150_000 },
+  Deluxe: { monthly: 1_900_000, daily: 190_000 },
+  Suite: { monthly: 2_400_000, daily: 240_000 },
+};
 
 export default function TambahProperti() {
+  const qc = useQueryClient();
+  const existing = useProperties();
+  const users = useQuery({ queryKey: ['users'], queryFn: () => api<UserRow[]>('/users') });
   const [f, setF] = useState({
-    name: '', code: '', city: '', address: '', maps: '', pic: '', phone: '',
-    floors: 3, perFloor: 10, prefix: 'floor', type: 'Standard', monthly: 1_500_000, daily: 150_000, autoRooms: true,
-    checkIn: '14:00', checkOut: '12:00', hold: 24, dueDay: 1, invoiceBefore: 7, lateFee: 50_000, discountCap: 100_000, deposit: 1_000_000,
-    bank: 'BCA', account: '', accountName: 'PT Antasena Tropical',
+    name: '', code: '', city: '', address: '', mapsUrl: '', picUserId: '', phone: '',
+    floors: 3, perFloor: 10, numbering: 'FLOOR' as 'FLOOR' | 'SEQ', roomType: 'Standard', monthly: 1_500_000, daily: 150_000, autoRooms: true, capacity: 30,
   });
+  const [settings, setSettings] = useState<PropertySettings>(DEFAULT_SETTINGS);
   const [fac, setFac] = useState<string[]>(['WiFi', 'Parkir motor', 'CCTV 24 jam']);
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
-  const set = (k: keyof typeof f, v: string | number | boolean) => { setSaved(false); setF((x) => ({ ...x, [k]: v })); };
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const total = f.floors * f.perFloor;
-  const roomNo = (floor: number, i: number) => (f.prefix === 'floor' ? `${floor}${String(i).padStart(2, '0')}` : String((floor - 1) * f.perFloor + i).padStart(3, '0'));
+  const roomNo = (floor: number, i: number) => (f.numbering === 'FLOOR' ? `${floor}${String(i).padStart(2, '0')}` : String((floor - 1) * f.perFloor + i).padStart(3, '0'));
   const sample = Array.from({ length: Math.min(f.floors, 3) }, (_, k) => `Lt ${k + 1}: ${roomNo(k + 1, 1)}–${roomNo(k + 1, f.perFloor)}`);
+
+  const save = useMutation({
+    mutationFn: () =>
+      api<{ id: string; code: string; name: string; roomsCreated: number }>('/properties', {
+        method: 'POST',
+        body: {
+          name: f.name, code: f.code, city: f.city, address: f.address, mapsUrl: f.mapsUrl || undefined, picUserId: f.picUserId, phone: f.phone || undefined,
+          floors: f.floors, roomCapacity: f.autoRooms ? undefined : f.capacity, facilities: fac, photoIds, settings,
+          rooms: f.autoRooms ? { perFloor: f.perFloor, numbering: f.numbering, roomType: f.roomType, monthlyPrice: f.monthly, dailyPrice: f.daily } : undefined,
+        },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['properties'] });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    onError: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+  });
 
   const submit = () => {
     const e: Record<string, string> = {};
-    if (!f.name.trim()) e.name = 'Nama properti wajib diisi.';
+    if (f.name.trim().length < 3) e.name = 'Nama properti wajib diisi.';
     if (!/^[A-Z]{3}$/.test(f.code)) e.code = 'Kode 3 huruf kapital, mis. DPK.';
-    else if (properties.some((p) => p.id === f.code)) e.code = `Kode ${f.code} sudah dipakai.`;
-    if (!f.city.trim()) e.city = 'Kota wajib diisi.';
+    else if (existing.data?.some((p) => p.code === f.code)) e.code = `Kode ${f.code} sudah dipakai.`;
+    if (f.city.trim().length < 2) e.city = 'Kota wajib diisi.';
     if (f.address.trim().length < 10) e.address = 'Tulis alamat lengkap.';
-    if (!f.pic.trim()) e.pic = 'PIC wajib diisi.';
+    if (!f.picUserId) e.picUserId = 'Pilih PIC.';
+    if (f.mapsUrl && !/^https?:\/\//.test(f.mapsUrl)) e.mapsUrl = 'Tautan harus diawali https://';
+    if (f.phone && !/^0\d{8,13}$/.test(f.phone)) e.phone = 'Nomor diawali 0, 9–14 digit.';
     if (f.floors < 1 || f.floors > 20) e.floors = 'Jumlah lantai 1–20.';
-    if (f.perFloor < 1 || f.perFloor > 50) e.perFloor = 'Kamar per lantai 1–50.';
-    if (!f.account) e.account = 'Nomor rekening wajib diisi untuk invoice.';
+    if (f.autoRooms && (f.perFloor < 1 || f.perFloor > 50)) e.perFloor = 'Kamar per lantai 1–50.';
+    if (f.autoRooms && f.monthly < 100_000) e.monthly = 'Harga bulanan minimal Rp 100.000.';
+    if (!f.autoRooms && f.capacity < 1) e.capacity = 'Isi kapasitas kamar.';
+    if (!/^\d{6,20}$/.test(settings.accountNo ?? '')) e.accountNo = 'Nomor rekening 6–20 digit, wajib untuk invoice.';
+    if ((settings.accountName ?? '').trim().length < 3) e.accountName = 'Atas nama rekening wajib diisi.';
     setErrors(e);
-    if (Object.keys(e).length === 0) { setSaved(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    if (Object.keys(e).length === 0) save.mutate();
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const err = (k: string) => errors[k] ? <span className="small" style={{ color: 'var(--red)' }} role="alert">{errors[k]}</span> : null;
+  const err = (k: string) => (errors[k] ? <span className="small" style={{ color: 'var(--red)' }} role="alert">{errors[k]}</span> : null);
+  const done = save.data;
+
+  if (done)
+    return (
+      <>
+        <PageHead title="Tambah properti" sub="Lokasi kost baru beserta aturan, rekening, dan kamar awal" />
+        <div className="alert ok row between" role="status">
+          <span><b>{done.name}</b> ({done.code}) tersimpan{done.roomsCreated ? ` dengan ${done.roomsCreated} kamar` : ''}. Tercatat di audit log.</span>
+          <span className="row">
+            <Link href={`/kamar/baru?p=${done.code}`} className="btn sm">Tambah kamar</Link>
+            <Link href="/pengaturan" className="btn sm">Tugaskan staff</Link>
+            <Link href="/properti" className="btn sm">Ke daftar properti</Link>
+          </span>
+        </div>
+      </>
+    );
 
   return (
     <>
       <PageHead title="Tambah properti" sub="Lokasi kost baru beserta aturan, rekening, dan kamar awal">
         <Link href="/properti" className="btn">Batal</Link>
       </PageHead>
-      {saved && (
-        <div className="alert ok row between" role="status">
-          <span><b>{f.name}</b> ({f.code}) tersimpan{f.autoRooms ? ` dengan ${total} kamar ${f.type}` : ''}. Tercatat di audit log.</span>
-          <span className="row"><Link href="/kamar/baru" className="btn sm">Tambah kamar</Link><Link href="/pengaturan" className="btn sm">Tugaskan staff</Link></span>
-        </div>
-      )}
       {Object.keys(errors).length > 0 && <div className="alert red" role="alert">Periksa {Object.keys(errors).length} isian yang ditandai.</div>}
+      {save.error && <div className="alert red" role="alert">{errorMessage(save.error)}</div>}
       <section className="grid g3" style={{ alignItems: 'start' }}>
         <div className="span2 stack">
           <div className="card stack">
             <h2>1. Informasi dasar</h2>
             <div className="grid g2">
               <label className="field">Nama properti *<input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Kost Living Depok" />{err('name')}</label>
-              <label className="field">Kode properti *<input value={f.code} maxLength={3} onChange={(e) => set('code', e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="DPK" />{err('code')}<span className="small muted">Dipakai di nomor invoice, mis. INV-{f.code || 'DPK'}-2701-101</span></label>
+              <label className="field">Kode properti *<input value={f.code} maxLength={3} onChange={(e) => set('code', e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="DPK" />{err('code')}<span className="small muted" style={{ fontWeight: 400 }}>Tidak bisa diubah setelah disimpan. Dipakai di nomor invoice, mis. INV-{f.code || 'DPK'}-2701-101</span></label>
               <label className="field">Kota *<input value={f.city} onChange={(e) => set('city', e.target.value)} placeholder="Depok" />{err('city')}</label>
-              <label className="field">Tautan Google Maps<input value={f.maps} onChange={(e) => set('maps', e.target.value)} placeholder="https://maps.app.goo.gl/…" /></label>
+              <label className="field">Tautan Google Maps<input value={f.mapsUrl} onChange={(e) => set('mapsUrl', e.target.value)} placeholder="https://maps.app.goo.gl/…" />{err('mapsUrl')}</label>
               <label className="field span2">Alamat lengkap *<textarea rows={2} value={f.address} onChange={(e) => set('address', e.target.value)} placeholder="Jl. Margonda Raya No. 12, Kel. Pondok Cina, Kec. Beji" />{err('address')}</label>
-              <label className="field">PIC / penanggung jawab *<input value={f.pic} onChange={(e) => set('pic', e.target.value)} placeholder="Nama PIC" />{err('pic')}</label>
-              <label className="field">No. WhatsApp pengelola<input value={f.phone} inputMode="tel" onChange={(e) => set('phone', e.target.value)} placeholder="0812-…" /></label>
+              <label className="field">PIC / penanggung jawab *
+                <select value={f.picUserId} onChange={(e) => set('picUserId', e.target.value)}>
+                  <option value="">{users.isPending ? 'Memuat…' : 'Pilih pengguna'}</option>
+                  {users.data?.filter((u) => u.isActive).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.role === 'STAFF' ? 'Staff' : u.role === 'OWNER' ? 'Owner' : 'Super Admin'}</option>)}
+                </select>
+                {err('picUserId')}
+              </label>
+              <label className="field">No. WhatsApp pengelola<input value={f.phone} inputMode="tel" onChange={(e) => set('phone', e.target.value.replace(/\D/g, ''))} placeholder="0812…" />{err('phone')}</label>
             </div>
           </div>
 
@@ -72,55 +121,51 @@ export default function TambahProperti() {
             <h2>2. Struktur bangunan & kamar awal</h2>
             <div className="grid g3">
               <label className="field">Jumlah lantai *<input type="number" min={1} max={20} value={f.floors} onChange={(e) => set('floors', Number(e.target.value))} />{err('floors')}</label>
-              <label className="field">Kamar per lantai *<input type="number" min={1} max={50} value={f.perFloor} onChange={(e) => set('perFloor', Number(e.target.value))} />{err('perFloor')}</label>
-              <label className="field">Format nomor kamar<select value={f.prefix} onChange={(e) => set('prefix', e.target.value)}><option value="floor">Lantai + urut (101, 102…)</option><option value="seq">Urut (001, 002…)</option></select></label>
+              {f.autoRooms ? (
+                <>
+                  <label className="field">Kamar per lantai *<input type="number" min={1} max={50} value={f.perFloor} onChange={(e) => set('perFloor', Number(e.target.value))} />{err('perFloor')}</label>
+                  <label className="field">Format nomor kamar<select value={f.numbering} onChange={(e) => set('numbering', e.target.value as 'FLOOR' | 'SEQ')}><option value="FLOOR">Lantai + urut (101, 102…)</option><option value="SEQ">Urut (001, 002…)</option></select></label>
+                </>
+              ) : (
+                <label className="field">Kapasitas kamar *<input type="number" min={1} value={f.capacity} onChange={(e) => set('capacity', Number(e.target.value))} />{err('capacity')}</label>
+              )}
             </div>
             <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.autoRooms} onChange={(e) => set('autoRooms', e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--wood)' }} />Buat {total} kamar otomatis (bisa diubah satu per satu nanti)</label>
             {f.autoRooms && (
-              <div className="grid g3">
-                <label className="field">Tipe default<select value={f.type} onChange={(e) => set('type', e.target.value)}><option>Standard</option><option>Deluxe</option><option>Suite</option></select></label>
-                <label className="field">Harga bulanan<input inputMode="numeric" value={f.monthly.toLocaleString('id-ID')} onChange={(e) => set('monthly', num(e.target.value))} /></label>
-                <label className="field">Harga harian<input inputMode="numeric" value={f.daily.toLocaleString('id-ID')} onChange={(e) => set('daily', num(e.target.value))} /></label>
-              </div>
+              <>
+                <div className="grid g3">
+                  <label className="field">Tipe default
+                    <select value={f.roomType} onChange={(e) => setF((x) => ({ ...x, roomType: e.target.value, monthly: TYPES[e.target.value].monthly, daily: TYPES[e.target.value].daily }))}>
+                      {Object.keys(TYPES).map((t) => <option key={t}>{t}</option>)}
+                    </select>
+                  </label>
+                  <MoneyInput label="Harga bulanan" value={f.monthly} onChange={(v) => set('monthly', v ?? 0)} />
+                  <MoneyInput label="Harga harian" value={f.daily} onChange={(v) => set('daily', v ?? 0)} />
+                </div>
+                {err('monthly')}
+                <div className="small muted">Pratinjau nomor: {sample.join(' · ')}{f.floors > 3 ? ' · …' : ''}</div>
+              </>
             )}
-            <div className="small muted">Pratinjau nomor: {sample.join(' · ')}{f.floors > 3 ? ' · …' : ''}</div>
           </div>
 
           <div className="card stack">
             <h2>3. Fasilitas umum</h2>
-            <div className="row" style={{ gap: 8 }}>
-              {FACILITIES.map((x) => (
-                <button key={x} type="button" className={'chip' + (fac.includes(x) ? ' on' : '')} aria-pressed={fac.includes(x)} onClick={() => setFac((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]))}
-                  style={{ cursor: 'pointer', border: '1px solid var(--line-2)', background: fac.includes(x) ? 'var(--wood)' : '#fff', color: fac.includes(x) ? '#fff' : 'var(--ink)' }}>{fac.includes(x) ? '✓ ' : ''}{x}</button>
-              ))}
-            </div>
+            <FacilityPicker options={PROPERTY_FACILITIES} value={fac} onChange={setFac} />
           </div>
 
           <div className="card stack">
-            <h2>4. Aturan sewa & tagihan</h2>
-            <div className="grid g3">
-              <label className="field">Jam check-in<input type="time" value={f.checkIn} onChange={(e) => set('checkIn', e.target.value)} /></label>
-              <label className="field">Jam check-out<input type="time" value={f.checkOut} onChange={(e) => set('checkOut', e.target.value)} /></label>
-              <label className="field">Masa hold booking (jam)<input type="number" min={1} value={f.hold} onChange={(e) => set('hold', Number(e.target.value))} /></label>
-              <label className="field">Jatuh tempo setiap tanggal<input type="number" min={1} max={28} value={f.dueDay} onChange={(e) => set('dueDay', Number(e.target.value))} /></label>
-              <label className="field">Invoice terbit (hari sebelum)<input type="number" min={1} max={14} value={f.invoiceBefore} onChange={(e) => set('invoiceBefore', Number(e.target.value))} /></label>
-              <label className="field">Denda keterlambatan / hari<input inputMode="numeric" value={f.lateFee.toLocaleString('id-ID')} onChange={(e) => set('lateFee', num(e.target.value))} /></label>
-              <label className="field">Deposit standar<input inputMode="numeric" value={f.deposit.toLocaleString('id-ID')} onChange={(e) => set('deposit', num(e.target.value))} /></label>
-              <label className="field">Batas diskon tanpa approval Owner<input inputMode="numeric" value={f.discountCap.toLocaleString('id-ID')} onChange={(e) => set('discountCap', num(e.target.value))} /></label>
-            </div>
+            <h2>4. Aturan sewa, tagihan & rekening</h2>
+            <SettingsFields value={settings} onChange={setSettings} errors={errors} />
           </div>
 
           <div className="card stack">
-            <h2>5. Rekening pembayaran & foto</h2>
-            <div className="grid g3">
-              <label className="field">Bank<select value={f.bank} onChange={(e) => set('bank', e.target.value)}>{['BCA', 'Mandiri', 'BRI', 'BNI', 'BSI'].map((b) => <option key={b}>{b}</option>)}</select></label>
-              <label className="field">No. rekening *<input inputMode="numeric" value={f.account} onChange={(e) => set('account', e.target.value.replace(/\D/g, ''))} />{err('account')}</label>
-              <label className="field">Atas nama<input value={f.accountName} onChange={(e) => set('accountName', e.target.value)} /></label>
-            </div>
-            <label className="field">Foto properti (tampak depan, lorong, fasilitas)<input type="file" accept="image/*" multiple onChange={(e) => setPhotos(Array.from(e.target.files ?? [], (x: { name: string }) => x.name))} /></label>
-            {photos.length > 0 && <div className="small muted">{photos.length} foto dipilih: {photos.join(', ')}</div>}
+            <h2>5. Foto properti</h2>
+            <FileUpload label="Foto tampak depan, lorong, fasilitas" purpose="property_photo" multiple onChange={setPhotoIds} />
           </div>
-          <div className="row"><button className="btn primary" onClick={submit}>Simpan properti</button><Link href="/properti" className="btn">Batal</Link></div>
+          <div className="row">
+            <button className="btn primary" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : 'Simpan properti'}</button>
+            <Link href="/properti" className="btn">Batal</Link>
+          </div>
         </div>
 
         <aside className="card stack" style={{ position: 'sticky', top: 16 }} aria-label="Ringkasan properti">
@@ -129,11 +174,12 @@ export default function TambahProperti() {
             <span className="muted">Nama</span><span>{f.name || '—'}</span>
             <span className="muted">Kode</span><span>{f.code || '—'}</span>
             <span className="muted">Kota</span><span>{f.city || '—'}</span>
-            <span className="muted">Kamar</span><span>{f.floors} lantai × {f.perFloor} = {total}</span>
+            <span className="muted">Kamar</span><span>{f.autoRooms ? `${f.floors} lantai × ${f.perFloor} = ${total}` : `kapasitas ${f.capacity}`}</span>
             <span className="muted">Harga default</span><span>{f.autoRooms ? rupiah(f.monthly) + '/bln' : 'diatur per kamar'}</span>
-            <span className="muted">Check-in / out</span><span>{f.checkIn} / {f.checkOut}</span>
-            <span className="muted">Jatuh tempo</span><span>tgl {f.dueDay}, denda {rupiah(f.lateFee)}/hari</span>
+            <span className="muted">Check-in / out</span><span>{settings.checkInTime} / {settings.checkOutTime}</span>
+            <span className="muted">Jatuh tempo</span><span>tgl {settings.dueDay}, denda {rupiah(settings.lateFeePerDay)}/hari</span>
             <span className="muted">Fasilitas</span><span>{fac.length} dipilih</span>
+            <span className="muted">Foto</span><span>{photoIds.length}</span>
           </div>
           {f.autoRooms && <p className="small muted" style={{ margin: 0 }}>Potensi pendapatan sewa penuh: <b style={{ color: 'var(--ink)' }}>{rupiah(total * f.monthly)}</b>/bulan</p>}
           <p className="small muted" style={{ margin: 0 }}>Setelah disimpan, tugaskan staff ke properti ini di Pengguna & Akses.</p>

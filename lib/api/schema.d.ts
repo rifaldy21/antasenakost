@@ -253,7 +253,151 @@ export interface paths {
         };
         get: operations["PropertiesController_list_v1"];
         put?: never;
+        post: operations["PropertiesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/properties/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PropertiesController_get_v1"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PropertiesController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/properties/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PropertiesController_settings_v1"];
+        put: operations["PropertiesController_updateSettings_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/room-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RoomTypesController_list_v1"];
+        put?: never;
+        post: operations["RoomTypesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/room-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["RoomTypesController_remove_v1"];
+        options?: never;
+        head?: never;
+        patch: operations["RoomTypesController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/properties/{propertyId}/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PropertyRoomsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RoomsController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RoomsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RoomsController_changeStatus_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{id}/price-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RoomsController_priceChange_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -359,6 +503,144 @@ export interface components {
         };
         CeilingDto: {
             permissions: ("room.status" | "room.create" | "tenant.create" | "tenant.blacklist.request" | "booking.create" | "checkin" | "payment.verify" | "payment.cancel.request" | "ticket.handle")[];
+        };
+        PropertySettingsDto: {
+            /** @example 14:00 */
+            checkInTime?: string;
+            /** @example 12:00 */
+            checkOutTime?: string;
+            /** @description P-02 masa hold booking (jam) */
+            holdHours?: number;
+            /** @description P-03 tanggal jatuh tempo (1–28) */
+            dueDay?: number;
+            /** @description P-04 invoice terbit H-n (1–14) */
+            invoiceLeadDays?: number;
+            /** @description P-05 denda per hari (Rp) */
+            lateFeePerDay?: number;
+            /** @description Masa tenggang denda (hari), menunggu Q-01 */
+            lateFeeGraceDays?: number;
+            /** @description Batas maksimal denda (Rp). null = tanpa batas */
+            lateFeeCap?: Record<string, never> | null;
+            /** @description P-06 deposit standar (Rp) */
+            defaultDeposit?: number;
+            /** @description P-07 batas diskon tanpa approval (Rp) */
+            discountCap?: number;
+            /** @description Ambang refund tanpa approval (Rp). null = semua refund perlu approval */
+            refundApprovalCap?: Record<string, never> | null;
+            /** @description Tarif listrik (Rp/kWh), menunggu Q-05 */
+            electricityTariff?: Record<string, never> | null;
+            /** @description Air flat per bulan (Rp), menunggu Q-05 */
+            waterFlatFee?: Record<string, never> | null;
+            /** @description P-09 target pendapatan bulanan (Rp) */
+            monthlyTarget?: Record<string, never> | null;
+            /** @example BCA */
+            bankName?: string;
+            /** @example 1234567890 */
+            accountNo?: string;
+            /** @example PT Antasena Tropical */
+            accountName?: string;
+        };
+        AutoRoomsDto: {
+            perFloor: number;
+            /** @enum {string} */
+            numbering: "FLOOR" | "SEQ";
+            /** @enum {string} */
+            roomType: "Standard" | "Deluxe" | "Suite";
+            monthlyPrice: number;
+            dailyPrice: number;
+        };
+        CreatePropertyDto: {
+            /** @example Kost Living Depok */
+            name: string;
+            /** @example Depok */
+            city: string;
+            /** @example Jl. Margonda Raya No. 12, Pondok Cina */
+            address: string;
+            mapsUrl?: Record<string, never> | null;
+            /** @description Pengguna penanggung jawab (PIC) */
+            picUserId: string;
+            phone?: Record<string, never> | null;
+            floors: number;
+            /** @description Kapasitas kamar. Default lantai × kamar per lantai bila kamar dibuat otomatis. */
+            roomCapacity?: number;
+            facilities: string[];
+            photoIds: string[];
+            /**
+             * @description BR-24: 3 huruf kapital, unik, tidak bisa diubah
+             * @example DPK
+             */
+            code: string;
+            /** @description Rekening (bankName, accountNo, accountName) wajib diisi */
+            settings: components["schemas"]["PropertySettingsDto"];
+            /** @description Kosongkan bila kamar ditambah manual nanti */
+            rooms?: components["schemas"]["AutoRoomsDto"];
+        };
+        UpdatePropertyDto: {
+            name?: string;
+            city?: string;
+            address?: string;
+            mapsUrl?: Record<string, never> | null;
+            picUserId?: string;
+            phone?: Record<string, never> | null;
+            floors?: number;
+            roomCapacity?: number;
+            facilities?: string[];
+            photoIds?: string[];
+        };
+        CreateRoomTypeDto: {
+            propertyId: string;
+            /** @example Deluxe Balkon */
+            name: string;
+            /** @description Luas default (m²) */
+            defaultArea: number;
+            defaultMonthly: number;
+            defaultDaily: number;
+        };
+        UpdateRoomTypeDto: {
+            name?: string;
+            defaultArea?: number;
+            /** @description Hanya untuk kamar baru; harga kamar yang ada tidak berubah */
+            defaultMonthly?: number;
+            defaultDaily?: number;
+        };
+        CreateRoomsDto: {
+            propertyId: string;
+            floor: number;
+            /**
+             * @example [
+             *       "118",
+             *       "118A"
+             *     ]
+             */
+            numbers: string[];
+            roomTypeId: string;
+            area: number;
+            monthlyPrice: number;
+            dailyPrice: number;
+            facilities: string[];
+            /** @enum {string} */
+            meterType: "TOKEN" | "POSTPAID" | "INCLUDED";
+            meterNo?: Record<string, never> | null;
+            /** @enum {string} */
+            status: "AVAILABLE" | "MAINTENANCE" | "CLEANING";
+            photoIds: string[];
+        };
+        ChangeStatusDto: {
+            /** @enum {string} */
+            to: "AVAILABLE" | "OCCUPIED" | "MAINTENANCE" | "CLEANING";
+            /** @description BR-08: wajib */
+            reason: string;
+        };
+        PriceChangeDto: {
+            newMonthly: number;
+            /** @description Kosongkan bila harga harian tidak berubah */
+            newDaily?: number;
+            /**
+             * @description Tanggal berlaku (WIB), tidak boleh lampau
+             * @example 2027-02-01
+             */
+            effectiveDate: string;
+            reason: string;
         };
         PresignUploadDto: {
             /**
@@ -753,6 +1035,298 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertiesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePropertyDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertiesController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertiesController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePropertyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertiesController_settings_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertiesController_updateSettings_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertySettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomTypesController_list_v1: {
+        parameters: {
+            query: {
+                property: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomTypesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoomTypeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomTypesController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomTypesController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoomTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertyRoomsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                propertyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoomsDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomsController_changeStatus_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeStatusDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomsController_priceChange_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceChangeDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

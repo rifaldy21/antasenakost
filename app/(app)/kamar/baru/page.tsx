@@ -1,70 +1,116 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
-import { properties, rooms } from '@/lib/data';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, errorMessage } from '@/lib/api/client';
+import { METER_LABEL, useProperties, useRooms, useRoomTypes, type MeterType, type RoomType } from '@/lib/api/property';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
+import { Loading } from '@/components/states';
+import FileUpload from '@/components/FileUpload';
+import { FacilityPicker, MoneyInput, ROOM_FACILITIES } from '@/components/property/fields';
 import { useRole } from '@/components/RoleProvider';
 
-const TYPES: Record<string, { area: number; monthly: number; daily: number }> = {
-  Standard: { area: 12, monthly: 1_500_000, daily: 150_000 },
-  Deluxe: { area: 16, monthly: 1_900_000, daily: 190_000 },
-  Suite: { area: 20, monthly: 2_400_000, daily: 240_000 },
-};
-const ROOM_FAC = ['AC', 'Kamar mandi dalam', 'Water heater', 'Kasur + bantal', 'Lemari', 'Meja & kursi', 'Jendela luar', 'Smart TV', 'Kulkas mini', 'Balkon'];
-const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
+const ROOM_NO = /^\d{3,4}[A-Z]?$/;
+type Result = { created: { number: string }[]; monthlyPrice: number; priceApproval: string | null };
 
-export default function TambahKamar({ searchParams }: { searchParams: { p?: string } }) {
-  const { def, can } = useRole();
-  const props = properties.filter((p) => def.scope.includes(p.id) && can('room.create', p.id));
-  const [pid, setPid] = useState(props.find((p) => p.id === searchParams.p)?.id ?? props[0]?.id ?? '');
+export default function TambahKamar() {
+  const { can } = useRole();
+  const qc = useQueryClient();
+  const params = useSearchParams();
+  const allProps = useProperties();
+  const props = (allProps.data ?? []).filter((p) => can('room.create', p.code));
+  const [code, setCode] = useState(params.get('p') ?? '');
+  const prop = props.find((p) => p.code === code) ?? props[0];
+  const types = useRoomTypes(prop?.id);
+  const rooms = useRooms(prop?.id);
+
   const [mode, setMode] = useState<'single' | 'bulk'>('single');
   const [no, setNo] = useState('');
   const [floor, setFloor] = useState(1);
   const [start, setStart] = useState(1);
   const [count, setCount] = useState(5);
-  const [type, setType] = useState('Standard');
+  const [typeId, setTypeId] = useState('');
   const [area, setArea] = useState(12);
-  const [monthly, setMonthly] = useState(1_500_000);
-  const [daily, setDaily] = useState(150_000);
-  const [status, setStatus] = useState('Available');
-  const [meter, setMeter] = useState('Token prabayar');
+  const [monthly, setMonthly] = useState(0);
+  const [daily, setDaily] = useState(0);
+  const [status, setStatus] = useState<'AVAILABLE' | 'MAINTENANCE' | 'CLEANING'>('AVAILABLE');
+  const [meter, setMeter] = useState<MeterType>('TOKEN');
   const [meterNo, setMeterNo] = useState('');
   const [fac, setFac] = useState<string[]>(['AC', 'Kamar mandi dalam', 'Kasur + bantal', 'Lemari']);
+  const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState<string[]>([]);
+  const [saved, setSaved] = useState<Result | null>(null);
 
-  if (!props.length) return <div className="alert red">Anda tidak punya izin menambah kamar di properti mana pun.</div>;
+  const type = types.data?.find((t) => t.id === typeId);
+  const pickType = (t: RoomType) => {
+    setTypeId(t.id);
+    setArea(t.defaultArea);
+    setMonthly(t.defaultMonthly);
+    setDaily(t.defaultDaily);
+  };
+  // Tipe pertama sebagai default saat properti berganti.
+  useEffect(() => {
+    const first = types.data?.[0];
+    if (first && !types.data?.some((t) => t.id === typeId)) pickType(first);
+  }, [types.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const prop = properties.find((p) => p.id === pid)!;
-  const existing = new Set(rooms.filter((r) => r.propertyId === pid).map((r) => r.no).concat(saved));
-  const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: count }, (_, i) => `${floor}${String(start + i).padStart(2, '0')}`);
+  const existing = useMemo(() => new Set((rooms.data ?? []).map((r) => r.number)), [rooms.data]);
+  const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: Math.max(0, Math.min(30, count)) }, (_, i) => `${floor}${String(start + i).padStart(2, '0')}`);
   const dupes = numbers.filter((n) => existing.has(n));
-  const priceChanged = monthly !== TYPES[type].monthly || daily !== TYPES[type].daily;
-  const needApproval = priceChanged && !can('room.price', pid);
+  const priceChanged = !!type && (monthly !== type.defaultMonthly || daily !== type.defaultDaily);
+  const needApproval = priceChanged && !!prop && !can('room.price', prop.code);
 
-  const pickType = (t: string) => { setType(t); setArea(TYPES[t].area); setMonthly(TYPES[t].monthly); setDaily(TYPES[t].daily); };
+  const save = useMutation({
+    mutationFn: () =>
+      api<Result>('/rooms', {
+        method: 'POST',
+        body: { propertyId: prop!.id, floor, numbers, roomTypeId: typeId, area, monthlyPrice: monthly, dailyPrice: daily, facilities: fac, meterType: meter, meterNo: meter === 'INCLUDED' || !meterNo ? null : meterNo, status, photoIds },
+      }),
+    onSuccess: (r) => {
+      setSaved(r);
+      setNo('');
+      void qc.invalidateQueries({ queryKey: ['rooms', prop!.id] });
+      void qc.invalidateQueries({ queryKey: ['properties'] });
+      void qc.invalidateQueries({ queryKey: ['room-types', prop!.id] });
+    },
+    onError: (e) => setError(errorMessage(e)),
+  });
+
+  if (allProps.isPending) return <Loading />;
+  if (!prop) return <div className="alert red">Anda tidak punya izin menambah kamar di properti mana pun.</div>;
+
   const submit = () => {
+    setSaved(null);
     if (!numbers.length) return setError('Isi nomor kamar.');
-    if (mode === 'single' && !/^\d{3,4}[A-Z]?$/.test(no)) return setError('Nomor kamar 3–4 digit, boleh diakhiri huruf (mis. 118 atau 118A).');
+    if (numbers.some((n) => !ROOM_NO.test(n))) return setError('Nomor kamar 3–4 digit, boleh diakhiri huruf (mis. 118 atau 118A).');
     if (floor < 1 || floor > prop.floors) return setError(`${prop.name} hanya punya ${prop.floors} lantai.`);
     if (dupes.length) return setError(`Nomor ${dupes.join(', ')} sudah ada di ${prop.name}.`);
-    if (monthly < 100_000) return setError('Harga bulanan tidak wajar.');
-    setError(''); setSaved((s) => [...s, ...numbers]); setNo('');
+    if (!typeId) return setError('Pilih tipe kamar.');
+    if (monthly < 100_000) return setError('Harga bulanan minimal Rp 100.000.');
+    if (meter !== 'INCLUDED' && meterNo && !/^\d{6,20}$/.test(meterNo)) return setError('No. meter 6–20 digit angka.');
+    setError('');
+    save.mutate();
   };
 
   return (
     <>
       <PageHead title="Tambah kamar" sub="Satu kamar atau beberapa sekaligus dalam satu lantai">
-        <Link href="/kamar" className="btn">Kembali ke denah</Link>
+        <Link href={`/kamar?p=${prop.code}`} className="btn">Kembali ke denah</Link>
       </PageHead>
-      {saved.length > 0 && <div className="alert ok" role="status">Kamar {saved.join(', ')} tersimpan di {prop.name} dengan status {status}{needApproval ? '. Harga khusus menunggu persetujuan Owner; sementara memakai harga tipe.' : '.'}</div>}
+      {saved && (
+        <div className="alert ok" role="status">
+          Kamar {saved.created.map((r) => r.number).join(', ')} tersimpan di {prop.name} dengan status {status.toLowerCase()}.
+          {saved.priceApproval ? ` Harga khusus diajukan ke Owner (${saved.priceApproval}); sementara memakai harga tipe ${rupiah(saved.monthlyPrice)}.` : ''}
+        </div>
+      )}
       {error && <div className="alert red" role="alert">{error}</div>}
       <section className="grid g3" style={{ alignItems: 'start' }}>
         <div className="span2 stack">
           <div className="card stack">
             <div className="grid g2">
-              <label className="field">Properti<select value={pid} onChange={(e) => { setPid(e.target.value); setSaved([]); }}>{props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+              <label className="field">Properti<select value={prop.code} onChange={(e) => { setCode(e.target.value); setSaved(null); setTypeId(''); }}>{props.map((p) => <option key={p.id} value={p.code}>{p.name}</option>)}</select></label>
               <div className="field">Cara input
                 <div className="tabs" role="tablist">
                   <button role="tab" aria-selected={mode === 'single'} className={'tab' + (mode === 'single' ? ' on' : '')} onClick={() => setMode('single')}>Satu kamar</button>
@@ -75,14 +121,16 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
             <div className="grid g3">
               <label className="field">Lantai<input type="number" min={1} max={prop.floors} value={floor} onChange={(e) => setFloor(Number(e.target.value))} /></label>
               {mode === 'single' ? (
-                <label className="field">Nomor kamar *<input value={no} onChange={(e) => setNo(e.target.value.toUpperCase())} placeholder={`${floor}11`} /></label>
-              ) : (<>
-                <label className="field">Mulai dari urutan<input type="number" min={1} max={99} value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
-                <label className="field">Jumlah kamar<input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Math.min(30, Number(e.target.value)))} /></label>
-              </>)}
+                <label className="field">Nomor kamar *<input value={no} maxLength={5} onChange={(e) => setNo(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))} placeholder={`${floor}11`} /></label>
+              ) : (
+                <>
+                  <label className="field">Mulai dari urutan<input type="number" min={1} max={99} value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
+                  <label className="field">Jumlah kamar (maks. 30)<input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Math.min(30, Number(e.target.value)))} /></label>
+                </>
+              )}
             </div>
             {numbers.length > 0 && (
-              <div className="row" style={{ gap: 6 }} aria-label="Pratinjau nomor kamar">
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} aria-label="Pratinjau nomor kamar">
                 {numbers.map((n) => <span key={n} className="chip" style={{ background: existing.has(n) ? '#FDE2E2' : 'var(--sand)', color: existing.has(n) ? 'var(--red)' : 'var(--wood-dark)' }}>{n}{existing.has(n) ? ' · sudah ada' : ''}</span>)}
               </div>
             )}
@@ -90,41 +138,41 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
 
           <div className="card stack">
             <h2>Tipe & harga</h2>
+            {types.isPending ? <Loading rows={1} /> : (
+              <div className="grid g3">
+                {types.data?.map((t) => (
+                  <button key={t.id} type="button" className={'role-card' + (typeId === t.id ? ' on' : '')} aria-pressed={typeId === t.id} onClick={() => pickType(t)}>
+                    <span><b>{t.name}</b><span className="small muted" style={{ display: 'block' }}>{t.defaultArea} m² · {rupiah(t.defaultMonthly)}/bln</span></span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="grid g3">
-              {Object.keys(TYPES).map((t) => (
-                <button key={t} type="button" className={'role-card' + (type === t ? ' on' : '')} aria-pressed={type === t} onClick={() => pickType(t)}>
-                  <span><b>{t}</b><span className="small muted" style={{ display: 'block' }}>{TYPES[t].area} m² · {rupiah(TYPES[t].monthly)}/bln</span></span>
-                </button>
-              ))}
+              <label className="field">Luas (m²)<input type="number" min={4} value={area} onChange={(e) => setArea(Number(e.target.value))} /></label>
+              <MoneyInput label="Harga bulanan" value={monthly} onChange={(v) => setMonthly(v ?? 0)} />
+              <MoneyInput label="Harga harian" value={daily} onChange={(v) => setDaily(v ?? 0)} />
             </div>
-            <div className="grid g3">
-              <label className="field">Luas (m²)<input type="number" min={6} value={area} onChange={(e) => setArea(Number(e.target.value))} /></label>
-              <label className="field">Harga bulanan<input inputMode="numeric" value={monthly.toLocaleString('id-ID')} onChange={(e) => setMonthly(num(e.target.value))} /></label>
-              <label className="field">Harga harian<input inputMode="numeric" value={daily.toLocaleString('id-ID')} onChange={(e) => setDaily(num(e.target.value))} /></label>
-            </div>
-            {needApproval && <div className="alert small">Harga berbeda dari harga tipe {type}. Kamar tetap dibuat, harga khusus diajukan ke Owner.</div>}
+            {needApproval && <div className="alert small">Harga berbeda dari harga tipe {type?.name}. Kamar tetap dibuat dengan harga tipe, harga khusus diajukan ke Owner.</div>}
           </div>
 
           <div className="card stack">
             <h2>Fasilitas kamar</h2>
-            <div className="row" style={{ gap: 8 }}>
-              {ROOM_FAC.map((x) => (
-                <button key={x} type="button" aria-pressed={fac.includes(x)} onClick={() => setFac((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]))} className="chip"
-                  style={{ cursor: 'pointer', border: '1px solid var(--line-2)', background: fac.includes(x) ? 'var(--wood)' : '#fff', color: fac.includes(x) ? '#fff' : 'var(--ink)' }}>{fac.includes(x) ? '✓ ' : ''}{x}</button>
-              ))}
-            </div>
+            <FacilityPicker options={ROOM_FACILITIES} value={fac} onChange={setFac} />
           </div>
 
           <div className="card stack">
             <h2>Listrik, status & foto</h2>
             <div className="grid g3">
-              <label className="field">Jenis meter listrik<select value={meter} onChange={(e) => setMeter(e.target.value)}><option>Token prabayar</option><option>Pascabayar (dicatat bulanan)</option><option>Termasuk sewa</option></select></label>
-              <label className="field">No. meter / ID pelanggan<input value={meterNo} inputMode="numeric" onChange={(e) => setMeterNo(e.target.value.replace(/\D/g, ''))} disabled={meter === 'Termasuk sewa'} /></label>
-              <label className="field">Status awal<select value={status} onChange={(e) => setStatus(e.target.value)}><option>Available</option><option>Maintenance</option><option>Cleaning</option></select></label>
+              <label className="field">Jenis meter listrik<select value={meter} onChange={(e) => setMeter(e.target.value as MeterType)}>{(Object.keys(METER_LABEL) as MeterType[]).map((m) => <option key={m} value={m}>{METER_LABEL[m]}</option>)}</select></label>
+              <label className="field">No. meter / ID pelanggan<input value={meterNo} inputMode="numeric" onChange={(e) => setMeterNo(e.target.value.replace(/\D/g, ''))} disabled={meter === 'INCLUDED'} /></label>
+              <label className="field">Status awal<select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}><option value="AVAILABLE">Available</option><option value="MAINTENANCE">Maintenance</option><option value="CLEANING">Cleaning</option></select></label>
             </div>
-            <label className="field">Foto kamar<input type="file" accept="image/*" multiple /></label>
+            <FileUpload label="Foto kamar" purpose="room_photo" multiple onChange={setPhotoIds} />
           </div>
-          <div className="row"><button className="btn primary" onClick={submit}>Simpan {numbers.length > 1 ? `${numbers.length} kamar` : 'kamar'}</button><Link href="/kamar" className="btn">Batal</Link></div>
+          <div className="row">
+            <button className="btn primary" disabled={save.isPending} onClick={submit}>{save.isPending ? 'Menyimpan…' : `Simpan ${numbers.length > 1 ? `${numbers.length} kamar` : 'kamar'}`}</button>
+            <Link href={`/kamar?p=${prop.code}`} className="btn">Batal</Link>
+          </div>
         </div>
 
         <aside className="card stack" style={{ position: 'sticky', top: 16 }} aria-label="Ringkasan kamar">
@@ -132,14 +180,14 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
           <div className="sum">
             <span className="muted">Properti</span><span>{prop.name.replace('Kost Living ', '')}</span>
             <span className="muted">Nomor</span><span>{numbers.length ? numbers.join(', ') : '—'}</span>
-            <span className="muted">Tipe</span><span>{type} · {area} m²</span>
+            <span className="muted">Tipe</span><span>{type?.name ?? '—'} · {area} m²</span>
             <span className="muted">Bulanan</span><span>{rupiah(monthly)}</span>
             <span className="muted">Harian</span><span>{rupiah(daily)}</span>
-            <span className="muted">Listrik</span><span>{meter}</span>
+            <span className="muted">Listrik</span><span>{METER_LABEL[meter]}</span>
             <span className="muted">Fasilitas</span><span>{fac.length} item</span>
-            <span className="muted">Status awal</span><span>{status}</span>
+            <span className="muted">Status awal</span><span>{status.charAt(0) + status.slice(1).toLowerCase()}</span>
           </div>
-          <p className="small muted" style={{ margin: 0 }}>Kamar yang ada sekarang: {rooms.filter((r) => r.propertyId === pid).length + saved.length} dari kapasitas {prop.rooms}.</p>
+          <p className="small muted" style={{ margin: 0 }}>Kamar yang ada sekarang: {rooms.data?.length ?? '…'} dari kapasitas {prop.roomCapacity}.</p>
         </aside>
       </section>
     </>
