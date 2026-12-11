@@ -71,7 +71,7 @@
 | 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status | 24/25 |
 | 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 24/25 |
 | 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 22/22 |
-| 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 0/15 |
+| 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 15/15 |
 | 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 0/24 |
 | 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push | 0/19 |
 | 8 | 2 | Keluhan, offline, hardening | 3–14 Mei 2027 | 37 | Tiket kerusakan end-to-end, **rilis Fase 2** | 0/21 |
@@ -561,8 +561,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
 - Kriteria penerimaan:
   - Daftar check-in (kontrak Active yang mulai hari ini) dan check-out (kontrak yang berakhir) per properti.
 - Task:
-  - [ ] S5-01.1 [BE] `GET /inspections/today?property=`
-  - [ ] S5-01.2 [FE] Daftar jadwal di `/checkin`, menggantikan tab dengan data tetap
+  - [x] S5-01.1 [BE] `GET /inspections/today?property=` _(juga `?days=` untuk N hari ke depan dan jadwal yang terlewat; kontrak yang sudah diperpanjang tidak masuk check-out)_
+  - [x] S5-01.2 [FE] Daftar jadwal di `/checkin`, menggantikan tab dengan data tetap
 
 #### S5-02 · Check-in (checklist, foto, syarat)
 **SP:** 8 · **Prioritas:** Must · **Bergantung:** S5-01, S4-04 · **Ref:** FR-M6-02–05, BR-09
@@ -571,16 +571,16 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Syarat dicek server: kontrak Active, invoice pertama (deposit) Paid, KTP lengkap.
   - Hasilnya: kamar Occupied dan tenant Active, dalam satu transaksi.
 - Task:
-  - [ ] S5-02.1 [BE] `POST /contracts/:id/checkin` beserta validasi syarat
-  - [ ] S5-02.2 [FE] Form checklist, unggah banyak foto dari kamera, dan daftar syarat dari API
-  - [ ] S5-02.3 [QA] Uji syarat belum terpenuhi (deposit belum lunas) dan foto kurang dari 3
+  - [x] S5-02.1 [BE] `POST /contracts/:id/checkin` beserta validasi syarat _(syarat: kontrak Active, invoice pertama Paid, KTP + selfie + kontak darurat, kamar siap; `GET` mengembalikan syarat & template checklist; `idempotencyKey` untuk kiriman ulang)_
+  - [x] S5-02.2 [FE] Form checklist, unggah banyak foto dari kamera, dan daftar syarat dari API
+  - [x] S5-02.3 [QA] Uji syarat belum terpenuhi (deposit belum lunas) dan foto kurang dari 3 _(otomatis)_
 
 #### S5-03 · Berita acara check-in (PDF)
 **SP:** 2 · **Prioritas:** Must · **Bergantung:** S5-02 · **Ref:** FR-M6-05
 - Kriteria penerimaan:
   - PDF berita acara berisi checklist dan foto tersimpan dan bisa diunduh staff serta tenant.
 - Task:
-  - [ ] S5-03.1 [BE] Template berita acara memakai layanan PDF
+  - [x] S5-03.1 [BE] Template berita acara memakai layanan PDF _(`GET /inspections/:id/pdf`, untuk check-in dan check-out; unduhan tenant menyusul di portal tenant)_
 
 #### S5-04 · Check-out: inspeksi & kalkulator refund
 **SP:** 8 · **Prioritas:** Must · **Bergantung:** S5-02 · **Ref:** FR-M6-07, FR-M6-08, BR-10
@@ -589,9 +589,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Tunggakan diambil otomatis dari invoice yang belum Paid.
   - `checkout/preview` mengembalikan perhitungan refund yang sama dengan tampilan.
 - Task:
-  - [ ] S5-04.1 [BE] `POST /contracts/:id/checkout/preview` dan layanan kalkulasi beserta unit test
-  - [ ] S5-04.2 [FE] Form inspeksi dan panel perhitungan dari API
-  - [ ] S5-04.3 [QA] Uji refund positif, nol, dan negatif
+  - [x] S5-04.1 [BE] `POST /contracts/:id/checkout/preview` dan layanan kalkulasi beserta unit test _(denda tunggakan dihitung per hari ini, sama dengan job harian; credit note yang belum terpakai menambah refund)_
+  - [x] S5-04.2 [FE] Form inspeksi dan panel perhitungan dari API
+  - [x] S5-04.3 [QA] Uji refund positif, nol, dan negatif _(otomatis)_
 
 #### S5-05 · Penyelesaian deposit
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S5-04, S4-01 · **Ref:** FR-M6-09–11, BR-11, T-04, Q-03
@@ -600,9 +600,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Hasil negatif menerbitkan invoice kekurangan.
   - Hasilnya: tenant Checked_out, kamar Cleaning, kontrak Selesai.
 - Task:
-  - [ ] S5-05.1 [BE] `POST /contracts/:id/checkout`, DepositSettlement, dan handler approval refund
-  - [ ] S5-05.2 [FE] Konfirmasi check-out dan status refund
-  - [ ] S5-05.3 [QA] Uji end-to-end dari booking sampai check-out
+  - [x] S5-05.1 [BE] `POST /contracts/:id/checkout`, DepositSettlement, dan handler approval refund _(tunggakan ≤ deposit dilunasi dengan metode `DEPOSIT`; bila kurang, invoice kekurangan `…-KRG` jatuh tempo 7 hari dan invoice lama dibatalkan; refund dicatat dibayar lewat `POST /contracts/:id/refund-paid`)_
+  - [x] S5-05.2 [FE] Konfirmasi check-out dan status refund
+  - [x] S5-05.3 [QA] Uji end-to-end dari booking sampai check-out _(otomatis; booking → TTD di suite kontrak, check-in → check-out di suite inspeksi)_
 
 #### S5-06 · Perpanjangan kontrak (sisi staff)
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S3-08 · **Ref:** FR-M5-11, T-14, Q-07
@@ -610,9 +610,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Tombol "Perpanjang" membuat kontrak lanjutan sesuai kebijakan (harga, deposit dibawa, dokumen).
   - Tidak ada jeda atau tumpang tindih periode, dan invoice berlanjut tanpa putus.
 - Task:
-  - [ ] S5-06.1 [BE] `POST /contracts/:id/renew` (`renewed_from_id`)
-  - [ ] S5-06.2 [FE] Dialog perpanjangan dari panel kontrak akan habis
-  - [ ] S5-06.3 [QA] Uji kesinambungan invoice setelah perpanjangan
+  - [x] S5-06.1 [BE] `POST /contracts/:id/renew` (`renewed_from_id`) _(kebijakan sementara sampai Q-07: mulai di tanggal berakhir kontrak lama, harga kamar yang berlaku saat itu, deposit dibawa, tanpa booking fee; job 00.10 WIB melanjutkan kontrak; `GET /contracts/:id/renewal` untuk ketentuan)_
+  - [x] S5-06.2 [FE] Dialog perpanjangan dari panel kontrak akan habis _(juga dari panel kontrak berjalan di `/booking`)_
+  - [x] S5-06.3 [QA] Uji kesinambungan invoice setelah perpanjangan _(otomatis)_
 
 ---
 

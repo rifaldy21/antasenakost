@@ -62,6 +62,8 @@ Daftar kode bisnis yang sudah dipakai:
 | `FILE_RESTRICTED` (403) | Foto KTP/selfie dibuka lewat `GET /tenants/:id/documents/:kind`, bukan `/files/:id/url` |
 | `INVALID_INVOICE_STATE`, `PAYMENT_PENDING`, `PAYMENT_DECIDED`, `APPROVAL_PENDING` (409), `PROOF_REQUIRED`, `AMOUNT_TOO_HIGH`, `NO_LATE_FEE` (422) | Tagihan & pembayaran (`AMOUNT_TOO_HIGH` membawa `details.max`) |
 | `METER_LOCKED`, `INVOICE_LOCKED` (409), `METER_BACKWARDS`, `METER_NOT_BILLED`, `TARIFF_NOT_SET`, `START_REQUIRED`, `PERIOD_OUT_OF_RANGE` (422) | Pencatatan meter (`METER_BACKWARDS` membawa `details.startKwh`) |
+| `ALREADY_CHECKED_IN`, `CONTRACT_RENEWED`, `PAYMENT_PENDING`, `NO_REFUND`, `REFUND_PAID`, `APPROVAL_PENDING`, `REFUND_REJECTED` (409), `PHOTOS_REQUIRED`, `CHECKIN_REQUIREMENTS`, `CHECKLIST_INCOMPLETE` (422) | Check-in / check-out (`CHECKIN_REQUIREMENTS` membawa `details.failed`, `CHECKLIST_INCOMPLETE` membawa `details.missing/unknown/duplicate`) |
+| `ALREADY_RENEWED`, `TENANT_BLACKLISTED` (409) | Perpanjangan kontrak |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -136,7 +138,7 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
 
 ## 8d. Tagihan & pembayaran
 - **Aturan murni** ada di `backend/src/billing/billing-rules.ts` (siklus, denda, nomor, baris invoice) dan dipakai juga oleh seed, sehingga data contoh sama persis dengan hasil job.
-- **Siklus:** masa sewa ke-k dimulai `addMonths(mulai, k)`. Invoice pertama (sewa − diskon + deposit − booking fee) terbit saat kontrak menjadi `ACTIVE` dengan jatuh tempo = tanggal mulai. Invoice bulanan jatuh tempo tanggal `dueDay` di bulan masa sewa dimulai dan terbit H-`invoiceLeadDays`. Periode `YYMM` unik per kontrak (`@@unique([contractId, period])`), jadi job aman dijalankan ulang. Durasi kontrak selalu bulan penuh, jadi tidak ada prorata.
+- **Siklus:** masa sewa ke-k dimulai `addMonths(mulai, k)`. Invoice pertama (sewa − diskon + deposit − booking fee) terbit saat kontrak menjadi `ACTIVE` dengan jatuh tempo = tanggal mulai. Invoice bulanan jatuh tempo tanggal `dueDay` di bulan masa sewa dimulai dan terbit H-`invoiceLeadDays`. Periode `YYMM` unik per kontrak dan jenis invoice (`@@unique([contractId, period, kind])`), jadi job aman dijalankan ulang. Durasi kontrak selalu bulan penuh, jadi tidak ada prorata.
 - **Job harian 00.05 WIB** (`InvoicesService.runDaily`): terbitkan invoice yang tanggal terbitnya tiba (maks. 7 hari setelah jatuh tempo, agar kontrak tanpa riwayat tidak ditagih mundur), lalu tandai `OVERDUE` dan hitung ulang denda invoice terbuka.
 - **Denda (sementara, menunggu Q-01):** `max(0, hari terlambat − tenggang) × tarif/hari kontrak`, paling banyak `lateFeeCap`. Hari selama bukti transfer `PENDING` tidak dihitung. Penghapusan denda yang disetujui disimpan di `invoices.late_fee_waived` dan tampil sebagai baris `LATE_FEE_WAIVER`.
 - **Status:** `UNPAID` → (lewat jatuh tempo) `OVERDUE`; bukti transfer → `PENDING` → disetujui `PAID` / ditolak `UNPAID` atau `OVERDUE` sesuai tanggal (T-16). Tunai → `PAID` langsung. Paling banyak satu bukti `PENDING` per invoice (indeks unik parsial `payments_one_pending`).
@@ -144,6 +146,19 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
 - **Credit note** (BR-14) hanya untuk invoice `PAID`, oleh `payment.cancel`. Diterapkan ke invoice terbuka berikutnya dari kontrak yang sama (atau saat invoice berikutnya terbit) sebagai baris `CREDIT_NOTE`; bila tidak ada lagi, menunggu penyelesaian deposit di check-out (S5).
 - **Meter:** satu catatan per kamar per periode invoice (`meter_readings.period` = periode invoice yang menagihnya). Angka awal = angka akhir periode sebelumnya; meter mundur ditolak (juga CHECK di database). Hanya kamar `POSTPAID`; air memakai `waterFlatFee` per bulan. Catatan yang masuk setelah invoice terbit memperbarui baris listrik/air selama invoice belum dibayar.
 - **Kuitansi:** nomor `KWT-…` mengikuti nomor invoice, dibuat saat `PAID`; PDF dari `GET /invoices/:id/receipt`.
+
+## 8e. Check-in, check-out & perpanjangan
+- **Aturan murni** ada di `backend/src/inspections/inspection-rules.ts` (template checklist, syarat check-in, perhitungan refund).
+- **Jadwal** `GET /inspections/today?days=7`: check-in = kontrak `ACTIVE` (bukan perpanjangan) yang mulai ≤ hari ini + N; check-out = kontrak `RUNNING` yang berakhir ≤ hari ini + N dan belum punya perpanjangan bertanda tangan. Yang terlewat tetap tampil (`when: 'overdue'`).
+- **Check-in** `POST /contracts/:id/checkin`: checklist = 3 item dasar (`Pintu & kunci`, `Dinding & lantai`, `Lampu & stop kontak`) + fasilitas kamar, harus lengkap tanpa nama asing/dobel. Minimal 3 foto (`inspection_photo`). Syarat dicek ulang di server dalam transaksi: kontrak `ACTIVE`, invoice pertama `PAID`, KTP + selfie + kontak darurat ada, kamar `RESERVED`/`AVAILABLE`. Hasil: kontrak `RUNNING`, kamar `OCCUPIED`, tenant `ACTIVE`. `idempotencyKey` membuat kiriman ulang dari perangkat tidak dobel.
+- **Refund** (BR-10): `deposit + credit note belum terpakai − kerusakan − tunggakan`. Tunggakan = semua invoice reguler yang belum `PAID`/`CANCELLED`, dengan denda dihitung per hari ini. `checkout/preview` dan `checkout` memakai perhitungan yang sama. Check-out ditolak bila masih ada bukti transfer `PENDING`.
+- **Penyelesaian deposit** (`deposit_settlements`, satu per kontrak):
+  - refund ≥ 0: tunggakan dilunasi dengan pembayaran metode `DEPOSIT` (kuitansi terbit seperti biasa);
+  - refund < 0: semua tunggakan + kerusakan − deposit dipindah ke satu invoice `kind: SHORTFALL` bernomor `…-KRG`, jatuh tempo 7 hari, tanpa denda; invoice lama dibatalkan;
+  - refund > 0 dan (`refundApprovalCap` kosong atau refund > ambang): approval `DEPOSIT_REFUND` (`subjectType: 'DepositSettlement'`, `subjectId` = id kontrak). Setelah disetujui, pemilik `payment.verify` mencatat `POST /contracts/:id/refund-paid`. Refund ≤ 0 langsung selesai.
+  - Hasil: kontrak `COMPLETED`, kamar `CLEANING`, tenant `CHECKED_OUT` (bila tidak punya kontrak lain). Perpanjangan yang belum ditandatangani ikut dibatalkan.
+- **Berita acara** `GET /inspections/:id/pdf`: checklist, foto JPEG/PNG (maks. 12), dan ringkasan deposit untuk check-out.
+- **Perpanjangan** (sementara sampai Q-07) `GET /contracts/:id/renewal` → `POST /contracts/:id/renew {months}`: kontrak baru `AWAITING_SIGNATURE` mulai di tanggal berakhir kontrak lama, harga kamar yang berlaku di tanggal itu, deposit dibawa (tidak ditagih lagi), booking fee 0, `dueDay` dan denda sama, `renewedFromId` menunjuk kontrak lama. Unggah kontrak bertanda tangan → `ACTIVE` + invoice pertama (sewa saja). Job 00.10 WIB (`rollRenewals`): kontrak lama yang berakhir → `COMPLETED`, perpanjangan → `RUNNING`, tanpa check-out/check-in.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).
