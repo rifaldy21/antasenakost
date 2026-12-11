@@ -27,7 +27,7 @@
 | Label bidang | `[BE] [FE] [QA] [DevOps] [BA]` | Siapa yang mengerjakan |
 
 - **Branch:** `feat/S3-04-cek-bentrok`, `fix/S4-05-denda`
-- **Commit/PR:** cantumkan ID story, misalnya `S3-04: validasi bentrok periode kontrak`
+- **Commit/PR:** format Conventional Commits dengan ID story sebagai scope, misalnya `feat(S3-04): validasi bentrok periode kontrak`. Format ini dicek otomatis oleh hook `commit-msg` (commitlint).
 
 ### 1.3 Kolom papan kerja
 `Backlog → Ready → In Progress → Code Review → QA → Done`

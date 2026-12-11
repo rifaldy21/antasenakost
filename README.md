@@ -37,21 +37,44 @@ Konfigurasi peran ada di `lib/roles.ts` (menu, navigasi mobile, cakupan properti
 
 ## Menjalankan di komputer
 
-Butuh Node.js 18.17 atau lebih baru.
+Butuh **Node.js 20+** dan **Docker Desktop**.
 
+### 1. Layanan pendukung (PostgreSQL, object storage S3, Mailpit)
 ```bash
+docker compose up -d
+```
+| Layanan | Alamat |
+|---|---|
+| PostgreSQL | `localhost:5433` (user/pass/db: `antasena`) |
+| Object storage S3 (SeaweedFS) | `http://localhost:8333` |
+| Mailpit (email uji) | `http://localhost:8025` |
+
+### 2. Backend API (`backend/`, NestJS + Prisma)
+```bash
+cd backend
+cp .env.example .env      # lalu isi PII_ENCRYPTION_KEY & PII_HASH_KEY (perintah pembuatnya ada di file)
 npm install
-npm run dev          # http://localhost:3000
+npm run db:migrate        # buat tabel
+npm run db:seed           # isi data contoh (setara lib/data.ts)
+npm run start:dev         # http://localhost:4000/api/v1 · Swagger http://localhost:4000/docs
 ```
+Perintah lain: `npm test`, `npm run test:e2e`, `npm run lint`, `npm run db:studio`, `npm run db:reset`, `npm run openapi:export`.
 
-Build produksi:
-
+### 3. Frontend (root, Next.js)
 ```bash
-npm run build
-npm start            # http://localhost:3000
+cp .env.example .env.local
+npm install
+npm run dev               # http://localhost:3000
 ```
+Perintah lain: `npm run typecheck`, `npm run lint`, `npm run api:types` (generate tipe dari `backend/openapi.json`).
 
-Service worker (offline & pasang aplikasi) hanya aktif di build produksi.
+Halaman masih memakai data contoh `lib/data.ts` dan dipindah ke API bertahap mulai Sprint 1 lewat `lib/api/client.ts`.
+Service worker (offline & pasang aplikasi) hanya aktif di build produksi (`npm run build && npm start`).
+
+### Konvensi
+- Konvensi API: [docs/api-conventions.md](docs/api-conventions.md)
+- Format commit dicek otomatis: `feat(S3-04): ringkasan` (lihat `commitlint.config.cjs`)
+- Backlog & cara kerja sprint: [docs/Sprint-Backlog-Antasena-Smart-Kost.md](docs/Sprint-Backlog-Antasena-Smart-Kost.md)
 
 ## Deploy
 
@@ -65,6 +88,8 @@ Service worker (offline & pasang aplikasi) hanya aktif di build produksi.
 docker build -t antasena-smart-kost .
 docker run -d -p 3000:3000 --name antasena antasena-smart-kost
 ```
+Backend punya image sendiri: `docker build -t antasena-api ./backend` (cara menjalankan migrasi ada di komentar `backend/Dockerfile`).
+
 Pasang reverse proxy (Nginx/Caddy) dengan sertifikat SSL di depannya, misalnya `app.antasena.id`. **PWA wajib HTTPS** agar bisa dipasang.
 
 ## Memasang sebagai aplikasi
@@ -74,14 +99,22 @@ Pasang reverse proxy (Nginx/Caddy) dengan sertifikat SSL di depannya, misalnya `
 
 ## Struktur
 ```
-app/                 halaman (App Router)
-  (app)/             halaman setelah login, memakai sidebar + navigasi bawah HP
+app/                 halaman frontend (App Router)
+  (app)/             halaman pengelola, memakai sidebar + navigasi bawah HP
+  (tenant)/portal/   portal penghuni
   login/  offline/
-components/          Sidebar, navigasi bawah, badge status, registrasi service worker
-lib/data.ts          data contoh (ganti dengan API)
+components/          UI bersama, QueryProvider, state data, FileUpload
+lib/api/             klien REST API, unggah file, tipe hasil generate OpenAPI
+lib/data.ts          data contoh mockup (diganti API bertahap)
 lib/format.ts        format Rupiah
+backend/             REST API NestJS + Prisma (PostgreSQL)
+  prisma/            skema, migrasi, seed
+  src/               modul API (health, files, common, config, auth/permissions)
+docs/                analisis bisnis, sprint backlog, konvensi API
+docker-compose.yml   layanan pendukung development
+.github/workflows/   CI (lint, typecheck, test, build)
 public/              manifest PWA, service worker, ikon, logo
-Dockerfile           build multi-stage, output standalone
+Dockerfile           build frontend multi-stage, output standalone
 ```
 
 ## Langkah menuju sistem produksi
