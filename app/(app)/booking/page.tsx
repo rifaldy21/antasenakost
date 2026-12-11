@@ -1,144 +1,404 @@
 'use client';
-import { useState } from 'react';
-import { properties, rooms, tenants } from '@/lib/data';
-import PropertyFilter from '@/components/PropertyFilter';
+import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, errorMessage } from '@/lib/api/client';
+import { useProperties, useRooms, type PropertySummary } from '@/lib/api/property';
+import {
+  CONTRACT_BADGE,
+  CONTRACT_STATUS_LABEL,
+  dmy,
+  todayWib,
+  useContract,
+  useContracts,
+  useTenants,
+  type ContractDetail,
+  type ContractPreview,
+} from '@/lib/api/tenant';
 import { rupiah } from '@/lib/format';
 import { Badge, PageHead } from '@/components/ui';
+import { EmptyState, ErrorState, Loading } from '@/components/states';
+import { MoneyInput } from '@/components/property/fields';
+import PropertyFilter from '@/components/PropertyFilter';
+import TenantForm, { type PickedTenant } from '@/components/tenant/TenantForm';
+import ContractPanel, { ContractSummaryBox, HoldCountdown } from '@/components/booking/ContractPanel';
 import { useRole } from '@/components/RoleProvider';
 
-const steps = ['Pilih kamar', 'Data tenant', 'Detail kontrak', 'Tanda tangan'];
-const expiring = [
-  { name: 'Rizky Hidayat', room: '107', date: '20-12-2026', propertyId: 'CLD' },
-  { name: 'Bayu Santoso', room: '203', date: '28-12-2026', propertyId: 'BGR' },
-  { name: 'Citra Maharani', room: '115', date: '02-01-2027', propertyId: 'CLD' },
-  { name: 'Yoga Firmansyah', room: '306', date: '05-01-2027', propertyId: 'BGR' },
-];
+const STEPS = ['Pilih kamar', 'Data tenant', 'Detail kontrak', 'Tanda tangan'];
+const OPEN_BOOKINGS = 'PENDING_APPROVAL,HOLD,AWAITING_SIGNATURE';
+const LIVE_CONTRACTS = 'PENDING_APPROVAL,HOLD,AWAITING_SIGNATURE,ACTIVE,RUNNING';
+const short = (name: string) => name.replace('Kost Living ', '');
 
-export default function Booking({ searchParams }: { searchParams: { p?: string } }) {
-  const { def, can } = useRole();
-  const sel = searchParams.p && def.scope.includes(searchParams.p) ? searchParams.p : 'all';
-  const ids = sel === 'all' ? def.scope : [sel];
-  const options = properties.filter((p) => def.scope.includes(p.id)).map((p) => ({ id: p.id, name: p.name }));
-  const filter = <PropertyFilter options={options} value={sel} />;
-  const pname = (id: string) => (id === 'BGR' ? 'Bogor' : 'Ciledug');
-  const myExpiring = expiring.filter((e) => ids.includes(e.propertyId));
-  const bookable = ids.filter((id) => can('booking.create', id));
-  const available = rooms.filter((r) => r.status === 'Available' && bookable.includes(r.propertyId));
-  const [step, setStep] = useState(0);
-  const [room, setRoom] = useState(available[0] ? available[0].propertyId + available[0].no : '');
-  const [tenant, setTenant] = useState('Nadia Putri');
-  const [months, setMonths] = useState(12);
-  const [start, setStart] = useState('2027-01-01');
-  const [deposit, setDeposit] = useState(1_500_000);
-  const [fee, setFee] = useState(500_000);
-  const [discount, setDiscount] = useState(0);
-  const [done, setDone] = useState(false);
-  const r = available.find((x) => x.propertyId + x.no === room) ?? available[0];
-  const rent = r ? r.monthly : 0;
-  const end = (() => { const d = new Date(start); d.setMonth(d.getMonth() + months); return d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }); })();
-  const firstPay = rent - discount + deposit - fee;
-  const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
+/** FR-M5-11: kontrak berjalan yang berakhir ≤ 30 hari. Perpanjangan menyusul (FR-M5-13). */
+function ExpiringPanel({ propertyId }: { propertyId?: string }) {
+  const q = useContracts({ expiring: 30, property: propertyId, pageSize: 20 });
+  return (
+    <aside className="card stack" aria-label="Kontrak akan habis">
+      <h2>Kontrak habis ≤ 30 hari</h2>
+      {q.isPending ? <Loading rows={2} /> : q.error ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : q.data.items.length === 0 ? (
+        <p className="small muted" style={{ margin: 0 }}>Tidak ada.</p>
+      ) : (
+        q.data.items.map((e) => (
+          <div key={e.id} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}>
+            <span>
+              <b>{e.tenant.fullName}</b>
+              <br />
+              <span className="muted">Kamar {e.room.number} · {short(e.property.name)} · {dmy(e.endDate)}</span>
+            </span>
+            <span className="chip" style={{ background: e.daysLeft <= 7 ? '#fee2e2' : 'var(--sand)', color: e.daysLeft <= 7 ? '#991b1b' : 'var(--wood-dark)' }}>{e.daysLeft} hari</span>
+          </div>
+        ))
+      )}
+    </aside>
+  );
+}
 
-  if (!bookable.length) {
-    const contracts = tenants.filter((t) => ids.includes(t.propertyId) && (t.status === 'Active' || t.status === 'Reserved'));
-    return (
-      <>
-        <PageHead title="Kontrak" sub={sel === 'all' ? 'Kontrak sewa di seluruh properti' : `Kontrak sewa di ${options.find((o) => o.id === sel)?.name}`}>{filter}<span className="readonly">Mode lihat{can('booking.create') ? ' · tidak ada izin booking di properti ini' : ` · ${def.label}`}</span></PageHead>
-        <section className="card table-wrap">
-          <table>
-            <thead><tr><th>Tenant</th><th>Kamar</th><th>Properti</th><th>Berakhir</th><th>Status</th></tr></thead>
-            <tbody>{contracts.map((t) => <tr key={t.id}><td style={{ fontWeight: 600 }}>{t.name}</td><td>{t.room}</td><td>{pname(t.propertyId)}</td><td>{t.contractEnd}</td><td><Badge s={t.status === 'Reserved' ? 'Reserved' : 'Active'} /></td></tr>)}</tbody>
-          </table>
-        </section>
-        <section className="card stack">
-          <h2>Kontrak habis ≤ 30 hari</h2>
-          {myExpiring.length === 0 && <p className="small muted" style={{ margin: 0 }}>Tidak ada.</p>}
-          {myExpiring.map((e) => <div key={e.name} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}><span><b>{e.name}</b> · Kamar {e.room} · {pname(e.propertyId)}</span><span className="muted">{e.date}</span></div>)}
-        </section>
-      </>
-    );
-  }
+/** Booking yang belum ditandatangani: lanjutkan dari sini (mis. setelah booking fee dibayar). */
+function OpenBookings({ propertyId, current, onOpen }: { propertyId?: string; current?: string; onOpen: (id: string) => void }) {
+  const q = useContracts({ status: OPEN_BOOKINGS, property: propertyId, pageSize: 20 });
+  return (
+    <aside className="card stack" aria-label="Booking berjalan">
+      <h2>Booking berjalan</h2>
+      {q.isPending ? <Loading rows={2} /> : q.error ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : q.data.items.length === 0 ? (
+        <p className="small muted" style={{ margin: 0 }}>Tidak ada booking yang menunggu.</p>
+      ) : (
+        q.data.items.map((c) => (
+          <button key={c.id} className="row between small" onClick={() => onOpen(c.id)} style={{ textAlign: 'left', background: c.id === current ? 'var(--sand)' : 'transparent', border: 0, borderBottom: '1px solid var(--row)', padding: '6px 4px', cursor: 'pointer', borderRadius: 6 }}>
+            <span>
+              <b>{c.tenant.fullName}</b> · Kamar {c.room.number}
+              <br />
+              <span className="muted">{c.status === 'HOLD' && c.holdUntil ? <HoldCountdown until={c.holdUntil} /> : c.pendingApproval ? `Approval ${c.pendingApproval.number}` : short(c.property.name)}</span>
+            </span>
+            <Badge s={CONTRACT_BADGE[c.status]} label={CONTRACT_STATUS_LABEL[c.status]} />
+          </button>
+        ))
+      )}
+    </aside>
+  );
+}
+
+/** FR-M5-12: Owner (tanpa izin booking) melihat daftar kontrak. */
+function ContractsView({ options, sel, propertyId, label, hasBookingPerm, initial }: { options: { id: string; name: string }[]; sel: string; propertyId?: string; label: string; hasBookingPerm: boolean; initial?: string }) {
+  const [qInput, setQInput] = useState('');
+  const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<string | undefined>(initial);
+  useEffect(() => {
+    const t = setTimeout(() => setQ(qInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [qInput]);
+  const list = useContracts({ status: LIVE_CONTRACTS, property: propertyId, q: q || undefined, pageSize: 50 });
+  return (
+    <>
+      <PageHead title="Kontrak" sub={sel === 'all' ? 'Kontrak sewa di seluruh properti' : `Kontrak sewa di ${options.find((o) => o.id === sel)?.name}`}>
+        <PropertyFilter options={options} value={sel} />
+        <span className="readonly">Mode lihat{hasBookingPerm ? ' · tidak ada izin booking di properti ini' : ` · ${label}`}</span>
+      </PageHead>
+      <section className="grid g3" style={{ alignItems: 'start' }}>
+        <div className="card span2 stack">
+          <label className="field">Cari<input type="search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Nama tenant, no. kontrak, atau no. kamar" /></label>
+          {list.isPending ? <Loading /> : list.error ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : list.data.items.length === 0 ? (
+            <EmptyState title="Belum ada kontrak." />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Tenant</th><th>Kamar</th><th>Properti</th><th>Periode</th><th>Sewa</th><th>Status</th></tr></thead>
+                <tbody>
+                  {list.data.items.map((c) => (
+                    <tr key={c.id} className={'click' + (c.id === selected ? ' sel' : '')} onClick={() => setSelected(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setSelected(c.id)}>
+                      <td style={{ fontWeight: 600 }}>{c.tenant.fullName}<div className="small muted">{c.number}</div></td>
+                      <td>{c.room.number}</td>
+                      <td>{short(c.property.name)}</td>
+                      <td className="small">{dmy(c.startDate)} s/d {dmy(c.endDate)}</td>
+                      <td>{rupiah(c.monthlyRent)}</td>
+                      <td><Badge s={CONTRACT_BADGE[c.status]} label={CONTRACT_STATUS_LABEL[c.status]} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {list.data && list.data.meta.total > list.data.items.length && <p className="small muted" style={{ margin: 0 }}>Menampilkan {list.data.items.length} dari {list.data.meta.total} kontrak. Persempit dengan pencarian.</p>}
+        </div>
+        <div className="stack">
+          {selected && <aside className="card"><ContractPanel id={selected} /></aside>}
+          <ExpiringPanel propertyId={propertyId} />
+        </div>
+      </section>
+    </>
+  );
+}
+
+interface Terms {
+  startDate: string;
+  months: number;
+  deposit: number | null;
+  bookingFee: number;
+  discount: number;
+  dueDay: number | null;
+  lateFeePerDay: number | null;
+}
+
+function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: PropertySummary[]; options: { id: string; name: string }[]; sel: string; propertyId?: string; initial?: string }) {
+  const { can } = useRole();
+  const router = useRouter();
+  const path = usePathname();
+  const qc = useQueryClient();
+  const [step, setStep] = useState(initial ? 3 : 0);
+  const [contractId, setContractId] = useState<string | undefined>(initial);
+  const [propId, setPropId] = useState(bookable[0].id);
+  const [roomId, setRoomId] = useState<string>();
+  const [tenant, setTenant] = useState<PickedTenant | null>(null);
+  const [tq, setTq] = useState('');
+  const [newTenant, setNewTenant] = useState(false);
+  const [terms, setTerms] = useState<Terms>({ startDate: todayWib(), months: 12, deposit: null, bookingFee: 500_000, discount: 0, dueDay: null, lateFeePerDay: null });
+  const [debounced, setDebounced] = useState(terms);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!bookable.some((p) => p.id === propId)) setPropId(bookable[0].id);
+  }, [bookable, propId]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(terms), 350);
+    return () => clearTimeout(t);
+  }, [terms]);
+  useEffect(() => {
+    if (initial) {
+      setContractId(initial);
+      setStep(3);
+    }
+  }, [initial]);
+
+  const rooms = useRooms(propId);
+  const available = useMemo(() => (rooms.data ?? []).filter((r) => r.status === 'AVAILABLE'), [rooms.data]);
+  const room = rooms.data?.find((r) => r.id === roomId);
+  const prop = bookable.find((p) => p.id === propId)!;
+  const tenants = useTenants({ q: tq.trim() || undefined, pageSize: 6 });
+  const createProps = bookable.filter((p) => can('tenant.create', p.code)).map((p) => ({ id: p.id, name: p.name }));
+
+  const body = (t: Terms) => ({
+    roomId,
+    tenantId: tenant?.id,
+    startDate: t.startDate,
+    months: t.months,
+    bookingFee: t.bookingFee,
+    discount: t.discount,
+    ...(t.deposit !== null ? { deposit: t.deposit } : {}),
+    ...(t.dueDay !== null ? { dueDay: t.dueDay } : {}),
+    ...(t.lateFeePerDay !== null ? { lateFeePerDay: t.lateFeePerDay } : {}),
+  });
+  const preview = useQuery({
+    queryKey: ['contract-preview', body(debounced)],
+    queryFn: () => api<ContractPreview>('/contracts/preview', { method: 'POST', body: body(debounced) }),
+    enabled: !!roomId && step >= 1 && step < 3 && /^\d{4}-\d{2}-\d{2}$/.test(debounced.startDate),
+    placeholderData: (prev) => prev,
+  });
+  const p = preview.data;
+  const contract = useContract(step === 3 ? contractId : undefined);
+
+  const create = useMutation({
+    mutationFn: () => api<ContractDetail>('/contracts', { method: 'POST', body: { ...body(terms), tenantId: tenant!.id, ...(note.trim() ? { note: note.trim() } : {}) } }),
+    onSuccess: (c) => {
+      qc.setQueryData(['contract', c.id], c);
+      void qc.invalidateQueries({ queryKey: ['contracts'] });
+      void qc.invalidateQueries({ queryKey: ['rooms', propId] });
+      void qc.invalidateQueries({ queryKey: ['properties'] });
+      setContractId(c.id);
+      setStep(3);
+      router.replace(`${path}?${new URLSearchParams({ ...(sel !== 'all' ? { p: sel } : {}), k: c.id }).toString()}`);
+    },
+    onError: (e) => setError(errorMessage(e)),
+  });
+
+  const openContract = (id: string) => {
+    setContractId(id);
+    setStep(3);
+    router.replace(`${path}?${new URLSearchParams({ ...(sel !== 'all' ? { p: sel } : {}), k: id }).toString()}`);
+  };
+  const reset = () => {
+    setStep(0);
+    setContractId(undefined);
+    setRoomId(undefined);
+    setTenant(null);
+    setNote('');
+    setError('');
+    setTerms((t) => ({ ...t, discount: 0 }));
+    router.replace(sel !== 'all' ? `${path}?p=${sel}` : path);
+  };
+  const canNext = step === 0 ? !!room : step === 1 ? !!tenant : false;
+  const blockers = p ? [...p.problems, ...p.conflicts.map((c) => `Bentrok dengan ${c.number} (${dmy(c.startDate)} s/d ${dmy(c.endDate)}).`)] : [];
 
   return (
     <>
-      <PageHead title="Booking & Kontrak" sub="Booking tanpa bentrok, hold otomatis 24 jam, kontrak PDF siap ditandatangani">{filter}</PageHead>
-      {bookable.length < ids.length && <div className="alert small">Booking hanya bisa dibuat di {bookable.map(pname).join(', ')}. Properti lain dalam mode lihat.</div>}
+      <PageHead title="Booking & Kontrak" sub={`Booking tanpa bentrok, hold otomatis ${p?.holdHours ?? 24} jam, kontrak PDF siap ditandatangani`}>
+        <PropertyFilter options={options} value={sel} />
+      </PageHead>
+      {bookable.length < options.length && sel === 'all' && <div className="alert small">Booking hanya bisa dibuat di {bookable.map((x) => short(x.name)).join(', ')}. Properti lain dalam mode lihat.</div>}
       <ol className="steps" aria-label="Langkah">
-        {steps.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>{i < step ? '✓ ' : ''}{i + 1}. {s}</li>)}
+        {STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>{i < step ? '✓ ' : ''}{i + 1}. {s}</li>)}
       </ol>
       <section className="grid g3" style={{ alignItems: 'start' }}>
         <div className="card span2 stack">
-          {step === 0 && (<>
-            <h2>Pilih kamar yang tersedia{sel !== 'all' ? ` · ${pname(sel)}` : ''}</h2>
-            {available.length === 0 && <p className="muted" style={{ margin: 0 }}>Tidak ada kamar Available di properti ini.</p>}
-            <div className="grid g3">
-              {available.map((x) => (
-                <button key={x.propertyId + x.no} className="card" onClick={() => setRoom(x.propertyId + x.no)} aria-pressed={r === x} style={{ textAlign: 'left', cursor: 'pointer', borderColor: r === x ? 'var(--wood)' : undefined, borderWidth: r === x ? 2 : 1 }}>
-                  <b>Kamar {x.no}</b><div className="small muted">{x.propertyId === 'BGR' ? 'Bogor' : 'Ciledug'} · Lantai {x.floor} · {x.type}</div><div style={{ fontWeight: 700, marginTop: 6 }}>{rupiah(x.monthly)}/bulan</div>
+          {step === 0 && (
+            <>
+              <div className="row between">
+                <h2 style={{ margin: 0 }}>Pilih kamar yang tersedia · {short(prop.name)}</h2>
+                {bookable.length > 1 && (
+                  <select value={propId} onChange={(e) => { setPropId(e.target.value); setRoomId(undefined); }} aria-label="Properti">
+                    {bookable.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </select>
+                )}
+              </div>
+              {rooms.isPending ? <Loading /> : rooms.error ? <ErrorState error={rooms.error} onRetry={() => void rooms.refetch()} /> : available.length === 0 ? (
+                <EmptyState title="Tidak ada kamar Available di properti ini." hint="Kamar Reserved, Occupied, Maintenance, dan Cleaning tidak bisa dibooking." />
+              ) : (
+                <div className="grid g3">
+                  {available.map((x) => (
+                    <button key={x.id} className="card" onClick={() => setRoomId(x.id)} aria-pressed={roomId === x.id} style={{ textAlign: 'left', cursor: 'pointer', borderColor: roomId === x.id ? 'var(--wood)' : undefined, borderWidth: roomId === x.id ? 2 : 1 }}>
+                      <b>Kamar {x.number}</b>
+                      <div className="small muted">Lantai {x.floor} · {x.roomType.name} · {x.area} m²</div>
+                      <div style={{ fontWeight: 700, marginTop: 6 }}>{rupiah(x.monthlyPrice)}/bulan</div>
+                      {x.pendingPrice && <div className="small muted">Harga baru {rupiah(x.pendingPrice.newMonthly)} mulai {dmy(x.pendingPrice.effectiveDate)}</div>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <h2>Data tenant</h2>
+              {tenant && (
+                <div className={'alert row between ' + (tenant.blacklisted ? 'red' : 'ok')} role="status">
+                  <span>
+                    Tenant: <b>{tenant.fullName}</b>
+                    {tenant.blacklisted ? ' — NIK masuk blacklist. Booking akan menunggu persetujuan Owner.' : ' — NIK terverifikasi, tidak masuk blacklist.'}
+                  </span>
+                  <button className="btn sm" onClick={() => setTenant(null)}>Ganti</button>
+                </div>
+              )}
+              {!tenant && !newTenant && (
+                <>
+                  <label className="field">Cari tenant terdaftar<input type="search" value={tq} onChange={(e) => setTq(e.target.value)} placeholder="Nama, NIK lengkap, atau no. HP" /></label>
+                  {tenants.isPending ? <Loading rows={2} /> : tenants.error ? <ErrorState error={tenants.error} /> : (
+                    <div className="stack" style={{ gap: 6 }}>
+                      {tenants.data.items.length === 0 && <p className="small muted" style={{ margin: 0 }}>Tidak ditemukan. Cek NIK lintas properti lewat pendaftaran baru.</p>}
+                      {tenants.data.items.map((t) => (
+                        <div key={t.id} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 6 }}>
+                          <span><b>{t.fullName}</b> · {t.nikMasked.slice(-8)} · {t.phone}{t.currentContract ? ` · Kamar ${t.currentContract.room.number} ${short(t.currentContract.property.name)}` : ''}</span>
+                          <span className="row" style={{ gap: 6 }}>
+                            {t.status === 'BLACKLISTED' && <Badge s="Blacklisted" />}
+                            <button className="btn sm" onClick={() => setTenant({ id: t.id, fullName: t.fullName, blacklisted: t.status === 'BLACKLISTED' })}>Pilih</button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {createProps.length > 0 && <div><button className="btn" onClick={() => setNewTenant(true)}>+ Daftarkan tenant baru</button></div>}
+                </>
+              )}
+              {!tenant && newTenant && (
+                <>
+                  <TenantForm
+                    properties={createProps}
+                    defaultPropertyId={propId}
+                    onCreated={(t) => { setTenant(t); setNewTenant(false); }}
+                    onUseExisting={(t) => { setTenant(t); setNewTenant(false); }}
+                  />
+                  <div><button className="btn sm" onClick={() => setNewTenant(false)}>Kembali ke pencarian</button></div>
+                </>
+              )}
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <h2>Detail kontrak · Kamar {room?.number}</h2>
+              <div className="grid g2">
+                <label className="field">Tanggal mulai<input type="date" min={todayWib()} value={terms.startDate} onChange={(e) => setTerms((t) => ({ ...t, startDate: e.target.value }))} /></label>
+                <label className="field">
+                  Durasi
+                  <select value={terms.months} onChange={(e) => setTerms((t) => ({ ...t, months: Number(e.target.value) }))}>
+                    {[1, 3, 6, 12].map((m) => <option key={m} value={m}>{m} bulan</option>)}
+                  </select>
+                </label>
+                <label className="field">Sewa bulanan<input value={rupiah(room?.monthlyPrice ?? 0)} readOnly aria-readonly="true" /><span className="small muted">Mengikuti harga kamar, tidak bisa diubah.</span></label>
+                <MoneyInput label="Deposit" value={terms.deposit ?? p?.terms.deposit ?? null} onChange={(v) => setTerms((t) => ({ ...t, deposit: v ?? 0 }))} hint="Default dari pengaturan properti" />
+                <MoneyInput label="Booking fee" value={terms.bookingFee} onChange={(v) => setTerms((t) => ({ ...t, bookingFee: v ?? 0 }))} />
+                <MoneyInput label="Diskon bulan pertama" value={terms.discount} onChange={(v) => setTerms((t) => ({ ...t, discount: v ?? 0 }))} hint={p ? `Batas tanpa approval: ${rupiah(p.discountCap)}` : undefined} />
+                <label className="field">
+                  Jatuh tempo
+                  <select value={terms.dueDay ?? p?.terms.dueDay ?? 1} onChange={(e) => setTerms((t) => ({ ...t, dueDay: Number(e.target.value) }))}>
+                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>Setiap tanggal {d}</option>)}
+                  </select>
+                </label>
+                <MoneyInput label="Denda / hari" value={terms.lateFeePerDay ?? p?.terms.lateFeePerDay ?? null} onChange={(v) => setTerms((t) => ({ ...t, lateFeePerDay: v ?? 0 }))} />
+              </div>
+              {p?.needsApproval && (
+                <div className="alert red" role="alert">
+                  <b style={{ color: '#991b1b' }}>Perlu persetujuan Owner.</b> {p.approvalReasons.join(' ')} Kontrak berstatus Menunggu Approval sampai diputus.
+                  <label className="field" style={{ marginTop: 8 }}>Catatan untuk Owner (opsional)<input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: promo kontrak 12 bulan" /></label>
+                </div>
+              )}
+              {blockers.length > 0 && <div className="alert red small" role="alert">{blockers.join(' ')}</div>}
+              {error && <div className="alert red small" role="alert">{error}</div>}
+              <div>
+                <button className="btn primary" disabled={!p || blockers.length > 0 || create.isPending || preview.isFetching} onClick={() => { setError(''); create.mutate(); }}>
+                  {create.isPending ? 'Menyimpan…' : p?.needsApproval ? 'Simpan & ajukan approval' : `Simpan booking (hold ${p?.holdHours ?? 24} jam)`}
                 </button>
-              ))}
-            </div>
-          </>)}
-          {step === 1 && (<>
-            <h2>Data tenant</h2>
-            <div className="grid g2">
-              <label className="field">Tenant<select value={tenant} onChange={(e) => setTenant(e.target.value)}><option>Nadia Putri</option><option>Tenant baru…</option></select></label>
-              <label className="field">No. HP<input defaultValue="0812-xxxx-5507" /></label>
-            </div>
-            <div className="alert ok">NIK sudah diverifikasi dan tidak masuk blacklist.</div>
-          </>)}
-          {step === 2 && (<>
-            <h2>Detail kontrak</h2>
-            <div className="grid g2">
-              <label className="field">Tanggal mulai<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-              <label className="field">Durasi<select value={months} onChange={(e) => setMonths(Number(e.target.value))}>{[1, 3, 6, 12].map((m) => <option key={m} value={m}>{m} bulan</option>)}</select></label>
-              <label className="field">Sewa bulanan<input value={rupiah(rent)} readOnly /></label>
-              <label className="field">Deposit<input inputMode="numeric" value={deposit.toLocaleString('id-ID')} onChange={(e) => setDeposit(num(e.target.value))} /></label>
-              <label className="field">Booking fee<input inputMode="numeric" value={fee.toLocaleString('id-ID')} onChange={(e) => setFee(num(e.target.value))} /></label>
-              <label className="field">Diskon bulan pertama<input inputMode="numeric" value={discount.toLocaleString('id-ID')} onChange={(e) => setDiscount(num(e.target.value))} /></label>
-              <label className="field">Jatuh tempo<select><option>Setiap tanggal 1</option><option>Setiap tanggal 10</option></select></label>
-              <label className="field">Denda / hari<input defaultValue="Rp 50.000" /></label>
-            </div>
-            {discount > 100_000 && <div className="alert red">Diskon di atas Rp 100.000 memerlukan persetujuan Owner.</div>}
-          </>)}
-          {step === 3 && (<>
-            <h2>Tanda tangan kontrak</h2>
-            {!done ? (<>
-              <p className="muted" style={{ margin: 0 }}>PDF kontrak dibuat dari template resmi Antasena. Cetak, minta tenant menandatangani, lalu unggah kembali.</p>
-              <div className="row"><button className="btn" onClick={() => window.print()}>Cetak / unduh PDF</button><label className="btn">Unggah kontrak bertanda tangan<input type="file" accept="application/pdf,image/*" hidden onChange={() => setDone(true)} /></label></div>
-            </>) : <div className="alert ok" role="status">Kontrak aktif. Kamar {r?.no} menjadi Reserved sampai check-in, dan invoice pertama dijadwalkan.</div>}
-          </>)}
+              </div>
+            </>
+          )}
+
+          {step === 3 && contractId && <ContractPanel id={contractId} />}
+
           <div className="row between" style={{ marginTop: 8 }}>
-            <button className="btn" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Kembali</button>
-            {step < 3 && <button className="btn primary" onClick={() => setStep((s) => s + 1)}>Lanjut</button>}
+            {step < 3 ? <button className="btn" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Kembali</button> : <button className="btn" onClick={reset}>+ Booking baru</button>}
+            {step < 2 && <button className="btn primary" disabled={!canNext} onClick={() => setStep((s) => s + 1)}>Lanjut</button>}
           </div>
         </div>
         <div className="stack">
           <aside className="card stack" aria-label="Ringkasan kontrak">
             <h2>Ringkasan</h2>
-            <div className="sum">
-              <span className="muted">Kamar</span><span>{r ? `${r.no} · ${r.propertyId === 'BGR' ? 'Bogor' : 'Ciledug'}` : '—'}</span>
-              <span className="muted">Tenant</span><span>{tenant}</span>
-              <span className="muted">Periode</span><span>{months} bulan, s/d {end}</span>
-              <span className="muted">Sewa bulan pertama</span><span>{rupiah(rent - discount)}</span>
-              <span className="muted">Deposit</span><span>{rupiah(deposit)}</span>
-              <span className="muted">Booking fee (dipotong)</span><span>− {rupiah(fee)}</span>
-              <span className="total">Dibayar sebelum check-in</span><span className="total">{rupiah(firstPay)}</span>
-            </div>
-            <p className="small muted" style={{ margin: 0 }}>Nilai kontrak {months} bulan: {rupiah(rent * months - discount)}</p>
+            {step === 3 ? (
+              contract.data ? <ContractSummaryBox s={contract.data.summary} /> : <Loading rows={3} />
+            ) : (
+              <>
+                <div className="sum">
+                  <span className="muted">Kamar</span><span>{room ? `${room.number} · ${short(prop.name)}` : '—'}</span>
+                  <span className="muted">Tenant</span><span>{tenant?.fullName ?? '—'}</span>
+                </div>
+                {p && step >= 1 ? <ContractSummaryBox s={p.summary} /> : <p className="small muted" style={{ margin: 0 }}>Ringkasan biaya dihitung server setelah kamar dipilih.</p>}
+              </>
+            )}
           </aside>
-          <aside className="card stack" aria-label="Kontrak akan habis">
-            <h2>Kontrak habis ≤ 30 hari</h2>
-            {myExpiring.length === 0 && <p className="small muted" style={{ margin: 0 }}>Tidak ada.</p>}
-            {myExpiring.map((e) => (
-              <div key={e.name} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}>
-                <span><b>{e.name}</b><br /><span className="muted">Kamar {e.room} · {pname(e.propertyId)} · {e.date}</span></span>
-                <button className="btn sm">Perpanjang</button>
-              </div>
-            ))}
-          </aside>
+          <OpenBookings propertyId={propertyId} current={contractId} onOpen={openContract} />
+          <ExpiringPanel propertyId={propertyId} />
         </div>
       </section>
     </>
   );
+}
+
+export default function Booking() {
+  const { def, can } = useRole();
+  const params = useSearchParams();
+  const props = useProperties();
+  const code = params.get('p') ?? 'all';
+  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const k = params.get('k') ?? undefined;
+
+  const title = can('booking.create') ? 'Booking & Kontrak' : 'Kontrak';
+  if (props.isPending) return <><PageHead title={title} /><Loading /></>;
+  if (props.error) return <><PageHead title={title} /><ErrorState error={props.error} onRetry={() => void props.refetch()} /></>;
+  const all = props.data;
+  const options = all.map((p) => ({ id: p.code, name: p.name }));
+  const visible = sel === 'all' ? all : all.filter((p) => p.code === sel);
+  const bookable = visible.filter((p) => can('booking.create', p.code));
+  const propertyId = sel === 'all' ? undefined : visible[0]?.id;
+
+  if (!bookable.length)
+    return <ContractsView options={options} sel={sel} propertyId={propertyId} label={def.label} hasBookingPerm={can('booking.create')} initial={k} />;
+  return <Wizard bookable={bookable} options={options} sel={sel} propertyId={propertyId} initial={k} />;
 }

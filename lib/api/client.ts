@@ -118,3 +118,23 @@ export function errorMessage(e: unknown): string {
   }
   return 'Terjadi kesalahan. Coba lagi.';
 }
+
+/** Unduh file biner dari API (mis. PDF kontrak) dengan sesi cookie, lalu simpan di perangkat. */
+export async function downloadFile(path: string, fileName: string): Promise<void> {
+  const get = () => fetch(buildUrl(path), { credentials: 'include' });
+  let res = await get().catch(() => null);
+  if (res?.status === 401 && (await refreshSession())) res = await get().catch(() => null);
+  if (!res) throw new ApiError(0, 'NETWORK_ERROR', 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+  if (!res.ok) {
+    const err = ((await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? res.statusText);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

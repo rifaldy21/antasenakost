@@ -7,9 +7,10 @@ const C: Record<string, [string, string]> = {
   Paid: ['#dcfce7', '#166534'], Unpaid: ['#eadfcf', '#4f3f31'], Pending: ['#fef3c7', '#92400e'], Overdue: ['#fee2e2', '#991b1b'], Cancelled: ['#eadfcf', '#4f3f31'],
 };
 
-export function Badge({ s }: { s: RoomStatus | TenantStatus | InvoiceStatus | string }) {
+/** `s` menentukan warna; `label` (opsional) mengganti teks, mis. status kontrak dalam Bahasa Indonesia. */
+export function Badge({ s, label }: { s: RoomStatus | TenantStatus | InvoiceStatus | string; label?: string }) {
   const [bg, fg] = C[s] ?? ['#eadfcf', '#4f3f31'];
-  return <span className="chip" style={{ background: bg, color: fg }}>{s.replace('_', ' ')}</span>;
+  return <span className="chip" style={{ background: bg, color: fg }}>{label ?? s.replace('_', ' ')}</span>;
 }
 
 export const roomColors: Record<RoomStatus, { bg: string; bd: string }> = {

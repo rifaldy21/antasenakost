@@ -19,7 +19,7 @@ export interface UserRow {
 
 export interface Ceiling { permissions: Perm[]; available: Perm[] }
 
-export type ApprovalType = 'DISCOUNT' | 'LATE_FEE_WAIVER' | 'DEPOSIT_REFUND' | 'BLACKLIST' | 'PRICE_CHANGE' | 'INVOICE_CANCELLATION';
+export type ApprovalType = 'DISCOUNT' | 'LATE_FEE_WAIVER' | 'DEPOSIT_REFUND' | 'BLACKLIST' | 'PRICE_CHANGE' | 'INVOICE_CANCELLATION' | 'BLACKLIST_BOOKING';
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export interface Approval {
@@ -61,4 +61,5 @@ export const APPROVAL_TYPE_LABEL: Record<ApprovalType, string> = {
   BLACKLIST: 'Blacklist',
   PRICE_CHANGE: 'Perubahan harga',
   INVOICE_CANCELLATION: 'Batal tagihan',
+  BLACKLIST_BOOKING: 'Booking tenant blacklist',
 };
