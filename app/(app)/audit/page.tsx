@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { apiPage } from '@/lib/api/client';
-import type { AuditRow } from '@/lib/api/access';
+import { api, apiPage } from '@/lib/api/client';
+import type { AuditRow, PropertyRef } from '@/lib/api/access';
 import { dateTimeWib } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 import { QueryState } from '@/components/states';
@@ -24,13 +24,15 @@ export default function Audit() {
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [property, setProperty] = useState('');
+  const properties = useQuery({ queryKey: ['properties'], queryFn: () => api<PropertyRef[]>('/properties') });
   const [page, setPage] = useState(1);
   const search = useDebounced(q);
-  useEffect(() => setPage(1), [search, from, to]);
+  useEffect(() => setPage(1), [search, from, to, property]);
 
   const query = useQuery({
-    queryKey: ['audit-logs', search, from, to, page],
-    queryFn: () => apiPage<AuditRow>('/audit-logs', { query: { q: search, from, to, page, pageSize: PAGE_SIZE } }),
+    queryKey: ['audit-logs', search, from, to, property, page],
+    queryFn: () => apiPage<AuditRow>('/audit-logs', { query: { q: search, from, to, property, page, pageSize: PAGE_SIZE } }),
     placeholderData: keepPreviousData,
   });
   const meta = query.data?.meta;
@@ -43,6 +45,12 @@ export default function Audit() {
       <section className="card stack">
         <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label className="field" style={{ flex: '1 1 260px', maxWidth: 360 }}>Cari pengguna, aksi, atau data<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mis. Budi, harga, INV-" /></label>
+          <label className="field">Properti
+            <select value={property} onChange={(e) => setProperty(e.target.value)}>
+              <option value="">Semua properti</option>
+              {properties.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
           <label className="field">Dari<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} max={to || undefined} /></label>
           <label className="field">Sampai<input type="date" value={to} onChange={(e) => setTo(e.target.value)} min={from || undefined} /></label>
         </div>
