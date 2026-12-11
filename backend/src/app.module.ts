@@ -4,6 +4,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { BillingModule } from './billing/billing.module';
 import { ContractsModule } from './contracts/contracts.module';
 import { validateEnv } from './config/env';
 import { FilesModule } from './files/files.module';
@@ -36,6 +37,7 @@ import { UsersModule } from './users/users.module';
     PdfModule,
     TenantsModule,
     ContractsModule,
+    BillingModule,
   ],
   controllers: [HealthController],
 })

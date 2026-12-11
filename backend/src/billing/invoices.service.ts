@@ -1,0 +1,1351 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import {
+  Prisma,
+  type ApprovalRequest,
+  type ApprovalType,
+  type InvoiceLineType,
+  type InvoiceStatus,
+} from '@prisma/client';
+import { ApprovalsService } from '../approvals/approvals.service';
+import { AuditService } from '../audit/audit.service';
+import {
+  can,
+  propertyScope,
+  scopeWhere,
+  type AuthUser,
+} from '../auth/auth-user';
+import { AppException } from '../common/http/http-exception.filter';
+import { paginate, toSkipTake } from '../common/http/pagination';
+import { jakartaDate, JAKARTA_TZ } from '../common/time/jakarta';
+import { rp } from '../contracts/contract-pdf';
+import { FilesService } from '../files/files.service';
+import { PdfService } from '../pdf/pdf.service';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  cycles,
+  cyclesToIssue,
+  firstInvoiceLines,
+  INVOICE_STATUS_LABEL,
+  invoiceNumber,
+  issueDateOf,
+  lateDays,
+  lateFee,
+  lateFeeLines,
+  lateFeeRule,
+  LINE_LABEL,
+  meterLines,
+  nextCycle,
+  OPEN_STATUSES,
+  periodLabel,
+  receiptNumber,
+  rentLine,
+  sumLines,
+  unpaidStatus,
+  type Cycle,
+  type LineInput,
+  type Pause,
+} from './billing-rules';
+import type {
+  AmountReasonDto,
+  CreatePaymentDto,
+  InvoiceCountQueryDto,
+  InvoiceQueryDto,
+  ReasonDto,
+} from './billing.dto';
+import { receiptPdf } from './receipt-pdf';
+
+type Tx = Prisma.TransactionClient;
+type Db = Tx | PrismaService;
+type Actor = AuthUser | null;
+const SYSTEM = { id: null, label: 'Sistem' } as const;
+const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Urutan tampil baris invoice. */
+const LINE_ORDER: InvoiceLineType[] = [
+  'RENT',
+  'ELECTRICITY',
+  'WATER',
+  'DEPOSIT',
+  'SHORTFALL',
+  'OTHER',
+  'LATE_FEE',
+  'LATE_FEE_WAIVER',
+  'DISCOUNT',
+  'BOOKING_FEE_CREDIT',
+  'CREDIT_NOTE',
+];
+
+const PROPERTY = { select: { id: true, code: true, name: true } } as const;
+const LIST_SELECT = {
+  id: true,
+  number: true,
+  period: true,
+  issueDate: true,
+  dueDate: true,
+  total: true,
+  status: true,
+  paidAt: true,
+  lateDays: true,
+  receiptNo: true,
+  contract: {
+    select: {
+      id: true,
+      number: true,
+      tenant: { select: { id: true, fullName: true } },
+      room: { select: { id: true, number: true, property: PROPERTY } },
+    },
+  },
+} satisfies Prisma.InvoiceSelect;
+type ListRow = Prisma.InvoiceGetPayload<{ select: typeof LIST_SELECT }>;
+
+/** Isi invoice yang dibutuhkan untuk menghitung ulang denda dan total. */
+const CALC_INCLUDE = {
+  lines: true,
+  payments: { select: { status: true, createdAt: true, verifiedAt: true } },
+  contract: {
+    select: {
+      id: true,
+      number: true,
+      lateFeePerDay: true,
+      tenant: { select: { id: true, fullName: true } },
+      room: {
+        select: {
+          id: true,
+          number: true,
+          propertyId: true,
+          property: { select: { code: true, setting: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.InvoiceInclude;
+type CalcInvoice = Prisma.InvoiceGetPayload<{ include: typeof CALC_INCLUDE }>;
+
+const CONTRACT_FOR_BILLING = {
+  id: true,
+  number: true,
+  startDate: true,
+  months: true,
+  dueDay: true,
+  monthlyRent: true,
+  firstMonthDiscount: true,
+  deposit: true,
+  bookingFee: true,
+  bookingFeePaidAt: true,
+  room: {
+    select: {
+      id: true,
+      number: true,
+      propertyId: true,
+      property: { select: { code: true, setting: true } },
+    },
+  },
+} satisfies Prisma.ContractSelect;
+type BillingContractRow = Prisma.ContractGetPayload<{
+  select: typeof CONTRACT_FOR_BILLING;
+}>;
+
+const ADJUSTMENT_TYPES: ApprovalType[] = [
+  'INVOICE_CANCELLATION',
+  'LATE_FEE_WAIVER',
+  'DISCOUNT',
+];
+
+/**
+ * Tagihan & pembayaran (FR-M7). Status invoice:
+ *   UNPAID ──lewat jatuh tempo (job 00.05)──▶ OVERDUE
+ *   UNPAID/OVERDUE ──bukti transfer──▶ PENDING ──disetujui──▶ PAID │ ──ditolak──▶ UNPAID/OVERDUE (T-16)
+ *   UNPAID/OVERDUE ──tunai──▶ PAID          UNPAID/OVERDUE ──batal (SA / approval Owner)──▶ CANCELLED
+ * Invoice PAID tidak berubah lagi; koreksi lewat credit note (BR-14).
+ */
+@Injectable()
+export class InvoicesService implements OnModuleInit {
+  private readonly logger = new Logger(InvoicesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly approvals: ApprovalsService,
+    private readonly files: FilesService,
+    private readonly pdf: PdfService,
+  ) {}
+
+  onModuleInit() {
+    // S4-07: pembatalan, hapus denda, dan diskon invoice yang diajukan staff (BR-16).
+    for (const type of ADJUSTMENT_TYPES)
+      this.approvals.register(type, {
+        onApproved: (req, tx, actor) => this.onApproved(req, tx, actor),
+      });
+  }
+
+  // ─── Penerbitan (S4-01) ───
+
+  /** Invoice pertama saat kontrak aktif: dipanggil di transaksi aktivasi kontrak. */
+  async issueFirstInvoice(tx: Tx, contractId: string, actor: Actor) {
+    const c = await tx.contract.findUniqueOrThrow({
+      where: { id: contractId },
+      select: CONTRACT_FOR_BILLING,
+    });
+    const [first] = cycles(this.billingTerms(c));
+    return this.createInvoice(
+      tx,
+      c,
+      first,
+      jakartaDate(),
+      firstInvoiceLines(first, {
+        ...c,
+        bookingFeePaid: !!c.bookingFeePaidAt,
+      }),
+      actor,
+    );
+  }
+
+  /** S4-01.2 + S4-05.2: job harian 00.05 WIB. Idempoten: aman dijalankan ulang. */
+  @Cron('5 0 * * *', { timeZone: JAKARTA_TZ, name: 'billing-daily' })
+  async dailyJob() {
+    const r = await this.runDaily();
+    this.logger.log(
+      `Job tagihan: ${r.issued} invoice terbit, ${r.refreshed} invoice terlambat dihitung ulang.`,
+    );
+  }
+
+  async runDaily(today = jakartaDate()) {
+    const issued = await this.issueDue(today);
+    const refreshed = await this.refreshOverdue(today);
+    return { issued, refreshed };
+  }
+
+  /** Terbitkan invoice bulanan yang tanggal terbitnya sudah tiba (BR-12). */
+  async issueDue(today = jakartaDate()) {
+    const contracts = await this.prisma.contract.findMany({
+      where: { status: { in: ['ACTIVE', 'RUNNING'] } },
+      select: CONTRACT_FOR_BILLING,
+    });
+    let n = 0;
+    for (const c of contracts) {
+      const lead = c.room.property.setting?.invoiceLeadDays ?? 7;
+      for (const cycle of cyclesToIssue(this.billingTerms(c), today, lead)) {
+        const exists = await this.prisma.invoice.findUnique({
+          where: {
+            contractId_period: { contractId: c.id, period: cycle.period },
+          },
+          select: { id: true },
+        });
+        if (exists) continue;
+        try {
+          const created = await this.prisma.$transaction(async (tx) => {
+            const reading = await tx.meterReading.findUnique({
+              where: {
+                roomId_period: { roomId: c.room.id, period: cycle.period },
+              },
+            });
+            return this.createInvoice(
+              tx,
+              c,
+              cycle,
+              issueDateOf(cycle.dueDate, lead) < today
+                ? today
+                : issueDateOf(cycle.dueDate, lead),
+              [
+                rentLine(cycle, c.monthlyRent),
+                ...(reading ? meterLines(reading) : []),
+              ],
+              null,
+            );
+          });
+          if (created) n++;
+        } catch (e) {
+          // Dua job bersamaan: unique (contract_id, period) menolak yang kedua.
+          if (isUniqueError(e)) continue;
+          throw e;
+        }
+      }
+    }
+    return n;
+  }
+
+  /** Tandai Overdue dan hitung ulang denda semua invoice terbuka yang lewat jatuh tempo (BR-13). */
+  async refreshOverdue(today = jakartaDate()) {
+    const due = await this.prisma.invoice.findMany({
+      where: {
+        status: { in: OPEN_STATUSES },
+        dueDate: { lt: new Date(today) },
+      },
+      select: { id: true },
+    });
+    for (const { id } of due)
+      await this.prisma.$transaction(async (tx) => {
+        const inv = await this.lockInvoice(tx, id);
+        await this.refresh(tx, inv, today);
+      });
+    return due.length;
+  }
+
+  // ─── Daftar, detail, jadwal (S4-03) ───
+
+  async list(user: AuthUser, q: InvoiceQueryDto) {
+    const where: Prisma.InvoiceWhereInput = {
+      ...this.where(user, q),
+      ...(q.status?.length ? { status: { in: q.status } } : {}),
+      ...(q.contract ? { contractId: q.contract } : {}),
+      ...(q.tenant ? { contract: { tenantId: q.tenant } } : {}),
+    };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.invoice.findMany({
+        where,
+        select: LIST_SELECT,
+        orderBy: [{ dueDate: 'desc' }, { number: 'asc' }],
+        ...toSkipTake(q),
+      }),
+      this.prisma.invoice.count({ where }),
+    ]);
+    return paginate(
+      rows.map((r) => this.presentListItem(r)),
+      total,
+      q,
+    );
+  }
+
+  /** Jumlah per tab status (FR-M7-04). */
+  async counts(user: AuthUser, q: InvoiceCountQueryDto) {
+    const grouped = await this.prisma.invoice.groupBy({
+      by: ['status'],
+      where: this.where(user, q),
+      _count: { _all: true },
+    });
+    const counts: Record<InvoiceStatus | 'ALL', number> = {
+      ALL: 0,
+      UNPAID: 0,
+      PENDING: 0,
+      OVERDUE: 0,
+      PAID: 0,
+      CANCELLED: 0,
+    };
+    for (const g of grouped) {
+      counts[g.status] = g._count._all;
+      counts.ALL += g._count._all;
+    }
+    return counts;
+  }
+
+  /** FR-M7-14: jadwal terbit invoice bulanan berikutnya, dikelompokkan per tanggal terbit. */
+  async schedule(user: AuthUser, property?: string) {
+    const today = jakartaDate();
+    const contracts = await this.prisma.contract.findMany({
+      where: {
+        status: { in: ['ACTIVE', 'RUNNING'] },
+        room: scopeWhere(user, property),
+      },
+      select: CONTRACT_FOR_BILLING,
+    });
+    const groups = new Map<
+      string,
+      {
+        issueDate: string;
+        period: string;
+        dueDates: Set<string>;
+        count: number;
+      }
+    >();
+    for (const c of contracts) {
+      const lead = c.room.property.setting?.invoiceLeadDays ?? 7;
+      const next = nextCycle(this.billingTerms(c), today, lead);
+      if (!next) continue;
+      const issueDate = issueDateOf(next.dueDate, lead);
+      const key = `${issueDate}|${next.period}`;
+      const g = groups.get(key) ?? {
+        issueDate,
+        period: next.period,
+        dueDates: new Set<string>(),
+        count: 0,
+      };
+      g.count++;
+      g.dueDates.add(next.dueDate);
+      groups.set(key, g);
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.issueDate.localeCompare(b.issueDate))
+      .slice(0, 6)
+      .map((g) => ({
+        issueDate: g.issueDate,
+        period: g.period,
+        periodLabel: periodLabel(g.period),
+        count: g.count,
+        dueDates: [...g.dueDates].sort(),
+      }));
+  }
+
+  async get(user: AuthUser, id: string) {
+    await this.visibleInvoice(user, id);
+    return this.detail(this.prisma, user, id);
+  }
+
+  // ─── Pembayaran (S4-04) ───
+
+  async createPayment(
+    actor: AuthUser,
+    id: string,
+    dto: CreatePaymentDto,
+    ip?: string,
+  ) {
+    if (dto.method === 'TRANSFER') {
+      if (!dto.proofFileId)
+        throw new AppException(
+          422,
+          'PROOF_REQUIRED',
+          'Unggah bukti transfer terlebih dahulu.',
+        );
+      await this.files.assertAttachable([dto.proofFileId], 'payment_proof');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      let inv = await this.lockInvoice(tx, id);
+      this.assertCan(actor, 'payment.verify', inv);
+      this.assertOpen(inv, 'mencatat pembayaran');
+      // Denda dihitung sampai hari ini dulu agar nominal pembayaran sesuai tagihan.
+      inv = await this.refresh(tx, inv, jakartaDate());
+      const cash = dto.method === 'CASH';
+      const now = new Date();
+      await tx.payment.create({
+        data: {
+          invoiceId: id,
+          method: dto.method,
+          amount: inv.total,
+          proofFileId: cash ? null : dto.proofFileId,
+          status: cash ? 'APPROVED' : 'PENDING',
+          verifiedById: cash ? actor.id : null,
+          verifiedAt: cash ? now : null,
+          createdById: actor.id,
+        },
+      });
+      if (cash) await this.markPaid(tx, inv, now);
+      else
+        await tx.invoice.update({
+          where: { id },
+          data: { status: 'PENDING' },
+        });
+      await this.audit.record(
+        {
+          actor,
+          action: cash ? 'Catat pembayaran tunai' : 'Unggah bukti transfer',
+          entity: 'Invoice',
+          entityId: id,
+          summary: `${inv.number} · ${rp(inv.total)}${cash ? ' → Paid' : ' → Pending'}`,
+          before: { status: inv.status },
+          after: { status: cash ? 'PAID' : 'PENDING', method: dto.method },
+          propertyId: inv.contract.room.propertyId,
+          ip,
+        },
+        tx,
+      );
+      return this.detail(tx, actor, id);
+    });
+  }
+
+  async approvePayment(actor: AuthUser, paymentId: string, ip?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const { inv, payment } = await this.lockPayment(tx, paymentId);
+      this.assertCan(actor, 'payment.verify', inv);
+      const now = new Date();
+      await tx.payment.update({
+        where: { id: paymentId },
+        data: { status: 'APPROVED', verifiedById: actor.id, verifiedAt: now },
+      });
+      await this.markPaid(tx, inv, now);
+      await this.audit.record(
+        {
+          actor,
+          action: 'Verifikasi pembayaran',
+          entity: 'Invoice',
+          entityId: inv.id,
+          summary: `${inv.number} → Paid · ${rp(payment.amount)}`,
+          before: { status: inv.status },
+          after: { status: 'PAID', receiptNo: receiptNumber(inv.number) },
+          propertyId: inv.contract.room.propertyId,
+          ip,
+        },
+        tx,
+      );
+      return this.detail(tx, actor, inv.id);
+    });
+  }
+
+  /** BR-15 + T-16: alasan wajib; status kembali Unpaid/Overdue sesuai tanggal dan denda berjalan lagi. */
+  async rejectPayment(
+    actor: AuthUser,
+    paymentId: string,
+    dto: ReasonDto,
+    ip?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { inv } = await this.lockPayment(tx, paymentId);
+      this.assertCan(actor, 'payment.verify', inv);
+      await tx.payment.update({
+        where: { id: paymentId },
+        data: {
+          status: 'REJECTED',
+          rejectReason: dto.reason,
+          verifiedById: actor.id,
+          verifiedAt: new Date(),
+        },
+      });
+      const today = jakartaDate();
+      const status = unpaidStatus(dateOnly(inv.dueDate), today);
+      await tx.invoice.update({ where: { id: inv.id }, data: { status } });
+      await this.refresh(tx, await this.lockInvoice(tx, inv.id), today);
+      await this.audit.record(
+        {
+          actor,
+          action: 'Tolak bukti transfer',
+          entity: 'Invoice',
+          entityId: inv.id,
+          summary: `${inv.number} → ${INVOICE_STATUS_LABEL[status]} — ${dto.reason}`,
+          before: { status: inv.status },
+          after: { status, reason: dto.reason },
+          propertyId: inv.contract.room.propertyId,
+          ip,
+        },
+        tx,
+      );
+      return this.detail(tx, actor, inv.id);
+    });
+  }
+
+  async proofUrl(user: AuthUser, paymentId: string) {
+    const p = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      select: {
+        proofFileId: true,
+        invoice: {
+          select: {
+            contract: { select: { room: { select: { propertyId: true } } } },
+          },
+        },
+      },
+    });
+    if (!p)
+      throw new AppException(404, 'NOT_FOUND', 'Pembayaran tidak ditemukan.');
+    this.assertVisible(user, p.invoice.contract.room.propertyId);
+    if (!p.proofFileId)
+      throw new AppException(404, 'NOT_FOUND', 'Pembayaran ini tanpa bukti.');
+    return this.files.downloadUrl(p.proofFileId);
+  }
+
+  // ─── Pembatalan, hapus denda, diskon (S4-07) ───
+
+  async cancel(actor: AuthUser, id: string, dto: ReasonDto, ip?: string) {
+    return this.adjust(actor, id, 'INVOICE_CANCELLATION', dto.reason, ip);
+  }
+
+  async waiveLateFee(
+    actor: AuthUser,
+    id: string,
+    dto: AmountReasonDto,
+    ip?: string,
+  ) {
+    return this.adjust(actor, id, 'LATE_FEE_WAIVER', dto.reason, ip, dto);
+  }
+
+  async discount(
+    actor: AuthUser,
+    id: string,
+    dto: AmountReasonDto,
+    ip?: string,
+  ) {
+    return this.adjust(actor, id, 'DISCOUNT', dto.reason, ip, dto);
+  }
+
+  /**
+   * Super Admin (izin payment.cancel) langsung mengeksekusi; staff (payment.cancel.request)
+   * membuat ApprovalRequest yang dieksekusi saat Owner menyetujui (BR-16, FR-M7-11).
+   */
+  private async adjust(
+    actor: AuthUser,
+    id: string,
+    type: ApprovalType,
+    reason: string,
+    ip?: string,
+    amount?: AmountReasonDto,
+  ) {
+    if (amount?.attachmentIds?.length)
+      await this.files.assertAttachable(
+        amount.attachmentIds,
+        'approval_attachment',
+      );
+    return this.prisma.$transaction(async (tx) => {
+      let inv = await this.lockInvoice(tx, id);
+      const propertyId = inv.contract.room.propertyId;
+      const direct = can(actor, 'payment.cancel', propertyId);
+      if (!direct && !can(actor, 'payment.cancel.request', propertyId))
+        throw this.forbidden();
+      this.assertOpen(inv, ADJUST_VERB[type]);
+      inv = await this.refresh(tx, inv, jakartaDate());
+      if (amount) this.assertAmount(inv, type, amount.amount);
+
+      if (direct) {
+        await this.execute(
+          tx,
+          inv,
+          type,
+          amount?.amount ?? 0,
+          reason,
+          actor,
+          ip,
+        );
+      } else {
+        const pending = await tx.approvalRequest.findFirst({
+          where: {
+            subjectType: 'Invoice',
+            subjectId: id,
+            type,
+            status: 'PENDING',
+          },
+          select: { number: true },
+        });
+        if (pending)
+          throw new AppException(
+            409,
+            'APPROVAL_PENDING',
+            `Sudah ada pengajuan ${pending.number} yang menunggu keputusan Owner.`,
+          );
+        await this.approvals.create(
+          actor,
+          {
+            type,
+            subjectType: 'Invoice',
+            subjectId: id,
+            subjectLabel: `${inv.number} · ${inv.contract.tenant.fullName} · Kamar ${inv.contract.room.number}`,
+            payload: { invoiceId: id, amount: amount?.amount ?? inv.total },
+            amount: amount?.amount ?? inv.total,
+            reason,
+            attachmentIds: amount?.attachmentIds,
+            propertyId,
+          },
+          tx,
+        );
+      }
+      return this.detail(tx, actor, id);
+    });
+  }
+
+  private assertAmount(inv: CalcInvoice, type: ApprovalType, amount: number) {
+    if (type === 'LATE_FEE_WAIVER') {
+      const fee = lineSum(inv, 'LATE_FEE') + lineSum(inv, 'LATE_FEE_WAIVER');
+      if (fee <= 0)
+        throw new AppException(
+          422,
+          'NO_LATE_FEE',
+          'Invoice ini tidak memiliki denda.',
+        );
+      if (amount > fee)
+        throw new AppException(
+          422,
+          'AMOUNT_TOO_HIGH',
+          `Nominal melebihi denda tersisa (${rp(fee)}).`,
+          { max: fee },
+        );
+    }
+    if (type === 'DISCOUNT' && amount > inv.total)
+      throw new AppException(
+        422,
+        'AMOUNT_TOO_HIGH',
+        `Diskon melebihi total invoice (${rp(inv.total)}).`,
+        { max: inv.total },
+      );
+  }
+
+  /** Eksekusi penyesuaian (langsung oleh Super Admin atau setelah approval). */
+  private async execute(
+    tx: Tx,
+    inv: CalcInvoice,
+    type: ApprovalType,
+    amount: number,
+    reason: string,
+    actor: Actor,
+    ip?: string,
+    approvalNo?: string,
+  ) {
+    const via = approvalNo ? ` (${approvalNo})` : '';
+    const today = jakartaDate();
+    if (type === 'INVOICE_CANCELLATION') {
+      await tx.invoice.update({
+        where: { id: inv.id },
+        data: { status: 'CANCELLED', cancelledReason: reason },
+      });
+      // Credit note yang sudah diterapkan ke invoice ini dilepas agar diterapkan ke invoice berikutnya.
+      await tx.creditNote.updateMany({
+        where: { appliedInvoiceId: inv.id },
+        data: { appliedInvoiceId: null, appliedAt: null },
+      });
+      await this.closeApprovals(tx, inv.id, 'Invoice dibatalkan');
+    } else if (type === 'LATE_FEE_WAIVER') {
+      const updated = await tx.invoice.update({
+        where: { id: inv.id },
+        data: { lateFeeWaived: { increment: amount } },
+        include: CALC_INCLUDE,
+      });
+      await this.refresh(tx, updated, today);
+    } else {
+      await tx.invoiceLine.create({
+        data: {
+          invoiceId: inv.id,
+          type: 'DISCOUNT',
+          description: `Diskon${via}: ${reason}`.slice(0, 200),
+          amount: -amount,
+        },
+      });
+      await this.recalcTotal(tx, inv.id);
+    }
+    const after = await tx.invoice.findUniqueOrThrow({
+      where: { id: inv.id },
+      select: { status: true, total: true },
+    });
+    await this.audit.record(
+      {
+        actor: actor ?? SYSTEM,
+        action: ADJUST_ACTION[type],
+        entity: 'Invoice',
+        entityId: inv.id,
+        summary: `${inv.number}${type === 'INVOICE_CANCELLATION' ? '' : ` · ${rp(amount)}`}${via} — ${reason}`,
+        before: { status: inv.status, total: inv.total },
+        after,
+        propertyId: inv.contract.room.propertyId,
+        ip,
+      },
+      tx,
+    );
+  }
+
+  private async onApproved(req: ApprovalRequest, tx: Tx, actor: AuthUser) {
+    if (req.subjectType !== 'Invoice') return;
+    const inv = await this.lockInvoice(tx, req.subjectId);
+    if (!OPEN_STATUSES.includes(inv.status)) {
+      // Invoice sudah lunas/batal sejak diajukan: keputusan dicatat tanpa eksekusi.
+      await this.audit.record(
+        {
+          actor,
+          action: 'Approval tidak dieksekusi',
+          entity: 'Invoice',
+          entityId: inv.id,
+          summary: `${req.number} · ${inv.number} sudah ${INVOICE_STATUS_LABEL[inv.status]}`,
+          propertyId: inv.contract.room.propertyId,
+        },
+        tx,
+      );
+      return;
+    }
+    const payload = req.payload as { amount?: number };
+    const fresh = await this.refresh(tx, inv, jakartaDate());
+    let amount = payload.amount ?? 0;
+    // Nominal dipotong ke batas saat ini (mis. diskon melebihi total setelah ada penyesuaian lain).
+    if (req.type === 'DISCOUNT') amount = Math.min(amount, fresh.total);
+    await this.execute(
+      tx,
+      fresh,
+      req.type,
+      amount,
+      req.reason,
+      actor,
+      undefined,
+      req.number,
+    );
+  }
+
+  // ─── Credit note (S4-08) ───
+
+  async createCreditNote(
+    actor: AuthUser,
+    id: string,
+    dto: AmountReasonDto,
+    ip?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const inv = await this.lockInvoice(tx, id);
+      this.assertCan(actor, 'payment.cancel', inv);
+      if (inv.status !== 'PAID')
+        throw new AppException(
+          409,
+          'INVALID_INVOICE_STATE',
+          'Credit note hanya untuk invoice yang sudah lunas. Invoice belum lunas bisa didiskon atau dibatalkan.',
+        );
+      const issued = await tx.creditNote.aggregate({
+        where: { invoiceId: id },
+        _sum: { amount: true },
+      });
+      const max = inv.total - (issued._sum.amount ?? 0);
+      if (dto.amount > max)
+        throw new AppException(
+          422,
+          'AMOUNT_TOO_HIGH',
+          `Total credit note tidak boleh melebihi nilai invoice (sisa ${rp(max)}).`,
+          { max },
+        );
+      const prefix = `CN-${inv.contract.room.property.code}-${inv.period}-`;
+      const seq =
+        (await tx.creditNote.count({
+          where: { number: { startsWith: prefix } },
+        })) + 1;
+      const cn = await tx.creditNote.create({
+        data: {
+          number: prefix + String(seq).padStart(3, '0'),
+          invoiceId: id,
+          amount: dto.amount,
+          reason: dto.reason,
+          createdById: actor.id,
+        },
+      });
+      const target = await tx.invoice.findFirst({
+        where: {
+          contractId: inv.contract.id,
+          status: { in: OPEN_STATUSES },
+          id: { not: id },
+        },
+        orderBy: { dueDate: 'asc' },
+        select: { id: true },
+      });
+      if (target) await this.applyCredits(tx, target.id, inv.contract.id);
+      await this.audit.record(
+        {
+          actor,
+          action: 'Buat credit note',
+          entity: 'Invoice',
+          entityId: id,
+          summary: `${cn.number} · ${inv.number} · ${rp(dto.amount)} — ${dto.reason}`,
+          after: { creditNote: cn.number, amount: dto.amount },
+          propertyId: inv.contract.room.propertyId,
+          ip,
+        },
+        tx,
+      );
+      return this.detail(tx, actor, id);
+    });
+  }
+
+  // ─── Kuitansi (S4-06) ───
+
+  async receiptFile(user: AuthUser, id: string) {
+    await this.visibleInvoice(user, id);
+    const inv = await this.prisma.invoice.findUniqueOrThrow({
+      where: { id },
+      include: {
+        lines: true,
+        payments: {
+          where: { status: 'APPROVED' },
+          orderBy: { verifiedAt: 'desc' },
+          include: { verifiedBy: { select: { name: true } } },
+        },
+        contract: {
+          include: {
+            tenant: { select: { fullName: true } },
+            room: { include: { property: true } },
+          },
+        },
+      },
+    });
+    if (inv.status !== 'PAID' || !inv.receiptNo)
+      throw new AppException(
+        409,
+        'INVALID_INVOICE_STATE',
+        'Kuitansi tersedia setelah invoice lunas.',
+      );
+    const pay = inv.payments[0];
+    const buffer = await this.pdf.render(
+      receiptPdf({
+        receiptNo: inv.receiptNo,
+        invoiceNo: inv.number,
+        period: inv.period,
+        paidDate: jakartaDate(inv.paidAt ?? new Date()),
+        method: pay?.method ?? 'TRANSFER',
+        verifiedBy: pay?.verifiedBy?.name ?? null,
+        tenant: inv.contract.tenant.fullName,
+        room: inv.contract.room.number,
+        property: inv.contract.room.property,
+        lines: sortLines(inv.lines),
+        total: inv.total,
+      }),
+    );
+    return { buffer, fileName: `${inv.receiptNo}.pdf` };
+  }
+
+  // ─── Bantuan bersama (dipakai juga oleh pencatatan meter) ───
+
+  /** Hitung ulang denda, status Overdue, dan total satu invoice terbuka. */
+  async refresh(tx: Tx, inv: CalcInvoice, today: string): Promise<CalcInvoice> {
+    if (!OPEN_STATUSES.includes(inv.status)) return inv;
+    const due = dateOnly(inv.dueDate);
+    const pauses: Pause[] = inv.payments
+      .filter((p) => p.status !== 'APPROVED')
+      .map((p) => ({
+        from: jakartaDate(p.createdAt),
+        to:
+          p.status === 'PENDING' || !p.verifiedAt
+            ? null
+            : jakartaDate(p.verifiedAt),
+      }));
+    const days = lateDays(due, today, pauses);
+    const rule = lateFeeRule(
+      inv.contract.lateFeePerDay,
+      inv.contract.room.property.setting,
+    );
+    const fee = lateFee(days, rule);
+    const feeLines = lateFeeLines(days, fee, inv.lateFeeWaived, rule);
+    const status = unpaidStatus(due, today);
+    const current = inv.lines.filter(
+      (l) => l.type === 'LATE_FEE' || l.type === 'LATE_FEE_WAIVER',
+    );
+    const unchanged =
+      inv.status === status &&
+      inv.lateDays === days &&
+      current.length === feeLines.length &&
+      feeLines.every((l) =>
+        current.some((c) => c.type === l.type && c.amount === l.amount),
+      );
+    if (unchanged) return inv;
+    await tx.invoiceLine.deleteMany({
+      where: {
+        invoiceId: inv.id,
+        type: { in: ['LATE_FEE', 'LATE_FEE_WAIVER'] },
+      },
+    });
+    if (feeLines.length)
+      await tx.invoiceLine.createMany({
+        data: feeLines.map((l) => ({ ...l, invoiceId: inv.id })),
+      });
+    const others = inv.lines.filter((l) => !current.includes(l));
+    return tx.invoice.update({
+      where: { id: inv.id },
+      data: {
+        status,
+        lateDays: days,
+        total: sumLines(others) + sumLines(feeLines),
+      },
+      include: CALC_INCLUDE,
+    });
+  }
+
+  async recalcTotal(tx: Tx, id: string) {
+    const lines = await tx.invoiceLine.findMany({ where: { invoiceId: id } });
+    return tx.invoice.update({
+      where: { id },
+      data: { total: sumLines(lines) },
+      include: CALC_INCLUDE,
+    });
+  }
+
+  async lockInvoice(tx: Tx, id: string): Promise<CalcInvoice> {
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM invoices WHERE id = ${id}::uuid FOR UPDATE`;
+    if (!locked.length) throw this.notFound();
+    return tx.invoice.findUniqueOrThrow({
+      where: { id },
+      include: CALC_INCLUDE,
+    });
+  }
+
+  // ─── Bantuan ───
+
+  private billingTerms(c: BillingContractRow) {
+    return {
+      startDate: dateOnly(c.startDate),
+      months: c.months,
+      dueDay: c.dueDay,
+    };
+  }
+
+  /** Buat invoice beserta baris dan credit note yang belum diterapkan. Null bila periode sudah ada. */
+  private async createInvoice(
+    tx: Tx,
+    c: BillingContractRow,
+    cycle: Cycle,
+    issueDate: string,
+    lines: LineInput[],
+    actor: Actor,
+  ) {
+    const exists = await tx.invoice.findUnique({
+      where: { contractId_period: { contractId: c.id, period: cycle.period } },
+      select: { id: true },
+    });
+    if (exists) return null;
+    let seq = 1;
+    let number = invoiceNumber(
+      c.room.property.code,
+      cycle.period,
+      c.room.number,
+    );
+    while (
+      await tx.invoice.findUnique({ where: { number }, select: { id: true } })
+    )
+      number = invoiceNumber(
+        c.room.property.code,
+        cycle.period,
+        c.room.number,
+        ++seq,
+      );
+    const inv = await tx.invoice.create({
+      data: {
+        number,
+        contractId: c.id,
+        period: cycle.period,
+        issueDate: new Date(issueDate),
+        dueDate: new Date(cycle.dueDate),
+        total: sumLines(lines),
+        status: 'UNPAID',
+        lines: { create: lines },
+      },
+    });
+    await this.applyCredits(tx, inv.id, c.id);
+    const final = await tx.invoice.findUniqueOrThrow({
+      where: { id: inv.id },
+      select: { total: true },
+    });
+    await this.audit.record(
+      {
+        actor: actor ?? SYSTEM,
+        action: 'Terbitkan invoice',
+        entity: 'Invoice',
+        entityId: inv.id,
+        summary: `${number} · ${periodLabel(cycle.period)} · ${rp(final.total)} · jatuh tempo ${cycle.dueDate}`,
+        after: { number, total: final.total, dueDate: cycle.dueDate },
+        propertyId: c.room.propertyId,
+      },
+      tx,
+    );
+    return inv;
+  }
+
+  /** Terapkan credit note kontrak yang belum terpakai sebagai pengurang invoice (BR-14). */
+  private async applyCredits(tx: Tx, invoiceId: string, contractId: string) {
+    const credits = await tx.creditNote.findMany({
+      where: { appliedInvoiceId: null, invoice: { contractId } },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!credits.length) return;
+    let { total } = await tx.invoice.findUniqueOrThrow({
+      where: { id: invoiceId },
+      select: { total: true },
+    });
+    for (const cn of credits) {
+      if (cn.amount > total) continue; // sisanya menunggu invoice berikutnya / refund
+      await tx.invoiceLine.create({
+        data: {
+          invoiceId,
+          type: 'CREDIT_NOTE',
+          description: `Credit note ${cn.number}`,
+          amount: -cn.amount,
+        },
+      });
+      await tx.creditNote.update({
+        where: { id: cn.id },
+        data: { appliedInvoiceId: invoiceId, appliedAt: new Date() },
+      });
+      total -= cn.amount;
+    }
+    await this.recalcTotal(tx, invoiceId);
+  }
+
+  private async markPaid(tx: Tx, inv: CalcInvoice, at: Date) {
+    await tx.invoice.update({
+      where: { id: inv.id },
+      data: {
+        status: 'PAID',
+        paidAt: at,
+        receiptNo: receiptNumber(inv.number),
+      },
+    });
+    await this.closeApprovals(tx, inv.id, 'Invoice sudah lunas');
+  }
+
+  /** Pengajuan penyesuaian yang masih terbuka tidak relevan lagi setelah invoice lunas/batal. */
+  private closeApprovals(tx: Tx, invoiceId: string, note: string) {
+    return tx.approvalRequest.updateMany({
+      where: {
+        subjectType: 'Invoice',
+        subjectId: invoiceId,
+        status: 'PENDING',
+      },
+      data: { status: 'CANCELLED', decisionNote: note, decidedAt: new Date() },
+    });
+  }
+
+  private async lockPayment(tx: Tx, paymentId: string) {
+    const p = await tx.payment.findUnique({
+      where: { id: paymentId },
+      select: { invoiceId: true },
+    });
+    if (!p)
+      throw new AppException(404, 'NOT_FOUND', 'Pembayaran tidak ditemukan.');
+    const inv = await this.lockInvoice(tx, p.invoiceId);
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+    });
+    if (payment.status !== 'PENDING')
+      throw new AppException(
+        409,
+        'PAYMENT_DECIDED',
+        'Bukti pembayaran ini sudah diverifikasi.',
+      );
+    return { inv, payment };
+  }
+
+  private assertOpen(inv: CalcInvoice, action: string) {
+    if (OPEN_STATUSES.includes(inv.status)) return;
+    throw new AppException(
+      409,
+      inv.status === 'PENDING' ? 'PAYMENT_PENDING' : 'INVALID_INVOICE_STATE',
+      inv.status === 'PENDING'
+        ? `Tidak bisa ${action}: ada bukti transfer yang menunggu verifikasi.`
+        : inv.status === 'PAID'
+          ? `Tidak bisa ${action}: invoice sudah lunas. Gunakan credit note untuk koreksi.`
+          : `Tidak bisa ${action}: invoice berstatus ${INVOICE_STATUS_LABEL[inv.status]}.`,
+      { status: inv.status },
+    );
+  }
+
+  private assertCan(
+    user: AuthUser,
+    perm: Parameters<typeof can>[1],
+    inv: CalcInvoice,
+  ) {
+    this.assertVisible(user, inv.contract.room.propertyId);
+    if (!can(user, perm, inv.contract.room.propertyId)) throw this.forbidden();
+  }
+
+  private assertVisible(user: AuthUser, propertyId: string) {
+    const scope = propertyScope(user);
+    if (scope && !scope.includes(propertyId)) throw this.notFound();
+  }
+
+  private async visibleInvoice(user: AuthUser, id: string) {
+    const inv = await this.prisma.invoice.findUnique({
+      where: { id },
+      select: {
+        contract: { select: { room: { select: { propertyId: true } } } },
+      },
+    });
+    if (!inv) throw this.notFound();
+    this.assertVisible(user, inv.contract.room.propertyId);
+  }
+
+  private where(
+    user: AuthUser,
+    q: { property?: string; q?: string; period?: string },
+  ): Prisma.InvoiceWhereInput {
+    return {
+      contract: { room: scopeWhere(user, q.property) },
+      ...(q.period ? { period: q.period } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { number: { contains: q.q, mode: 'insensitive' } },
+              {
+                contract: {
+                  tenant: { fullName: { contains: q.q, mode: 'insensitive' } },
+                },
+              },
+              { contract: { room: { number: q.q.toUpperCase() } } },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  private presentListItem(r: ListRow) {
+    const { contract, ...rest } = r;
+    return {
+      ...rest,
+      issueDate: dateOnly(r.issueDate),
+      dueDate: dateOnly(r.dueDate),
+      statusLabel: INVOICE_STATUS_LABEL[r.status],
+      periodLabel: periodLabel(r.period),
+      contract: { id: contract.id, number: contract.number },
+      tenant: contract.tenant,
+      room: { id: contract.room.id, number: contract.room.number },
+      property: contract.room.property,
+    };
+  }
+
+  private async detail(db: Db, user: AuthUser, id: string) {
+    const inv = await db.invoice.findUniqueOrThrow({
+      where: { id },
+      select: {
+        ...LIST_SELECT,
+        lateFeeWaived: true,
+        cancelledReason: true,
+        createdAt: true,
+        lines: true,
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            method: true,
+            amount: true,
+            status: true,
+            rejectReason: true,
+            proofFileId: true,
+            createdAt: true,
+            createdById: true,
+            verifiedAt: true,
+            verifiedBy: { select: { id: true, name: true } },
+          },
+        },
+        creditNotes: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            number: true,
+            amount: true,
+            reason: true,
+            createdAt: true,
+            appliedAt: true,
+            appliedInvoice: { select: { id: true, number: true } },
+          },
+        },
+        contract: {
+          select: {
+            ...LIST_SELECT.contract.select,
+            dueDay: true,
+            lateFeePerDay: true,
+            room: {
+              select: {
+                id: true,
+                number: true,
+                property: { select: { ...PROPERTY.select, setting: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const approvals = await db.approvalRequest.findMany({
+      where: { subjectType: 'Invoice', subjectId: id },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        number: true,
+        type: true,
+        status: true,
+        amount: true,
+        reason: true,
+        decisionNote: true,
+        createdAt: true,
+      },
+    });
+    const creatorIds = [
+      ...new Set(inv.payments.map((p) => p.createdById).filter(Boolean)),
+    ] as string[];
+    const creators = creatorIds.length
+      ? await db.user.findMany({
+          where: { id: { in: creatorIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const { setting, ...property } = inv.contract.room.property;
+    const propertyId = property.id;
+    const open = OPEN_STATUSES.includes(inv.status);
+    const adjustMode = can(user, 'payment.cancel', propertyId)
+      ? 'direct'
+      : can(user, 'payment.cancel.request', propertyId)
+        ? 'request'
+        : null;
+    const rule = lateFeeRule(inv.contract.lateFeePerDay, setting);
+    const fee = inv.lines
+      .filter((l) => l.type === 'LATE_FEE')
+      .reduce((s, l) => s + l.amount, 0);
+    return {
+      ...this.presentListItem({
+        ...inv,
+        contract: {
+          ...inv.contract,
+          room: { ...inv.contract.room, property },
+        },
+      }),
+      cancelledReason: inv.cancelledReason,
+      createdAt: inv.createdAt,
+      lines: sortLines(inv.lines).map((l) => ({
+        ...l,
+        label: LINE_LABEL[l.type],
+      })),
+      lateFee: {
+        days: inv.lateDays,
+        perDay: rule.perDay,
+        graceDays: rule.graceDays,
+        cap: rule.cap,
+        fee,
+        waived: Math.min(inv.lateFeeWaived, fee),
+      },
+      payments: inv.payments.map(({ proofFileId, createdById, ...p }) => ({
+        ...p,
+        hasProof: !!proofFileId,
+        createdBy: creators.find((u) => u.id === createdById) ?? null,
+      })),
+      creditNotes: inv.creditNotes,
+      approvals,
+      bank:
+        setting?.bankName && setting.accountNo && setting.accountName
+          ? {
+              name: setting.bankName,
+              accountNo: setting.accountNo,
+              accountName: setting.accountName,
+            }
+          : null,
+      dueDay: inv.contract.dueDay,
+      can: {
+        pay: open && can(user, 'payment.verify', propertyId),
+        verify:
+          inv.status === 'PENDING' && can(user, 'payment.verify', propertyId),
+        adjust: open ? adjustMode : null,
+        creditNote:
+          inv.status === 'PAID' && can(user, 'payment.cancel', propertyId),
+        receipt: inv.status === 'PAID',
+      },
+    };
+  }
+
+  private forbidden() {
+    return new AppException(
+      403,
+      'FORBIDDEN',
+      'Anda tidak memiliki izin untuk tindakan ini di properti tersebut.',
+    );
+  }
+
+  private notFound() {
+    return new AppException(404, 'NOT_FOUND', 'Invoice tidak ditemukan.');
+  }
+}
+
+const ADJUST_VERB: Record<ApprovalType, string> = {
+  INVOICE_CANCELLATION: 'membatalkan invoice',
+  LATE_FEE_WAIVER: 'menghapus denda',
+  DISCOUNT: 'memberi diskon',
+  DEPOSIT_REFUND: '',
+  BLACKLIST: '',
+  PRICE_CHANGE: '',
+  BLACKLIST_BOOKING: '',
+};
+
+const ADJUST_ACTION: Record<ApprovalType, string> = {
+  INVOICE_CANCELLATION: 'Batalkan invoice',
+  LATE_FEE_WAIVER: 'Hapus denda',
+  DISCOUNT: 'Diskon invoice',
+  DEPOSIT_REFUND: '',
+  BLACKLIST: '',
+  PRICE_CHANGE: '',
+  BLACKLIST_BOOKING: '',
+};
+
+function sortLines<T extends { type: InvoiceLineType }>(lines: T[]): T[] {
+  return [...lines].sort(
+    (a, b) => LINE_ORDER.indexOf(a.type) - LINE_ORDER.indexOf(b.type),
+  );
+}
+
+const lineSum = (inv: CalcInvoice, type: InvoiceLineType) =>
+  inv.lines.filter((l) => l.type === type).reduce((s, l) => s + l.amount, 0);
+
+function isUniqueError(e: unknown) {
+  return (
+    e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
+  );
+}

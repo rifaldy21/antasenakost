@@ -68,10 +68,12 @@ enum InvoiceLineType {
   ELECTRICITY
   WATER
   LATE_FEE
+  LATE_FEE_WAIVER // penghapusan denda yang disetujui (negatif)
   DISCOUNT
   DEPOSIT
   BOOKING_FEE_CREDIT
   SHORTFALL
+  CREDIT_NOTE // credit note dari invoice Paid sebelumnya (negatif)
   OTHER
 }
 
@@ -537,17 +539,20 @@ model Invoice {
   dueDate         DateTime      @map("due_date") @db.Date
   total           Int // dihitung dari lines, disimpan untuk query & laporan
   status          InvoiceStatus @default(UNPAID)
+  lateDays        Int           @default(0) @map("late_days") // hari keterlambatan terakhir dihitung job
+  lateFeeWaived   Int           @default(0) @map("late_fee_waived") // akumulasi hapus denda yang disetujui
   paidAt          DateTime?     @map("paid_at") @db.Timestamptz
   receiptNo       String?       @unique @map("receipt_no")
   cancelledReason String?       @map("cancelled_reason")
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  contract    Contract           @relation(fields: [contractId], references: [id], onDelete: Restrict)
-  lines       InvoiceLine[]
-  payments    Payment[]
-  creditNotes CreditNote[]
-  shortfallOf DepositSettlement? @relation("ShortfallInvoice")
+  contract       Contract           @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  lines          InvoiceLine[]
+  payments       Payment[]
+  creditNotes    CreditNote[]       @relation("CreditNoteSource")
+  appliedCredits CreditNote[]       @relation("CreditNoteApplied")
+  shortfallOf    DepositSettlement? @relation("ShortfallInvoice")
 
   @@unique([contractId, period]) // job penerbitan idempoten (S4-01)
   @@index([status, dueDate])
@@ -576,33 +581,42 @@ model Payment {
   rejectReason String?       @map("reject_reason")
   verifiedById String?       @map("verified_by_id") @db.Uuid
   verifiedAt   DateTime?     @map("verified_at") @db.Timestamptz
+  createdById  String?       @map("created_by_id") @db.Uuid // staff yang mencatat/mengunggah atas nama tenant
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
   invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   verifiedBy User?   @relation("PaymentVerifier", fields: [verifiedById], references: [id])
 
   @@index([status])
+  @@index([invoiceId])
   @@map("payments")
 }
 
+/// Koreksi invoice Paid (BR-14). Mengurangi invoice berikutnya kontrak yang sama;
+/// bila tidak ada invoice lagi, menjadi refund saat check-out (S5).
 model CreditNote {
-  id          String   @id @default(uuid()) @db.Uuid
-  number      String   @unique
-  invoiceId   String   @map("invoice_id") @db.Uuid
-  amount      Int
-  reason      String
-  createdById String   @map("created_by_id") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id               String    @id @default(uuid()) @db.Uuid
+  number           String    @unique // CN-{KODE}-{YYMM}-{urut}
+  invoiceId        String    @map("invoice_id") @db.Uuid
+  amount           Int
+  reason           String
+  appliedInvoiceId String?   @map("applied_invoice_id") @db.Uuid
+  appliedAt        DateTime? @map("applied_at") @db.Timestamptz
+  createdById      String    @map("created_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoice        Invoice  @relation("CreditNoteSource", fields: [invoiceId], references: [id], onDelete: Restrict)
+  appliedInvoice Invoice? @relation("CreditNoteApplied", fields: [appliedInvoiceId], references: [id], onDelete: SetNull)
 
+  @@index([invoiceId])
+  @@index([appliedInvoiceId])
   @@map("credit_notes")
 }
 
 model MeterReading {
   id           String   @id @default(uuid()) @db.Uuid
   roomId       String   @map("room_id") @db.Uuid
-  period       String   @db.VarChar(4) // YYMM
+  period       String   @db.VarChar(4) // YYMM periode invoice yang menagih pemakaian ini
   startKwh     Int      @map("start_kwh")
   endKwh       Int      @map("end_kwh")
   tariff       Int // Rp per kWh saat dicatat

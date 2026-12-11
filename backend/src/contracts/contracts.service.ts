@@ -8,6 +8,7 @@ import type {
 } from '@prisma/client';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditService } from '../audit/audit.service';
+import { InvoicesService } from '../billing/invoices.service';
 import {
   can,
   propertyScope,
@@ -140,6 +141,7 @@ export class ContractsService implements OnModuleInit {
     private readonly rooms: RoomsService,
     private readonly pdf: PdfService,
     private readonly pii: PiiCipher,
+    private readonly invoices: InvoicesService,
   ) {}
 
   onModuleInit() {
@@ -467,7 +469,8 @@ export class ContractsService implements OnModuleInit {
         },
         tx,
       );
-      // Invoice pertama dijadwalkan oleh modul tagihan (S4-01).
+      // S4-01: invoice pertama (sewa − diskon + deposit − booking fee) terbit saat kontrak aktif.
+      await this.invoices.issueFirstInvoice(tx, id, actor);
       return this.detail(tx, actor, id);
     });
   }
@@ -980,6 +983,17 @@ export class ContractsService implements OnModuleInit {
         decisionNote: true,
       },
     });
+    const invoices = await db.invoice.findMany({
+      where: { contractId: id },
+      orderBy: { dueDate: 'asc' },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        total: true,
+        dueDate: true,
+      },
+    });
     const { bookingFeeProofId, signedFileId, tenant, room, ...rest } = c;
     const today = jakartaDate();
     return {
@@ -1007,6 +1021,7 @@ export class ContractsService implements OnModuleInit {
       property: room.property,
       summary: calculateContract(termsOf(c)),
       approval,
+      invoices: invoices.map((i) => ({ ...i, dueDate: dateOnly(i.dueDate) })),
       canManage: can(user, 'booking.create', room.property.id),
     };
   }

@@ -70,7 +70,7 @@ const SELECT = {
 @Injectable()
 export class ApprovalsService {
   private readonly logger = new Logger(ApprovalsService.name);
-  private readonly handlers = new Map<ApprovalType, ApprovalHandler>();
+  private readonly handlers = new Map<ApprovalType, ApprovalHandler[]>();
   private readonly allowSuperadmin: boolean;
 
   constructor(
@@ -83,8 +83,12 @@ export class ApprovalsService {
     });
   }
 
+  /**
+   * Satu jenis bisa punya beberapa handler (mis. DISCOUNT untuk kontrak dan untuk invoice);
+   * setiap handler memeriksa `subjectType` sendiri.
+   */
   register(type: ApprovalType, handler: ApprovalHandler) {
-    this.handlers.set(type, handler);
+    this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler]);
   }
 
   /** Dipanggil modul domain, di dalam transaksinya sendiri bila perlu. */
@@ -206,15 +210,15 @@ export class ApprovalsService {
         },
       });
 
-      const handler = this.handlers.get(req.type);
+      const handlers = this.handlers.get(req.type) ?? [];
       if (dto.decision === 'APPROVED') {
-        if (handler) await handler.onApproved(decided, tx, actor);
-        else
+        if (!handlers.length)
           this.logger.warn(
             `Belum ada handler untuk ${req.type}; keputusan dicatat tanpa eksekusi.`,
           );
-      } else if (handler?.onRejected) {
-        await handler.onRejected(decided, tx, actor);
+        for (const h of handlers) await h.onApproved(decided, tx, actor);
+      } else {
+        for (const h of handlers) await h.onRejected?.(decided, tx, actor);
       }
 
       const verb = dto.decision === 'APPROVED' ? 'disetujui' : 'ditolak';

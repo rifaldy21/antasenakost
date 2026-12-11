@@ -12,7 +12,6 @@
 import {
   PrismaClient,
   type InvoiceStatus,
-  type Prisma,
   type RoomStatus,
   type TicketCategory,
   type TicketPriority,
@@ -21,7 +20,24 @@ import {
 import * as argon2 from 'argon2';
 import 'dotenv/config';
 import { STAFF_PERMISSIONS, type Permission } from '../src/auth/permissions';
+import {
+  cycles,
+  invoiceNumber,
+  issueDateOf,
+  lateDays,
+  lateFee,
+  lateFeeLines,
+  lateFeeRule,
+  meterLines,
+  receiptNumber,
+  rentLine,
+  sumLines,
+  unpaidStatus,
+  addDays,
+  type LineInput,
+} from '../src/billing/billing-rules';
 import { PiiCipher } from '../src/common/crypto/pii';
+import { jakartaDate } from '../src/common/time/jakarta';
 
 const prisma = new PrismaClient();
 const pii = new PiiCipher(
@@ -37,6 +53,9 @@ const wib = (s: string) => {
   const [dd, mm, yyyy] = d.split('-');
   return new Date(`${yyyy}-${mm}-${dd}T${t.replace('.', ':')}:00+07:00`);
 };
+/** "2026-12-01" → "01-12-2026" */
+const dmy = (iso: string) =>
+  `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 const addMonths = (iso: string, n: number) => {
   const d = day(iso);
   d.setUTCMonth(d.getUTCMonth() + n);
@@ -216,7 +235,7 @@ const TENANTS: NamedTenant[] = [
     contract: {
       prop: 'CLD',
       room: '107',
-      start: '2025-12-20',
+      start: '2026-01-01',
       months: 12,
       status: 'RUNNING',
     },
@@ -385,83 +404,29 @@ const TENANTS: NamedTenant[] = [
   },
 ];
 
+/**
+ * Invoice Desember 2026 (periode 2612). Baris, jatuh tempo, status, dan denda dihitung dengan aturan
+ * yang sama dengan job tagihan (src/billing/billing-rules.ts) per tanggal seed dijalankan.
+ */
 const INVOICES: {
   tenant: string;
-  due: string;
-  rent: number;
-  electricity?: number;
-  water?: number;
-  lateFee?: number;
+  /** Pemakaian listrik (kWh) → catatan meter periode 2612. */
+  kwh?: number;
   discount?: number;
-  method?: 'TRANSFER' | 'CASH';
-  status: InvoiceStatus;
+  /** Lunas pada tanggal jatuh tempo. */
+  paid?: 'TRANSFER' | 'CASH';
+  /** Bukti transfer diunggah pada tanggal jatuh tempo, menunggu verifikasi. */
+  pending?: boolean;
 }[] = [
-  {
-    tenant: 'john',
-    due: '2026-12-01',
-    rent: 1_500_000,
-    electricity: 108_000,
-    water: 32_000,
-    method: 'TRANSFER',
-    status: 'PAID',
-  },
-  {
-    tenant: 'fajar',
-    due: '2026-12-01',
-    rent: 1_600_000,
-    electricity: 123_000,
-    water: 32_000,
-    method: 'TRANSFER',
-    status: 'PENDING',
-  },
-  {
-    tenant: 'dimas',
-    due: '2026-12-01',
-    rent: 1_550_000,
-    lateFee: 400_000,
-    status: 'OVERDUE',
-  },
-  {
-    tenant: 'sari',
-    due: '2026-12-05',
-    rent: 1_400_000,
-    electricity: 100_000,
-    lateFee: 200_000,
-    status: 'OVERDUE',
-  },
-  { tenant: 'andiS', due: '2026-12-08', rent: 1_550_000, status: 'OVERDUE' },
-  {
-    tenant: 'rizky',
-    due: '2026-12-01',
-    rent: 1_400_000,
-    electricity: 64_000,
-    water: 16_000,
-    method: 'CASH',
-    status: 'PAID',
-  },
-  {
-    tenant: 'melati',
-    due: '2026-12-10',
-    rent: 1_500_000,
-    electricity: 20_000,
-    status: 'UNPAID',
-  },
-  {
-    tenant: 'gilang',
-    due: '2026-12-10',
-    rent: 1_400_000,
-    discount: 10_000,
-    method: 'TRANSFER',
-    status: 'PENDING',
-  },
-  {
-    tenant: 'putri',
-    due: '2026-12-01',
-    rent: 1_550_000,
-    electricity: 60_000,
-    method: 'CASH',
-    status: 'PAID',
-  },
+  { tenant: 'john', kwh: 72, paid: 'TRANSFER' },
+  { tenant: 'fajar', kwh: 82, pending: true },
+  { tenant: 'dimas' },
+  { tenant: 'sari', kwh: 66 },
+  { tenant: 'andiS' },
+  { tenant: 'rizky', kwh: 43, paid: 'CASH' },
+  { tenant: 'melati', kwh: 14 },
+  { tenant: 'gilang', discount: 10_000, pending: true },
+  { tenant: 'putri', kwh: 40, paid: 'CASH' },
 ];
 
 const TICKETS: {
@@ -650,6 +615,8 @@ async function main() {
         setting: {
           create: {
             monthlyTarget: p.target,
+            electricityTariff: 1_500,
+            waterFlatFee: p.code === 'BGR' ? 32_000 : 16_000,
             bankName: 'BCA',
             accountNo: '0000000000',
             accountName: 'PT Antasena Tropical',
@@ -841,61 +808,90 @@ async function main() {
     );
   }
 
-  // Invoice Desember 2026 + pembayaran
+  // Invoice Desember 2026 + catatan meter + pembayaran
+  const today = jakartaDate();
   const invoiceIds: Record<string, string> = {};
   for (const inv of INVOICES) {
     const t = tenants[inv.tenant];
-    const lines: Prisma.InvoiceLineCreateWithoutInvoiceInput[] = [
-      { type: 'RENT', description: 'Sewa Desember 2026', amount: inv.rent },
-    ];
-    if (inv.electricity)
-      lines.push({
-        type: 'ELECTRICITY',
-        description: 'Listrik',
-        amount: inv.electricity,
+    const c = await prisma.contract.findUniqueOrThrow({
+      where: { id: t.contractId },
+      include: {
+        room: { include: { property: { include: { setting: true } } } },
+      },
+    });
+    const setting = c.room.property.setting!;
+    const cycle = cycles({
+      startDate: c.startDate.toISOString().slice(0, 10),
+      months: c.months,
+      dueDay: c.dueDay,
+    }).find((k) => k.period === '2612' && k.index > 0);
+    if (!cycle) throw new Error(`Kontrak ${c.number} tidak punya tagihan 2612`);
+    const due = cycle.dueDate;
+    const staff = users[t.prop === 'BGR' ? 'budi' : 'lia'].id;
+    const lines: LineInput[] = [rentLine(cycle, c.monthlyRent)];
+    if (inv.kwh) {
+      const startKwh = 1000 + inv.kwh * 7;
+      const reading = await prisma.meterReading.create({
+        data: {
+          roomId: c.roomId,
+          period: '2612',
+          startKwh,
+          endKwh: startKwh + inv.kwh,
+          tariff: setting.electricityTariff!,
+          amount: inv.kwh * setting.electricityTariff!,
+          waterAmount: setting.waterFlatFee ?? 0,
+          recordedById: staff,
+          createdAt: wib(`${dmy(addDays(due, -8))} 09.00`),
+        },
       });
-    if (inv.water)
-      lines.push({ type: 'WATER', description: 'Air', amount: inv.water });
-    if (inv.lateFee)
-      lines.push({
-        type: 'LATE_FEE',
-        description: 'Denda keterlambatan',
-        amount: inv.lateFee,
-      });
+      lines.push(...meterLines(reading));
+    }
     if (inv.discount)
       lines.push({
         type: 'DISCOUNT',
-        description: 'Diskon',
+        description: 'Diskon: kompensasi WiFi mati 2 hari',
         amount: -inv.discount,
       });
-    const total = lines.reduce((s, l) => s + l.amount, 0);
-    const due = day(inv.due);
-    const issue = new Date(due.getTime() - 7 * 86_400_000);
-    const verifier = users[t.prop === 'BGR' ? 'budi' : 'lia'].id;
+    const rule = lateFeeRule(c.lateFeePerDay, setting);
+    const days = inv.paid
+      ? 0
+      : lateDays(due, today, inv.pending ? [{ from: due, to: null }] : []);
+    lines.push(...lateFeeLines(days, lateFee(days, rule), 0, rule));
+    const status: InvoiceStatus = inv.paid
+      ? 'PAID'
+      : inv.pending
+        ? 'PENDING'
+        : unpaidStatus(due, today);
+    const total = sumLines(lines);
+    const number = invoiceNumber(c.room.property.code, '2612', c.room.number);
+    const submitted = wib(`${dmy(due)} 10.00`);
     const row = await prisma.invoice.create({
       data: {
-        number: `INV-${t.prop}-2612-${t.room}`,
-        contractId: t.contractId!,
+        number,
+        contractId: c.id,
         period: '2612',
-        issueDate: issue,
-        dueDate: due,
+        issueDate: day(issueDateOf(due, setting.invoiceLeadDays)),
+        dueDate: day(due),
         total,
-        status: inv.status,
-        paidAt: inv.status === 'PAID' ? due : undefined,
-        receiptNo:
-          inv.status === 'PAID' ? `KWT-${t.prop}-2612-${t.room}` : undefined,
+        status,
+        lateDays: days,
+        paidAt: inv.paid ? submitted : undefined,
+        receiptNo: inv.paid ? receiptNumber(number) : undefined,
         lines: { create: lines },
-        payments: inv.method
-          ? {
-              create: {
-                method: inv.method,
-                amount: total,
-                status: inv.status === 'PAID' ? 'APPROVED' : 'PENDING',
-                verifiedById: inv.status === 'PAID' ? verifier : undefined,
-                verifiedAt: inv.status === 'PAID' ? due : undefined,
-              },
-            }
-          : undefined,
+        payments:
+          inv.paid || inv.pending
+            ? {
+                create: {
+                  method: inv.paid ?? 'TRANSFER',
+                  amount: total,
+                  status: inv.paid ? 'APPROVED' : 'PENDING',
+                  verifiedById: inv.paid ? staff : undefined,
+                  verifiedAt: inv.paid ? submitted : undefined,
+                  createdById: staff,
+                  createdAt: submitted,
+                },
+              }
+            : undefined,
       },
     });
     invoiceIds[inv.tenant] = row.id;
@@ -913,7 +909,7 @@ async function main() {
         subjectType: 'Invoice',
         subjectId: invoiceIds.dimas,
         subjectLabel: 'Dimas Pratama · Kamar 205',
-        payload: { amount: 250_000 },
+        payload: { invoiceId: invoiceIds.dimas, amount: 250_000 },
         amount: 250_000,
         reason:
           'Tenant sakit dan dirawat 5 hari; minta penghapusan denda keterlambatan Desember.',
@@ -1061,7 +1057,7 @@ async function main() {
         'lia',
         'Catat pembayaran tunai',
         'Invoice',
-        'INV-CLD-2612-107 · Rp 1.480.000',
+        'INV-CLD-2612-107 · Rp 1.480.500',
         'CLD',
       ),
     ],
