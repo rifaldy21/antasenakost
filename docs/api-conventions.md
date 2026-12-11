@@ -50,6 +50,10 @@ Daftar kode bisnis yang sudah dipakai:
 | Kode | Modul |
 |---|---|
 | `FILE_REJECTED`, `FILE_NOT_UPLOADED` | Files |
+| `UNAUTHENTICATED` (401), `SESSION_EXPIRED` (401), `SESSION_REVOKED` (401), `ACCOUNT_INACTIVE` (401/403), `INVALID_CREDENTIALS` (401), `LOGIN_LOCKED` (429), `TOKEN_INVALID` (400) | Auth |
+| `FORBIDDEN` (403) | Otorisasi (izin tidak dimiliki di properti terkait) |
+| `EMAIL_TAKEN` (409), `SELF_LOCKOUT`, `LAST_SUPERADMIN`, `NOT_STAFF`, `DUPLICATE_PROPERTY`, `PROPERTY_NOT_FOUND`, `PERMISSION_ABOVE_CEILING` (422) | Pengguna & hak akses |
+| `SELF_APPROVAL` (403), `ALREADY_DECIDED` (409) | Persetujuan |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -74,10 +78,20 @@ Tambahkan baris setiap kali membuat kode baru.
 - Frontend memformat tampilan: `rupiah()` di `lib/format.ts`, tanggal `DD-MM-YYYY`.
 - Label bahasa Indonesia untuk enum (mis. `OVERDUE` → "Terlambat") ada di frontend, bukan di API.
 
-## 6. Autentikasi & otorisasi (diterapkan mulai Sprint 1)
-- Token sesi disimpan backend di **cookie httpOnly**; frontend memanggil dengan `credentials: 'include'` (sudah diatur di `lib/api/client.ts`).
-- Setiap endpoint data operasional memakai guard izin per properti (S1-02). Endpoint baru tanpa guard tidak boleh di-merge.
-- Endpoint `/files/*` saat ini belum dilindungi dan hanya boleh dipakai di development sampai S1-01 selesai.
+## 6. Autentikasi & otorisasi
+- **Sesi pengguna internal** (S1-01): `POST /auth/login` `{ email, password }` mengirim tiga cookie:
+  - `at`: JWT akses, httpOnly, path `/`, berlaku 15 menit. Klaim: `sub`, `role`, `name`, `props` (`[{ c: kodeProperti, p: izin[] }]`) untuk routing di middleware frontend.
+  - `rt`: refresh token acak, httpOnly, path `/api/v1/auth`, berlaku 8 jam. Dirotasi setiap `POST /auth/refresh`; token lama yang dipakai ulang mencabut **semua** sesi pengguna (`SESSION_REVOKED`).
+  - `sid`: penanda (bukan rahasia) agar middleware tahu sesi bisa di-refresh.
+- `GET /auth/me` → profil + properti & izin efektif. `POST /auth/logout` → 204. `POST /auth/password` `{ token, password }` untuk undangan & reset (token sekali pakai: undangan 72 jam, reset 2 jam).
+- Login gagal 5× dalam 15 menit mengunci akun sementara (`LOGIN_LOCKED`, 429); ambang per IP 4× lebih longgar karena IP kantor dipakai bersama.
+- Frontend memanggil API dengan `credentials: 'include'`; saat menerima 401, `lib/api/client.ts` mencoba `POST /auth/refresh` sekali lalu mengulang request.
+- **Semua endpoint wajib login** kecuali yang ditandai `@Public()` (health, login, refresh, logout, password).
+- Izin: `@RequirePerm('izin')` di controller memastikan pengguna memiliki izin itu di **setidaknya satu** properti. Pemeriksaan per data dilakukan di service:
+  - `can(user, izin, propertyId)` untuk satu data;
+  - `scopeWhere(user, ?property, izin)` sebagai klausa `where` Prisma untuk daftar.
+- Pengguna dan penugasannya dimuat ulang dari database di setiap request, sehingga perubahan izin dan penonaktifan akun berlaku seketika.
+- Batas izin Staff (`/roles/staff/ceiling`): penugasan tidak boleh melebihi batas; menurunkan batas memangkas penugasan yang ada.
 
 ## 7. File
 1. `POST /files/presign` `{ purpose, fileName, contentType, size }` → `{ fileId, url, fields, expiresAt }`
@@ -88,7 +102,15 @@ Tambahkan baris setiap kali membuat kode baru.
 Aturan tipe dan ukuran per `purpose` ada di `backend/src/files/file-rules.ts`. Di frontend cukup memakai `uploadFile()` atau komponen `<FileUpload>`.
 
 ## 8. Audit
-Setiap endpoint yang mengubah data penting (daftar di FR-M11-02) wajib mencatat audit log dengan nilai sebelum dan sesudah. Layanan audit dibangun di S1-06.
+Setiap endpoint yang mengubah data penting (daftar di FR-M11-02) wajib mencatat audit log dengan nilai sebelum dan sesudah lewat `AuditService.record(entry, tx)` **di dalam transaksi yang sama** dengan perubahannya. Field rahasia (hash password/token, NIK terenkripsi) otomatis disembunyikan.
+
+Tabel `audit_logs` bersifat append-only: trigger database menolak `UPDATE`, `DELETE`, dan `TRUNCATE`. Hanya seed development yang boleh mengosongkannya (`set_config('app.allow_audit_purge','on',true)`).
+
+## 8a. Persetujuan
+Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memanggil `ApprovalsService.create(actor, input, tx)` dan mendaftarkan eksekutor dengan `approvals.register(type, { onApproved, onRejected? })`. Eksekutor dijalankan dalam transaksi keputusan: bila gagal, keputusan ikut batal.
+- Pengaju tidak bisa memutus permintaannya sendiri (`SELF_APPROVAL`).
+- Super Admin boleh memutus selama `APPROVAL_ALLOW_SUPERADMIN=true` (default, menunggu keputusan Q-04).
+- Setiap keputusan dicatat di audit log dan mengirim notifikasi in-app ke pengaju.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).
