@@ -1,16 +1,17 @@
 'use client';
 import { createContext, useContext, type ReactNode } from 'react';
-import { canDo, resolveDef, type Perm, type RoleId } from '@/lib/roles';
+import { canDo, type Perm, type RoleDef } from '@/lib/roles';
 
-const Ctx = createContext<{ role: RoleId; uid?: string }>({ role: 'owner' });
+const Ctx = createContext<RoleDef | null>(null);
 
-export function RoleProvider({ role, uid, children }: { role: RoleId; uid?: string; children: ReactNode }) {
-  return <Ctx.Provider value={{ role, uid }}>{children}</Ctx.Provider>;
+/** Definisi peran dibangun di server dari sesi (lib/session.ts), lalu dibagikan ke komponen client. */
+export function RoleProvider({ def, children }: { def: RoleDef; children: ReactNode }) {
+  return <Ctx.Provider value={def}>{children}</Ctx.Provider>;
 }
 
 /** can(perm) = punya izin di salah satu properti; can(perm, propertyId) = izin di properti tertentu. */
 export function useRole() {
-  const { role, uid } = useContext(Ctx);
-  const def = resolveDef(role, uid);
-  return { role, def, can: (p: Perm, pid?: string) => canDo(def, p, pid), inScope: (pid: string) => def.scope.includes(pid) };
+  const def = useContext(Ctx);
+  if (!def) throw new Error('useRole dipakai di luar RoleProvider');
+  return { role: def.id, def, can: (p: Perm, pid?: string) => canDo(def, p, pid), inScope: (pid: string) => def.scope.includes(pid) };
 }

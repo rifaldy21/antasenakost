@@ -3,13 +3,13 @@ import { redirect } from 'next/navigation';
 import { BottomNav, Sidebar, Topbar } from '@/components/Sidebar';
 import RegisterSW from '@/components/RegisterSW';
 import { RoleProvider } from '@/components/RoleProvider';
-import { getRole, getUid } from '@/lib/session';
+import { getRoleDef } from '@/lib/session';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const role = getRole();
-  if (role === 'tenant') redirect('/portal');
+  const def = getRoleDef();
+  if (def.id === 'tenant') redirect('/portal');
   return (
-    <RoleProvider role={role} uid={getUid()}>
+    <RoleProvider def={def}>
       <div className="shell">
         <Sidebar />
         <main className="main">

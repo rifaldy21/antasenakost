@@ -1,9 +1,15 @@
 import { cookies } from 'next/headers';
-import { isRoleId, resolveDef, type RoleId } from './roles';
+import { ACCESS_COOKIE, TENANT_DEMO_COOKIE, readAccessToken, tenantDemoDef } from './auth-session';
+import { defFromSession, type RoleDef, type RoleId } from './roles';
 
-export function getRole(): RoleId {
-  const v = cookies().get('role')?.value;
-  return v && isRoleId(v) ? v : 'owner';
+/** Definisi peran pengguna yang login. Middleware sudah menolak request tanpa sesi valid. */
+export function getRoleDef(): RoleDef {
+  const jar = cookies();
+  const session = readAccessToken(jar.get(ACCESS_COOKIE)?.value);
+  if (session) return defFromSession(session);
+  if (jar.get(TENANT_DEMO_COOKIE)?.value === 'tenant') return tenantDemoDef();
+  // Seharusnya tidak terjadi (middleware mengarahkan ke /login); fallback aman tanpa izin apa pun.
+  return defFromSession({ role: 'staff', name: 'Tamu', assign: [] });
 }
-export const getUid = () => cookies().get('uid')?.value;
-export const getRoleDef = () => resolveDef(getRole(), getUid());
+
+export const getRole = (): RoleId => getRoleDef().id;

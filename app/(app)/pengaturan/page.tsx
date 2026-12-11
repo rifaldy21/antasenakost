@@ -1,83 +1,241 @@
 'use client';
-import { useState } from 'react';
-import { properties } from '@/lib/data';
-import { ACCOUNTS, ROLES, STAFF_PERM_LABELS, type Perm } from '@/lib/roles';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, errorMessage } from '@/lib/api/client';
+import { API_ROLE_LABEL, type Ceiling, type PropertyRef, type UserRow } from '@/lib/api/access';
+import { STAFF_PERM_LABELS, type ApiRole, type Perm } from '@/lib/roles';
+import { dateTimeWib } from '@/lib/format';
 import { PageHead } from '@/components/ui';
+import { ErrorState, Loading, QueryState } from '@/components/states';
+import { useRole } from '@/components/RoleProvider';
 
-const modules = ['Properti', 'Kamar & harga', 'Tenant', 'Booking & kontrak', 'Check-in / out', 'Tagihan', 'Diskon & hapus denda', 'Laporan'];
-const actions = ['Lihat', 'Buat', 'Ubah', 'Hapus', 'Approve'];
-const defaults: Record<string, boolean[]> = {
-  Properti: [true, false, false, false, false], 'Kamar & harga': [true, false, true, false, false], Tenant: [true, true, true, false, false], 'Booking & kontrak': [true, true, true, false, false],
-  'Check-in / out': [true, true, true, false, false], Tagihan: [true, true, false, false, false], 'Diskon & hapus denda': [true, false, false, false, false], Laporan: [true, false, false, false, false],
-};
+const box = { width: 18, height: 18, accentColor: 'var(--wood)' } as const;
+const DEFAULT_PERMS: Perm[] = ['room.status', 'checkin', 'ticket.handle'];
 
-type Matrix = Record<string, Record<string, Perm[]>>;
-const initial: Matrix = Object.fromEntries(ACCOUNTS.filter((a) => a.role === 'staff').map((a) => [a.uid, Object.fromEntries((a.assign ?? []).map((x) => [x.propertyId, [...x.perms]]))]));
+const useUsers = () => useQuery({ queryKey: ['users'], queryFn: () => api<UserRow[]>('/users') });
+const useCeiling = () => useQuery({ queryKey: ['staff-ceiling'], queryFn: () => api<Ceiling>('/roles/staff/ceiling') });
+const useProperties = () => useQuery({ queryKey: ['properties'], queryFn: () => api<PropertyRef[]>('/properties') });
 
-export default function Pengaturan() {
-  const [matrix, setMatrix] = useState<Matrix>(initial);
-  const [msg, setMsg] = useState('');
-  const toggleAssign = (uid: string, pid: string) => { setMsg(''); setMatrix((m) => { const u = { ...m[uid] }; if (u[pid]) delete u[pid]; else u[pid] = ['room.status', 'checkin', 'ticket.handle']; return { ...m, [uid]: u }; }); };
-  const togglePerm = (uid: string, pid: string, perm: Perm) => { setMsg(''); setMatrix((m) => { const cur = m[uid][pid] ?? []; return { ...m, [uid]: { ...m[uid], [pid]: cur.includes(perm) ? cur.filter((x) => x !== perm) : [...cur, perm] } }; }); };
-  const staff = ACCOUNTS.filter((a) => a.role === 'staff');
-  const [perm, setPerm] = useState(defaults);
-  const [saved, setSaved] = useState(false);
+/** Status yang mudah dibaca: belum aktivasi = undangan belum dipakai. */
+const statusOf = (u: UserRow) => (!u.isActive ? 'Nonaktif' : !u.activated ? 'Menunggu aktivasi' : 'Aktif');
+
+function AddUser({ onDone }: { onDone: (msg: string) => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ name: '', email: '', role: 'STAFF' as ApiRole, phone: '' });
+  const [error, setError] = useState('');
+  const create = useMutation({
+    mutationFn: () => api<UserRow>('/users', { method: 'POST', body: { ...form, phone: form.phone || undefined } }),
+    onSuccess: (u) => {
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      onDone(`${u.name} ditambahkan. Tautan untuk membuat password dikirim ke ${u.email} (berlaku 72 jam).${u.role === 'STAFF' ? ' Atur penugasan propertinya di tabel bawah.' : ''}`);
+    },
+    onError: (e) => setError(errorMessage(e)),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    create.mutate();
+  };
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <h2>Tambah pengguna</h2>
+      <div className="grid g2">
+        <label className="field">Nama<input required minLength={2} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="field">Email<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+        <label className="field">Peran
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as ApiRole })}>
+            {(Object.keys(API_ROLE_LABEL) as ApiRole[]).map((r) => <option key={r} value={r}>{API_ROLE_LABEL[r]}</option>)}
+          </select>
+        </label>
+        <label className="field">No. HP (opsional)<input inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="08…" /></label>
+      </div>
+      {error && <div className="alert red small" role="alert">{error}</div>}
+      <div className="row"><button className="btn primary" disabled={create.isPending}>{create.isPending ? 'Menyimpan…' : 'Simpan & kirim undangan'}</button></div>
+    </form>
+  );
+}
+
+function UsersTable({ users, onMsg }: { users: UserRow[]; onMsg: (m: string, err?: boolean) => void }) {
+  const qc = useQueryClient();
+  const { def } = useRole();
+  const patch = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Partial<Pick<UserRow, 'isActive' | 'role'>> }) => api<UserRow>(`/users/${id}`, { method: 'PATCH', body }),
+    onSuccess: (u) => {
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      onMsg(`${u.name} ${u.isActive ? 'diperbarui' : 'dinonaktifkan; semua sesinya dicabut'}.`);
+    },
+    onError: (e) => onMsg(errorMessage(e), true),
+  });
+  const link = useMutation({
+    mutationFn: (u: UserRow) => api<{ purpose: 'INVITE' | 'RESET' }>(`/users/${u.id}/password-link`, { method: 'POST' }).then((r) => ({ ...r, u })),
+    onSuccess: ({ purpose, u }) => onMsg(`${purpose === 'RESET' ? 'Tautan reset password' : 'Undangan'} dikirim ke ${u.email}.`),
+    onError: (e) => onMsg(errorMessage(e), true),
+  });
+  return (
+    <div className="table-wrap"><table>
+      <thead><tr><th>Nama</th><th>Peran</th><th>Properti</th><th>Status</th><th>Login terakhir</th><th><span className="sr-only">Aksi</span></th></tr></thead>
+      <tbody>{users.map((u) => {
+        const self = u.id === def.uid;
+        return (
+          <tr key={u.id}>
+            <td><b>{u.name}</b><span className="small muted" style={{ display: 'block' }}>{u.email}</span></td>
+            <td>
+              <select aria-label={`Peran ${u.name}`} value={u.role} disabled={self || patch.isPending} onChange={(e) => patch.mutate({ id: u.id, body: { role: e.target.value as ApiRole } })}>
+                {(Object.keys(API_ROLE_LABEL) as ApiRole[]).map((r) => <option key={r} value={r}>{API_ROLE_LABEL[r]}</option>)}
+              </select>
+            </td>
+            <td>{u.role === 'STAFF' ? u.assignments.map((a) => a.code).join(', ') || '—' : 'Semua'}</td>
+            <td>{statusOf(u)}</td>
+            <td className="small">{u.lastLoginAt ? dateTimeWib(u.lastLoginAt) : '—'}</td>
+            <td>
+              <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                {u.isActive && <button className="btn sm" disabled={link.isPending} onClick={() => link.mutate(u)}>{u.activated ? 'Reset password' : 'Kirim ulang undangan'}</button>}
+                {!self && (u.isActive
+                  ? <button className="btn sm danger" disabled={patch.isPending} onClick={() => confirm(`Nonaktifkan ${u.name}? Semua sesi login-nya langsung dicabut.`) && patch.mutate({ id: u.id, body: { isActive: false } })}>Nonaktifkan</button>
+                  : <button className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ id: u.id, body: { isActive: true } })}>Aktifkan</button>)}
+              </div>
+            </td>
+          </tr>
+        );
+      })}</tbody>
+    </table></div>
+  );
+}
+
+/** S1-05: batas izin tertinggi untuk peran Staff (9 izin operasional). */
+function CeilingCard({ ceiling }: { ceiling: Ceiling }) {
+  const qc = useQueryClient();
+  const [perms, setPerms] = useState<Perm[]>(ceiling.permissions);
+  const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
+  useEffect(() => setPerms(ceiling.permissions), [ceiling.permissions]);
+  const removed = ceiling.permissions.filter((p) => !perms.includes(p));
+  const save = useMutation({
+    mutationFn: () => api<{ trimmedAssignments: number }>('/roles/staff/ceiling', { method: 'PUT', body: { permissions: perms } }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ['staff-ceiling'] });
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      setMsg({ text: r.trimmedAssignments ? `Tersimpan. ${r.trimmedAssignments} penugasan staff disesuaikan.` : 'Tersimpan.' });
+    },
+    onError: (e) => setMsg({ text: errorMessage(e), err: true }),
+  });
+  return (
+    <div className="card stack">
+      <h2>Batas maksimal peran Staff</h2>
+      <p className="small muted" style={{ margin: 0 }}>Izin tertinggi yang boleh diberikan ke staff. Izin per properti diatur di tabel penugasan.</p>
+      <div className="stack" style={{ gap: 8 }}>
+        {STAFF_PERM_LABELS.map((x) => (
+          <label key={x.perm} className="row" style={{ gap: 10, fontSize: 14 }}>
+            <input type="checkbox" style={box} checked={perms.includes(x.perm)} onChange={() => { setMsg(null); setPerms((p) => (p.includes(x.perm) ? p.filter((y) => y !== x.perm) : [...p, x.perm])); }} />
+            {x.label}
+          </label>
+        ))}
+      </div>
+      {removed.length > 0 && <div className="alert red small">Izin yang dicabut juga akan dihapus dari semua staff yang memilikinya.</div>}
+      <div className="row">
+        <button className="btn primary" disabled={save.isPending} onClick={() => save.mutate()}>Simpan batas izin</button>
+        {msg && <span className="small" role="status" style={{ color: msg.err ? 'var(--red)' : 'var(--green)' }}>{msg.text}</span>}
+      </div>
+    </div>
+  );
+}
+
+type Matrix = Record<string, Perm[]>; // propertyId → izin
+
+/** S1-04: penugasan satu staff di setiap properti. */
+function AssignmentRows({ user, properties, ceiling, first }: { user: UserRow; properties: PropertyRef[]; ceiling: Perm[]; first: boolean }) {
+  const qc = useQueryClient();
+  const initial = (): Matrix => Object.fromEntries(user.assignments.map((a) => [a.propertyId, [...a.permissions]]));
+  const [m, setM] = useState<Matrix>(initial);
+  const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
+  useEffect(() => setM(initial()), [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = JSON.stringify(m) !== JSON.stringify(initial());
+  const save = useMutation({
+    mutationFn: () => api(`/users/${user.id}/assignments`, { method: 'PUT', body: { assignments: Object.entries(m).map(([propertyId, permissions]) => ({ propertyId, permissions })) } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      setMsg({ text: 'Tersimpan · langsung berlaku' });
+    },
+    onError: (e) => setMsg({ text: errorMessage(e), err: true }),
+  });
+  const toggleAssign = (pid: string) => { setMsg(null); setM((x) => { const n = { ...x }; if (n[pid]) delete n[pid]; else n[pid] = DEFAULT_PERMS.filter((p) => ceiling.includes(p)); return n; }); };
+  const togglePerm = (pid: string, perm: Perm) => { setMsg(null); setM((x) => ({ ...x, [pid]: x[pid].includes(perm) ? x[pid].filter((p) => p !== perm) : [...x[pid], perm] })); };
+
   return (
     <>
-      <PageHead title="Pengguna & Akses" sub="Hanya Super Admin · setiap perubahan tercatat di audit log">
-        <button className="btn primary">+ Tambah pengguna</button>
+      {properties.map((p, i) => {
+        const perms = m[p.id];
+        return (
+          <tr key={user.id + p.id} style={i === 0 && !first ? { borderTop: '2px solid var(--line-2)' } : undefined}>
+            <td style={{ fontWeight: 600 }}>{i === 0 ? user.name : ''}</td>
+            <td>{p.name.replace('Kost Living ', '')}</td>
+            <td><input type="checkbox" aria-label={`${user.name} ditugaskan di ${p.name}`} checked={!!perms} onChange={() => toggleAssign(p.id)} style={box} /></td>
+            {STAFF_PERM_LABELS.map((x) => (
+              <td key={x.perm}>
+                <input type="checkbox" aria-label={`${user.name} · ${p.name} · ${x.label}`} style={box}
+                  disabled={!perms || (!ceiling.includes(x.perm) && !perms.includes(x.perm))}
+                  title={!ceiling.includes(x.perm) ? 'Di atas batas izin Staff' : undefined}
+                  checked={!!perms?.includes(x.perm)} onChange={() => togglePerm(p.id, x.perm)} />
+              </td>
+            ))}
+            <td>
+              {i === 0 && (
+                <div className="stack" style={{ gap: 4 }}>
+                  <button className="btn sm primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Simpan</button>
+                  {msg && <span className="small" role="status" style={{ color: msg.err ? 'var(--red)' : 'var(--green)', maxWidth: 180 }}>{msg.text}</span>}
+                </div>
+              )}
+            </td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+export default function Pengaturan() {
+  const users = useUsers();
+  const ceiling = useCeiling();
+  const properties = useProperties();
+  const [adding, setAdding] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
+  const staff = users.data?.filter((u) => u.role === 'STAFF' && u.isActive) ?? [];
+
+  return (
+    <>
+      <PageHead title="Pengguna & Akses" sub="Hanya Super Admin · setiap perubahan tercatat di audit log dan langsung berlaku">
+        <button className="btn primary" onClick={() => { setAdding((v) => !v); setMsg(null); }}>{adding ? 'Tutup' : '+ Tambah pengguna'}</button>
       </PageHead>
+      {msg && <div className={'alert small ' + (msg.err ? 'red' : 'ok')} role="status">{msg.text}</div>}
+      {adding && <AddUser onDone={(text) => { setAdding(false); setMsg({ text }); }} />}
       <section className="grid g2" style={{ alignItems: 'start' }}>
         <div className="card stack">
           <h2>Pengguna</h2>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Nama</th><th>Peran</th><th>Properti</th><th>Status</th></tr></thead>
-            <tbody>{ACCOUNTS.filter((a) => a.role !== 'tenant').map((a) => <tr key={a.uid}><td style={{ fontWeight: 600 }}>{a.user}</td><td>{ROLES[a.role].label}</td><td>{a.role === 'staff' ? Object.keys(matrix[a.uid] ?? {}).map((pid) => pid === 'BGR' ? 'Bogor' : 'Ciledug').join(', ') || '—' : 'Semua'}</td><td>Aktif</td></tr>)}</tbody>
-          </table></div>
+          <QueryState query={users}>{(list) => <UsersTable users={list} onMsg={(text, err) => setMsg({ text, err })} />}</QueryState>
         </div>
-        <div className="card stack">
-          <h2>Batas maksimal peran Staff</h2>
-          <p className="small muted" style={{ margin: 0 }}>Izin tertinggi yang boleh diberikan ke staff. Izin per properti diatur di tabel penugasan.</p>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Modul</th>{actions.map((a) => <th key={a}>{a}</th>)}</tr></thead>
-            <tbody>
-              {modules.map((m) => (
-                <tr key={m}><td>{m}</td>{actions.map((a, i) => (
-                  <td key={a}><input type="checkbox" aria-label={`${m}: ${a}`} checked={perm[m][i]} style={{ width: 18, height: 18, accentColor: 'var(--wood)' }}
-                    onChange={() => { setSaved(false); setPerm({ ...perm, [m]: perm[m].map((v, j) => (j === i ? !v : v)) }); }} /></td>
-                ))}</tr>
-              ))}
-            </tbody>
-          </table></div>
-          <div className="row"><button className="btn primary" onClick={() => setSaved(true)}>Simpan hak akses</button>{saved && <span className="small" style={{ color: 'var(--green)' }}>Tersimpan</span>}</div>
-        </div>
+        <QueryState query={ceiling}>{(c) => <CeilingCard ceiling={c} />}</QueryState>
       </section>
       <section className="card stack">
-        <div className="row between">
-          <div><h2>Penugasan staff per properti</h2><p className="small muted" style={{ margin: 0 }}>Staff hanya melihat dan mengubah data di properti yang dicentang. Izin bisa berbeda di tiap properti.</p></div>
-          <button className="btn primary" onClick={() => setMsg('Penugasan disimpan dan tercatat di audit log. Berlaku saat staff login berikutnya.')}>Simpan penugasan</button>
+        <div>
+          <h2>Penugasan staff per properti</h2>
+          <p className="small muted" style={{ margin: 0 }}>Staff hanya melihat dan mengubah data di properti yang dicentang. Izin bisa berbeda di tiap properti dan tidak bisa melebihi batas peran Staff.</p>
         </div>
-        {msg && <div className="alert ok small" role="status">{msg}</div>}
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Staff</th><th>Properti</th><th>Ditugaskan</th>{STAFF_PERM_LABELS.map((x) => <th key={x.perm} className="small" style={{ whiteSpace: 'normal', minWidth: 76 }}>{x.label}</th>)}</tr></thead>
-            <tbody>
-              {staff.flatMap((a) => properties.map((p, i) => {
-                const perms = matrix[a.uid]?.[p.id];
-                return (
-                  <tr key={a.uid + p.id} style={i === 0 ? { borderTop: '2px solid var(--line-2)' } : undefined}>
-                    <td style={{ fontWeight: 600 }}>{i === 0 ? a.user : ''}</td>
-                    <td>{p.name.replace('Kost Living ', '')}</td>
-                    <td><input type="checkbox" aria-label={`${a.user} ditugaskan di ${p.name}`} checked={!!perms} onChange={() => toggleAssign(a.uid, p.id)} style={{ width: 18, height: 18, accentColor: 'var(--wood)' }} /></td>
-                    {STAFF_PERM_LABELS.map((x) => (
-                      <td key={x.perm}><input type="checkbox" aria-label={`${a.user} · ${p.name} · ${x.label}`} disabled={!perms} checked={!!perms?.includes(x.perm)} onChange={() => togglePerm(a.uid, p.id, x.perm)} style={{ width: 18, height: 18, accentColor: 'var(--wood)' }} /></td>
-                    ))}
-                  </tr>
-                );
-              }))}
-            </tbody>
-          </table>
-        </div>
+        {users.data && ceiling.data && properties.data ? (
+          staff.length === 0 ? <p className="muted">Belum ada staff aktif.</p> : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Staff</th><th>Properti</th><th>Ditugaskan</th>{STAFF_PERM_LABELS.map((x) => <th key={x.perm} className="small" style={{ whiteSpace: 'normal', minWidth: 76 }}>{x.label}</th>)}<th><span className="sr-only">Simpan</span></th></tr></thead>
+                <tbody>
+                  {staff.map((u, i) => <AssignmentRows key={u.id} user={u} properties={properties.data} ceiling={ceiling.data.permissions} first={i === 0} />)}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : (
+          (() => {
+            const failed = [users, ceiling, properties].find((q) => q.error);
+            return failed ? <ErrorState error={failed.error} onRetry={() => void failed.refetch()} /> : <Loading />;
+          })()
+        )}
       </section>
     </>
   );

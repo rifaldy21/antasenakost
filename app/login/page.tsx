@@ -1,16 +1,63 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { ROLES, ROLE_IDS, accountsOf, resolveDef, type RoleId } from '@/lib/roles';
-import { properties } from '@/lib/data';
+import { Suspense, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { api, errorMessage } from '@/lib/api/client';
+import { DEMO_LOGINS, safeNext } from '@/lib/roles';
+
+const IS_DEV = process.env.NODE_ENV !== 'production';
+
+function LoginForm() {
+  const params = useSearchParams();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState(IS_DEV ? 'demo1234' : '');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await api('/auth/login', { method: 'POST', body: { email, password } });
+      document.cookie = 'role=; path=/; max-age=0'; // bersihkan sesi demo penghuni
+      window.location.assign(safeNext(params.get('next')));
+    } catch (err) {
+      setError(errorMessage(err));
+      setLoading(false);
+    }
+  };
+
+  const tenantDemo = () => {
+    document.cookie = `role=tenant; path=/; max-age=${60 * 60 * 8}; samesite=lax`;
+    window.location.assign('/portal');
+  };
+
+  return (
+    <form className="card stack" style={{ width: '100%', maxWidth: 440, padding: 28, borderRadius: 18 }} onSubmit={submit} noValidate>
+      <img src="/emblem.png" alt="" width={60} height={60} style={{ borderRadius: '50%' }} />
+      <h1 style={{ fontSize: 36 }}>Selamat datang</h1>
+      <p className="muted" style={{ margin: 0 }}>Masuk dengan akun pengelola Anda.</p>
+      <label className="field">Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
+      <label className="field">Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      {error && <div className="alert red" role="alert">{error}</div>}
+      <button className="btn primary" type="submit" disabled={loading || !email || !password}>{loading ? 'Memproses…' : 'Masuk'}</button>
+      <p className="small muted" style={{ margin: 0 }}>Lupa password? Hubungi Super Admin untuk dikirimi tautan atur ulang.</p>
+      {IS_DEV && (
+        <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack">
+          <legend className="small" style={{ fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>Akun demo (development · password demo1234)</legend>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {DEMO_LOGINS.map((a) => (
+              <button type="button" key={a.email} className={'btn' + (email === a.email ? ' primary' : '')} style={{ fontSize: 12 }} onClick={() => { setEmail(a.email); setPassword('demo1234'); }}>{a.label}</button>
+            ))}
+            <button type="button" className="btn" style={{ fontSize: 12 }} onClick={tenantDemo}>Penghuni (demo, OTP di S7)</button>
+          </div>
+        </fieldset>
+      )}
+    </form>
+  );
+}
 
 export default function Login() {
-  const router = useRouter();
-  const [role, setRole] = useState<RoleId>('owner');
-  const [uid, setUid] = useState('rina');
-  const [loading, setLoading] = useState(false);
-  const def = resolveDef(role, uid);
-  const pick = (id: RoleId) => { setRole(id); setUid(accountsOf(id)[0].uid); };
   return (
     <main style={{ minHeight: '100vh', display: 'flex', flexWrap: 'wrap', background: 'var(--cream)' }}>
       <section style={{ flex: '1 1 480px', background: 'var(--walnut)', color: '#f3eadb', padding: '48px clamp(24px, 5vw, 56px)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 32 }}>
@@ -27,37 +74,9 @@ export default function Login() {
         </div>
       </section>
       <section style={{ flex: '1 1 420px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 20px' }}>
-        <form className="card stack" style={{ width: '100%', maxWidth: 440, padding: 28, borderRadius: 18 }}
-          onSubmit={(e) => { e.preventDefault(); setLoading(true); document.cookie = `role=${role}; path=/; max-age=${60 * 60 * 8}; samesite=lax`; document.cookie = `uid=${def.uid}; path=/; max-age=${60 * 60 * 8}; samesite=lax`; router.push(def.home); router.refresh(); }}>
-          <img src="/emblem.png" alt="" width={60} height={60} style={{ borderRadius: '50%' }} />
-          <h1 style={{ fontSize: 36 }}>Selamat datang</h1>
-          <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack">
-            <legend className="small" style={{ fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>Masuk sebagai (akun demo)</legend>
-            {ROLE_IDS.map((id) => (
-              <button type="button" key={id} className={'role-card' + (role === id ? ' on' : '')} aria-pressed={role === id} onClick={() => pick(id)}>
-                <span className="avatar" aria-hidden="true">{ROLES[id].initials}</span>
-                <span><b>{ROLES[id].label}</b> <span className="small muted">· {ROLES[id].user}</span><span className="small muted" style={{ display: 'block' }}>{ROLES[id].summary}</span></span>
-              </button>
-            ))}
-          </fieldset>
-          {role === 'staff' && (
-            <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack">
-              <legend className="small" style={{ fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>Akun staff (wewenang per properti)</legend>
-              {accountsOf('staff').map((a) => (
-                <label key={a.uid} className={'role-card' + (uid === a.uid ? ' on' : '')}>
-                  <input type="radio" name="staff" checked={uid === a.uid} onChange={() => setUid(a.uid)} style={{ accentColor: 'var(--wood)', marginTop: 3 }} />
-                  <span><b>{a.user}</b> <span className="small muted">· {a.title.replace('Staff · ', '').replace('Staff teknisi · ', 'Teknisi · ')}</span>
-                    {a.assign?.map((as) => <span key={as.propertyId} className="small muted" style={{ display: 'block' }}>{properties.find((p) => p.id === as.propertyId)?.name.replace('Kost Living ', '')}: {as.perms.length === 9 ? 'semua tugas operasional' : as.perms.map((p) => ({ 'room.status': 'status kamar', checkin: 'check-in/out', 'ticket.handle': 'keluhan' } as Record<string, string>)[p] ?? p).join(', ')}</span>)}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <label className="field">{role === 'tenant' ? 'No. WhatsApp' : 'Email'}<input value={def.email} readOnly /></label>
-          <label className="field">{role === 'tenant' ? 'Kode OTP' : 'Password'}<input type="password" defaultValue="demo1234" /></label>
-          <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Memproses…' : `Masuk sebagai ${def.label}`}</button>
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>Mockup: pilih peran untuk melihat menu dan hak akses masing-masing. Sistem nyata memakai login JWT dan OTP WhatsApp untuk penghuni.</p>
-        </form>
+        <Suspense>
+          <LoginForm />
+        </Suspense>
       </section>
     </main>
   );

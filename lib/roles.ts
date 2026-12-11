@@ -93,27 +93,47 @@ export const ROLES: Record<RoleId, RoleDef> = {
 export const ROLE_IDS = Object.keys(ROLES) as RoleId[];
 export const isRoleId = (v: string): v is RoleId => (ROLE_IDS as string[]).includes(v);
 
-/** Akun demo. Staff punya penugasan per properti dengan izin masing-masing. */
+/**
+ * Data contoh staff untuk layar yang belum terhubung ke API (mis. penugasan teknisi keluhan, S6).
+ * Login dan hak akses sudah memakai API (S1-01); jangan dipakai untuk otorisasi.
+ */
 export interface Account { uid: string; role: RoleId; user: string; initials: string; title: string; email: string; assign?: Assignment[]; }
 export const ACCOUNTS: Account[] = [
-  { uid: 'admin', role: 'superadmin', user: 'Admin Antasena', initials: 'AA', title: 'Super Admin · semua properti', email: 'admin@antasena.id' },
-  { uid: 'rina', role: 'owner', user: 'Rina Susanti', initials: 'RS', title: 'Owner · semua properti', email: 'rina@antasena.id' },
   { uid: 'budi', role: 'staff', user: 'Budi', initials: 'BD', title: 'Staff · Kost Living Bogor', email: 'budi@antasena.id', assign: [{ propertyId: 'BGR', perms: STAFF_FULL }] },
   { uid: 'lia', role: 'staff', user: 'Lia', initials: 'LI', title: 'Staff · Kost Living Ciledug', email: 'lia@antasena.id', assign: [{ propertyId: 'CLD', perms: STAFF_FULL }] },
   { uid: 'andi', role: 'staff', user: 'Andi', initials: 'AN', title: 'Staff teknisi · Bogor & Ciledug', email: 'andi@antasena.id', assign: [
     { propertyId: 'BGR', perms: ['room.status', 'checkin', 'ticket.handle'] },
     { propertyId: 'CLD', perms: ['room.status', 'ticket.handle'] },
   ] },
-  { uid: 'john', role: 'tenant', user: 'John', initials: 'J', title: 'Penghuni · Kamar 101 Bogor', email: '0812-xxxx-4410' },
 ];
-export const accountsOf = (role: RoleId) => ACCOUNTS.filter((a) => a.role === role);
 
-/** Gabungkan definisi peran dengan akun yang login. Cakupan properti mengikuti penugasan. */
-export function resolveDef(role: RoleId, uid?: string): RoleDef {
-  const base = ROLES[role];
-  const acc = ACCOUNTS.find((a) => a.uid === uid && a.role === role) ?? accountsOf(role)[0];
-  const assign = acc?.assign ?? base.scope.map((p) => ({ propertyId: p, perms: base.perms }));
-  return { ...base, ...(acc ? { user: acc.user, initials: acc.initials, title: acc.title, email: acc.email, uid: acc.uid } : {}), assign, scope: assign.map((a) => a.propertyId) };
+/** Akun demo untuk mengisi form login di development (password seed: demo1234). */
+export const DEMO_LOGINS: { email: string; label: string }[] = [
+  { email: 'admin@antasena.id', label: 'Super Admin' },
+  { email: 'rina@antasena.id', label: 'Owner · Rina' },
+  { email: 'budi@antasena.id', label: 'Staff · Budi (Bogor)' },
+  { email: 'lia@antasena.id', label: 'Staff · Lia (Ciledug)' },
+  { email: 'andi@antasena.id', label: 'Staff · Andi (teknisi)' },
+];
+
+/** Peran dari API (enum UserRole) → id peran di frontend. */
+export type ApiRole = 'SUPERADMIN' | 'OWNER' | 'STAFF';
+export const ROLE_OF: Record<ApiRole, RoleId> = { SUPERADMIN: 'superadmin', OWNER: 'owner', STAFF: 'staff' };
+
+/** Sesi yang sudah diverifikasi (klaim JWT). Penugasan memakai kode properti (BGR/CLD). */
+export interface SessionInfo { uid?: string; role: RoleId; name: string; email?: string; assign: Assignment[]; }
+
+const PROPERTY_SHORT: Record<string, string> = { BGR: 'Bogor', CLD: 'Ciledug' };
+const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+/** Definisi peran untuk pengguna yang login: menu dari peran, cakupan & izin dari penugasan. */
+export function defFromSession(s: SessionInfo): RoleDef {
+  const base = ROLES[s.role];
+  if (s.role === 'tenant') return { ...base, assign: base.scope.map((p) => ({ propertyId: p, perms: [] })) };
+  const title = s.role === 'staff'
+    ? `Staff · ${s.assign.map((a) => PROPERTY_SHORT[a.propertyId] ?? a.propertyId).join(' & ') || 'belum ditugaskan'}`
+    : base.title;
+  return { ...base, uid: s.uid, user: s.name, initials: initialsOf(s.name), title, email: s.email ?? '', assign: s.assign, scope: s.assign.map((a) => a.propertyId) };
 }
 
 /** Cek izin. Dengan propertyId: izin di properti itu. Tanpa propertyId: dimiliki di salah satu properti. */
@@ -122,15 +142,17 @@ export function canDo(def: RoleDef, perm: Perm, propertyId?: string) {
   if (propertyId) return assign.some((a) => a.propertyId === propertyId && a.perms.includes(perm));
   return assign.some((a) => a.perms.includes(perm));
 }
-export const can = (role: RoleId, perm: Perm) => ROLES[role].perms.includes(perm);
 
 /** Halaman yang butuh izin khusus di luar menu. */
 const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage', '/kamar/baru': 'room.create' };
 
-export function allowed(role: RoleId, path: string) {
-  if (path === '/menu') return role !== 'tenant';
+export function allowed(def: RoleDef, path: string) {
+  if (path === '/menu') return def.id !== 'tenant';
   const need = ROUTE_PERMS[path];
-  if (need && !can(role, need)) return false;
-  const hrefs = ROLES[role].nav.flatMap((g) => g.items.map((i) => i.href));
+  if (need && !canDo(def, need)) return false;
+  const hrefs = def.nav.flatMap((g) => g.items.map((i) => i.href));
   return hrefs.some((h) => path === h || (h !== '/portal' && path.startsWith(h + '/')) || (h === '/portal' && path.startsWith('/portal')));
 }
+
+/** Hanya izinkan tujuan internal untuk ?next= (cegah open redirect). */
+export const safeNext = (v: string | null | undefined) => (v && v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/\\') ? v : '/');

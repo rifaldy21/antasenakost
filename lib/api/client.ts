@@ -53,7 +53,22 @@ function buildUrl(path: string, query?: Query) {
   return url.toString();
 }
 
-async function request<T>(path: string, opts: RequestOptions = {}): Promise<{ data: T; meta?: PageMeta }> {
+/** Satu refresh untuk banyak request yang gagal bersamaan. */
+let refreshing: Promise<boolean> | null = null;
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= fetch(buildUrl('/auth/refresh'), { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } })
+    .then((r) => r.ok)
+    .catch(() => false)
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+/** Endpoint yang 401-nya bukan karena token akses habis. */
+const NO_REFRESH = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/password'];
+
+async function request<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<{ data: T; meta?: PageMeta }> {
   let res: Response;
   try {
     res = await fetch(buildUrl(path, opts.query), {
@@ -73,7 +88,11 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<{ da
   if (!res.ok) {
     const err = (json as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
     const apiErr = new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? res.statusText, err?.details);
-    if (apiErr.isAuth) onUnauthorized?.();
+    if (apiErr.isAuth && !NO_REFRESH.includes(path)) {
+      // Token akses (15 menit) habis/hilang → perbarui dengan refresh token, lalu ulangi sekali.
+      if (!retried && apiErr.code !== 'ACCOUNT_INACTIVE' && (await refreshSession())) return request<T>(path, opts, true);
+      onUnauthorized?.();
+    }
     throw apiErr;
   }
   return (json ?? { data: null }) as { data: T; meta?: PageMeta };
