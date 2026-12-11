@@ -2,7 +2,7 @@
 
 | Item | Keterangan |
 |---|---|
-| Versi | 1.0 (draft untuk sprint planning) |
+| Versi | 1.1 (status task per 11 Desember 2026) |
 | Tanggal | 11 Desember 2026 |
 | Dasar | [Analisis-Bisnis-Antasena-Smart-Kost.md](Analisis-Bisnis-Antasena-Smart-Kost.md) — kode FR, BR, T, dan Q di bawah merujuk ke dokumen tersebut |
 | Versi impor | [Sprint-Backlog-Antasena-Smart-Kost.csv](Sprint-Backlog-Antasena-Smart-Kost.csv) (Jira / GitHub Projects / Trello) |
@@ -55,23 +55,28 @@
 | Sprint review (demo ke Owner) | Jumat, hari 10 | 1 jam |
 | Retrospektif | Jumat, hari 10 | 45 menit |
 
+### 1.7 Status task di dokumen ini
+- `[x]` berarti task sudah dikerjakan dan di-merge ke branch `devel`. Catatan miring di belakangnya menjelaskan bila implementasi berbeda dari rencana.
+- `[ ]` berarti task belum dikerjakan. Untuk task [QA], tanda `[x]` dengan catatan "otomatis" berarti skenarionya sudah tercakup test e2e/unit, tetapi uji manual QA di staging masih perlu dilakukan.
+- Dokumen ini dan kolom `Status` di file CSV diperbarui setiap kali sebuah task selesai.
+
 ---
 
 ## 2. Ringkasan Sprint
 
-| Sprint | Fase | Tema | Perkiraan tanggal* | SP | Hasil yang bisa didemokan |
-|---|---|---|---|--:|---|
-| 0 | 0 | Persiapan & fondasi teknis | 4–15 Jan 2027 | 25 | Repo backend, DB, CI/CD, staging, keputusan bisnis final |
-| 1 | 1 | Auth, pengguna, otorisasi, audit, kerangka approval | 18–29 Jan 2027 | 36 | Login nyata, kelola staff & penugasan, audit log |
-| 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status |
-| 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak |
-| 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda |
-| 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit |
-| 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola |
-| 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push |
-| 8 | 2 | Keluhan, offline, hardening | 3–14 Mei 2027 | 37 | Tiket kerusakan end-to-end, **rilis Fase 2** |
-| — | 3 | Backlog lanjutan (belum dijadwalkan) | — | 59 | — |
-| | | **Total Fase 0–2** | | **306** | |
+| Sprint | Fase | Tema | Perkiraan tanggal* | SP | Hasil yang bisa didemokan | Progres task |
+|---|---|---|---|--:|---|--:|
+| 0 | 0 | Persiapan & fondasi teknis | 4–15 Jan 2027 | 25 | Repo backend, DB, CI/CD, staging, keputusan bisnis final | 16/24 |
+| 1 | 1 | Auth, pengguna, otorisasi, audit, kerangka approval | 18–29 Jan 2027 | 36 | Login nyata, kelola staff & penugasan, audit log | 27/28 |
+| 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status | 0/25 |
+| 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 0/25 |
+| 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 0/22 |
+| 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 0/15 |
+| 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 0/24 |
+| 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push | 0/19 |
+| 8 | 2 | Keluhan, offline, hardening | 3–14 Mei 2027 | 37 | Tiket kerusakan end-to-end, **rilis Fase 2** | 0/21 |
+| — | 3 | Backlog lanjutan (belum dijadwalkan) | — | 59 | — | |
+| | | **Total Fase 0–2** | | **306** | | |
 
 \* Tanggal masih perkiraan. Sesuaikan dengan libur nasional dan cuti bersama 2027 (Idulfitri diperkirakan sekitar 10 Maret 2027).
 
@@ -138,10 +143,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - `npm run start:dev` berjalan dan endpoint `/health` merespons.
   - Swagger tersedia di `/docs`.
 - Task:
-  - [ ] S0-02.1 [BE] Buat proyek NestJS dengan struktur modul per domain
-  - [ ] S0-02.2 [BE] Pasang ESLint, Prettier, Husky, dan commitlint
-  - [ ] S0-02.3 [BE] Konfigurasi environment (`.env.example`) dan validasi config
-  - [ ] S0-02.4 [BE] Pasang Swagger/OpenAPI dan endpoint health check
+  - [x] S0-02.1 [BE] Buat proyek NestJS dengan struktur modul per domain
+  - [x] S0-02.2 [BE] Pasang ESLint, Prettier, Husky, dan commitlint
+  - [x] S0-02.3 [BE] Konfigurasi environment (`.env.example`) dan validasi config
+  - [x] S0-02.4 [BE] Pasang Swagger/OpenAPI dan endpoint health check
 
 #### S0-03 · Skema database awal, migrasi & seed
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S0-02 · **Ref:** Analisis bagian 9, T-06
@@ -150,9 +155,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Seed memuat data contoh setara `lib/data.ts`: 2 properti, 48 kamar, tenant, dan invoice.
   - Nominal uang disimpan sebagai integer Rupiah, dan waktu disimpan dalam `timestamptz`.
 - Task:
-  - [ ] S0-03.1 [BE] Finalisasi ERD dan pilih ORM (rekomendasi: Prisma)
-  - [ ] S0-03.2 [BE] Tulis migrasi untuk entitas inti beserta indeks dan constraint unik
-  - [ ] S0-03.3 [BE] Tulis script seed dari data contoh mockup
+  - [x] S0-03.1 [BE] Finalisasi ERD dan pilih ORM (rekomendasi: Prisma) _(Prisma)_
+  - [x] S0-03.2 [BE] Tulis migrasi untuk entitas inti beserta indeks dan constraint unik
+  - [x] S0-03.3 [BE] Tulis script seed dari data contoh mockup
   - [ ] S0-03.4 [QA] Review skema terhadap aturan bisnis BR-01, BR-17, BR-23, dan BR-24
 
 #### S0-04 · Infrastruktur, CI/CD & lingkungan staging
@@ -162,8 +167,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Merge ke `main` otomatis di-deploy ke staging (HTTPS) di region Jakarta.
   - Backup database harian aktif.
 - Task:
-  - [ ] S0-04.1 [DevOps] Docker Compose untuk development (PostgreSQL, MinIO, Mailpit)
-  - [ ] S0-04.2 [DevOps] Pipeline GitHub Actions untuk frontend dan backend
+  - [x] S0-04.1 [DevOps] Docker Compose untuk development (PostgreSQL, MinIO, Mailpit) _(object storage memakai SeaweedFS (S3-compatible), pengganti MinIO)_
+  - [x] S0-04.2 [DevOps] Pipeline GitHub Actions untuk frontend dan backend
   - [ ] S0-04.3 [DevOps] Siapkan staging (app, DB terkelola, object storage, domain + SSL)
   - [ ] S0-04.4 [DevOps] Manajemen secret dan backup DB harian dengan retensi 30 hari
 
@@ -172,8 +177,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
 - Kriteria penerimaan:
   - Dokumen konvensi disepakati BE dan FE: format error, paginasi, filter, uang, tanggal (WIB), dan versi `/api/v1`.
 - Task:
-  - [ ] S0-05.1 [BE] Standar format respons dan error, beserta global exception filter
-  - [ ] S0-05.2 [BE] Helper paginasi dan filter `?property=`
+  - [x] S0-05.1 [BE] Standar format respons dan error, beserta global exception filter
+  - [x] S0-05.2 [BE] Helper paginasi dan filter `?property=`
   - [ ] S0-05.3 [BE] Draft OpenAPI untuk endpoint Sprint 1–2
 
 #### S0-06 · Lapisan API client di frontend
@@ -183,9 +188,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Tipe DTO di-generate dari OpenAPI.
   - Tersedia komponen loading, kosong, dan error.
 - Task:
-  - [ ] S0-06.1 [FE] Buat API client dan konfigurasi `NEXT_PUBLIC_API_URL`
-  - [ ] S0-06.2 [FE] Generate tipe dari OpenAPI (`openapi-typescript`)
-  - [ ] S0-06.3 [FE] Pasang React Query/SWR dan komponen state (loading, kosong, error)
+  - [x] S0-06.1 [FE] Buat API client dan konfigurasi `NEXT_PUBLIC_API_URL`
+  - [x] S0-06.2 [FE] Generate tipe dari OpenAPI (`openapi-typescript`)
+  - [x] S0-06.3 [FE] Pasang React Query/SWR dan komponen state (loading, kosong, error) _(React Query)_
 
 #### S0-07 · Layanan unggah file (object storage)
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S0-04 · **Ref:** NFR-13
@@ -194,8 +199,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Foto dikompres di klien sebelum diunggah.
   - File privat (KTP) hanya bisa diakses lewat URL bertanda tangan yang berumur pendek.
 - Task:
-  - [ ] S0-07.1 [BE] Endpoint `POST /files/presign` dan pencatatan metadata file
-  - [ ] S0-07.2 [FE] Komponen unggah (kamera HP, kompresi, progres)
+  - [x] S0-07.1 [BE] Endpoint `POST /files/presign` dan pencatatan metadata file
+  - [x] S0-07.2 [FE] Komponen unggah (kamera HP, kompresi, progres)
   - [ ] S0-07.3 [QA] Uji unggah dari Android dan iOS
 
 ---
@@ -210,11 +215,11 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Lima kali gagal dalam 15 menit mengunci sementara login dari IP/akun tersebut.
   - Logout mencabut refresh token. Cookie `role`/`uid` versi demo dihapus.
 - Task:
-  - [ ] S1-01.1 [BE] Hash password (argon2), `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /me`
-  - [ ] S1-01.2 [BE] Rate limiting untuk endpoint auth
-  - [ ] S1-01.3 [FE] Hubungkan halaman `/login` ke API. Pemilih akun demo hanya muncul di mode dev
-  - [ ] S1-01.4 [FE] `middleware.ts` membaca dan memverifikasi JWT, bukan cookie `role`
-  - [ ] S1-01.5 [QA] Skenario login, sesi kedaluwarsa, logout, dan brute force
+  - [x] S1-01.1 [BE] Hash password (argon2), `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /me`
+  - [x] S1-01.2 [BE] Rate limiting untuk endpoint auth _(pembatas login per akun & per IP (bukan throttler global, karena IP kantor dipakai bersama))_
+  - [x] S1-01.3 [FE] Hubungkan halaman `/login` ke API. Pemilih akun demo hanya muncul di mode dev
+  - [x] S1-01.4 [FE] `middleware.ts` membaca dan memverifikasi JWT, bukan cookie `role` _(verifikasi dengan `jose`; token habis diarahkan ke `/refresh`)_
+  - [x] S1-01.5 [QA] Skenario login, sesi kedaluwarsa, logout, dan brute force _(otomatis (e2e + unit); uji manual QA menyusul)_
 
 #### S1-02 · Otorisasi per peran & per properti (guard API)
 **SP:** 8 · **Prioritas:** Must · **Bergantung:** S1-01 · **Ref:** FR-M1-10, BR-19, Analisis bagian 10
@@ -223,10 +228,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Query list otomatis difilter berdasarkan cakupan properti pengguna.
   - Staff Bogor yang mengakses invoice Ciledug mendapat 403.
 - Task:
-  - [ ] S1-02.1 [BE] Pindahkan definisi peran dan izin (`lib/roles.ts`) ke modul shared backend
-  - [ ] S1-02.2 [BE] Buat PermissionGuard dan resolver properti dari parameter atau record
-  - [ ] S1-02.3 [BE] Helper scope query (`whereInScope`)
-  - [ ] S1-02.4 [FE] `RoleProvider` mengambil peran dan penugasan dari `/me`
+  - [x] S1-02.1 [BE] Pindahkan definisi peran dan izin (`lib/roles.ts`) ke modul shared backend
+  - [x] S1-02.2 [BE] Buat PermissionGuard dan resolver properti dari parameter atau record _(`@RequirePerm` di controller + `can(user, izin, propertyId)` di service)_
+  - [x] S1-02.3 [BE] Helper scope query (`whereInScope`) _(`scopeWhere()`)_
+  - [x] S1-02.4 [FE] `RoleProvider` mengambil peran dan penugasan dari `/me` _(dibangun dari klaim JWT di server, tanpa panggilan `/me` tambahan)_
   - [ ] S1-02.5 [QA] Test matriks otomatis: peran × izin × properti (e2e)
 
 #### S1-03 · Kelola pengguna pengelola
@@ -236,10 +241,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Pengguna yang dinonaktifkan tidak bisa login, dan token aktifnya dicabut.
   - Semua perubahan tercatat di audit log.
 - Task:
-  - [ ] S1-03.1 [BE] CRUD `/users` beserta validasi email unik
-  - [ ] S1-03.2 [BE] Undangan/reset password lewat email
-  - [ ] S1-03.3 [FE] Tabel pengguna dan form "Tambah pengguna" di `/pengaturan`
-  - [ ] S1-03.4 [QA] Uji CRUD dan uji pengguna nonaktif
+  - [x] S1-03.1 [BE] CRUD `/users` beserta validasi email unik
+  - [x] S1-03.2 [BE] Undangan/reset password lewat email
+  - [x] S1-03.3 [FE] Tabel pengguna dan form "Tambah pengguna" di `/pengaturan`
+  - [x] S1-03.4 [QA] Uji CRUD dan uji pengguna nonaktif _(otomatis (e2e))_
 
 #### S1-04 · Penugasan staff per properti
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S1-03 · **Ref:** FR-M1-06, FR-M1-08
@@ -247,9 +252,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Matriks staff × properti × 9 izin tersimpan ke database.
   - Perubahan berlaku setelah token di-refresh (maks. 15 menit) atau saat login ulang.
 - Task:
-  - [ ] S1-04.1 [BE] `PUT /users/:id/assignments` beserta audit before/after
-  - [ ] S1-04.2 [FE] Hubungkan tabel "Penugasan staff per properti" ke API
-  - [ ] S1-04.3 [QA] Uji izin berbeda di dua properti (kasus Andi)
+  - [x] S1-04.1 [BE] `PUT /users/:id/assignments` beserta audit before/after
+  - [x] S1-04.2 [FE] Hubungkan tabel "Penugasan staff per properti" ke API _(perubahan berlaku seketika (pengguna dimuat ulang tiap request))_
+  - [x] S1-04.3 [QA] Uji izin berbeda di dua properti (kasus Andi) _(otomatis (e2e + unit))_
 
 #### S1-05 · Batas maksimal izin peran Staff
 **SP:** 3 · **Prioritas:** Should · **Bergantung:** S1-04 · **Ref:** FR-M1-07, T-08
@@ -257,9 +262,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Pemetaan Modul × Aksi ke izin terdokumentasi.
   - Penugasan yang melebihi batas ditolak API dengan pesan yang jelas.
 - Task:
-  - [ ] S1-05.1 [BA] Definisikan pemetaan Modul × Aksi ke izin dan selesaikan T-08
-  - [ ] S1-05.2 [BE] `GET/PUT /roles/staff/ceiling` dan validasinya di penugasan
-  - [ ] S1-05.3 [FE] Hubungkan matriks "Batas maksimal peran Staff"
+  - [x] S1-05.1 [BA] Definisikan pemetaan Modul × Aksi ke izin dan selesaikan T-08 _(T-08 selesai: matriks Modul × Aksi diganti checklist 9 izin staff)_
+  - [x] S1-05.2 [BE] `GET/PUT /roles/staff/ceiling` dan validasinya di penugasan
+  - [x] S1-05.3 [FE] Hubungkan matriks "Batas maksimal peran Staff"
 
 #### S1-06 · Audit log
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S0-03 · **Ref:** FR-M11-01–05, BR-22
@@ -268,10 +273,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Role database aplikasi tidak memiliki hak UPDATE/DELETE di tabel audit.
   - Halaman `/audit` bisa dicari, difilter tanggal dan properti, dan dicetak.
 - Task:
-  - [ ] S1-06.1 [BE] Modul audit (service dan interceptor) beserta tabel append-only
-  - [ ] S1-06.2 [BE] `GET /audit-logs` dengan pencarian, filter, dan paginasi
-  - [ ] S1-06.3 [FE] Hubungkan halaman `/audit` dan tambahkan filter tanggal dan properti
-  - [ ] S1-06.4 [QA] Pastikan log tidak bisa diubah lewat API maupun role database aplikasi
+  - [x] S1-06.1 [BE] Modul audit (service dan interceptor) beserta tabel append-only _(append-only dijaga trigger database; dicatat eksplisit lewat `audit.record(entry, tx)` di transaksi yang sama)_
+  - [x] S1-06.2 [BE] `GET /audit-logs` dengan pencarian, filter, dan paginasi
+  - [x] S1-06.3 [FE] Hubungkan halaman `/audit` dan tambahkan filter tanggal dan properti
+  - [x] S1-06.4 [QA] Pastikan log tidak bisa diubah lewat API maupun role database aplikasi _(otomatis (e2e))_
 
 #### S1-07 · Kerangka approval (core)
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S1-02 · **Ref:** FR-M10-01–03, FR-M10-06, FR-M10-07, T-05
@@ -280,10 +285,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Pengguna tidak bisa memutuskan permintaannya sendiri.
   - Halaman `/persetujuan` menampilkan permintaan dari API dan bisa menyetujui atau menolak.
 - Task:
-  - [ ] S1-07.1 [BE] `POST /approvals`, `GET /approvals`, `POST /approvals/:id/decide`
-  - [ ] S1-07.2 [BE] Pola handler: `onApproved` dan `onRejected` per jenis, dijalankan dalam transaksi
-  - [ ] S1-07.3 [FE] Hubungkan halaman Persetujuan (daftar, catatan, keputusan)
-  - [ ] S1-07.4 [QA] Uji larangan menyetujui permintaan sendiri dan uji hak `approve`
+  - [x] S1-07.1 [BE] `POST /approvals`, `GET /approvals`, `POST /approvals/:id/decide` _(tanpa `POST /approvals` publik: modul domain memakai `ApprovalsService.create()`; ditambah `GET /approvals/summary`)_
+  - [x] S1-07.2 [BE] Pola handler: `onApproved` dan `onRejected` per jenis, dijalankan dalam transaksi
+  - [x] S1-07.3 [FE] Hubungkan halaman Persetujuan (daftar, catatan, keputusan)
+  - [x] S1-07.4 [QA] Uji larangan menyetujui permintaan sendiri dan uji hak `approve` _(otomatis (e2e))_
 
 ---
 
