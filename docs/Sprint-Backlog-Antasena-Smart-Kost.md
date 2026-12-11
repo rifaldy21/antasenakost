@@ -70,7 +70,7 @@
 | 1 | 1 | Auth, pengguna, otorisasi, audit, kerangka approval | 18–29 Jan 2027 | 36 | Login nyata, kelola staff & penugasan, audit log | 27/28 |
 | 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status | 24/25 |
 | 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 24/25 |
-| 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 0/22 |
+| 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 22/22 |
 | 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 0/15 |
 | 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 0/24 |
 | 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push | 0/19 |
@@ -479,10 +479,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Job harian menerbitkan invoice H-n untuk setiap kontrak berjalan, dengan nomor `INV-{KODE}-{YYMM}-{KAMAR}`.
   - Job bersifat idempoten: dijalankan dua kali tidak membuat invoice ganda.
 - Task:
-  - [ ] S4-01.1 [BE] Entitas Invoice dan InvoiceLine beserta penomoran
-  - [ ] S4-01.2 [BE] Job penerbitan harian (idempoten) dan invoice pertama dari kontrak
-  - [ ] S4-01.3 [BE] Unit test perhitungan total
-  - [ ] S4-01.4 [QA] Uji pergantian bulan, jatuh tempo tanggal 1 dan 10, serta kontrak yang berakhir di tengah bulan
+  - [x] S4-01.1 [BE] Entitas Invoice dan InvoiceLine beserta penomoran _(nomor `INV-{KODE}-{YYMM}-{KAMAR}`, ditambah `-2` bila satu kamar punya dua kontrak di bulan yang sama; baris baru `LATE_FEE_WAIVER` dan `CREDIT_NOTE`)_
+  - [x] S4-01.2 [BE] Job penerbitan harian (idempoten) dan invoice pertama dari kontrak _(invoice pertama terbit saat kontrak bertanda tangan; job 00.05 WIB menerbitkan H-n, idempoten lewat unique (kontrak, periode), tidak menagih mundur lebih dari 7 hari setelah jatuh tempo)_
+  - [x] S4-01.3 [BE] Unit test perhitungan total _(`billing-rules.spec.ts`)_
+  - [x] S4-01.4 [QA] Uji pergantian bulan, jatuh tempo tanggal 1 dan 10, serta kontrak yang berakhir di tengah bulan _(otomatis; unit test siklus)_
 
 #### S4-02 · Pencatatan meter listrik & air
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S2-07 · **Ref:** T-03, Q-05
@@ -491,9 +491,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Tagihan dihitung dari selisih kWh × tarif properti. Kamar token prabayar atau "termasuk sewa" dilewati.
   - Ada daftar kamar yang meternya belum dicatat menjelang tanggal terbit invoice.
 - Task:
-  - [ ] S4-02.1 [BE] `POST /meter-readings` dan perhitungan tagihan listrik/air
-  - [ ] S4-02.2 [FE] Layar input meter massal per lantai (ramah HP)
-  - [ ] S4-02.3 [QA] Uji meter mundur (ditolak) dan kamar tanpa meter
+  - [x] S4-02.1 [BE] `POST /meter-readings` dan perhitungan tagihan listrik/air _(`POST /meter-readings` + `GET /meter-readings/sheet`; air = biaya tetap per bulan sampai Q-05 dijawab; catatan yang masuk setelah invoice terbit memperbarui invoice yang belum dibayar)_
+  - [x] S4-02.2 [FE] Layar input meter massal per lantai (ramah HP) _(`/tagihan/meter`: tab periode & lantai, filter "belum dicatat", foto meter dari kamera)_
+  - [x] S4-02.3 [QA] Uji meter mundur (ditolak) dan kamar tanpa meter _(otomatis)_
 
 #### S4-03 · Daftar & detail invoice
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S4-01 · **Ref:** FR-M7-04, FR-M7-13, FR-M7-14
@@ -501,8 +501,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Tab status beserta jumlahnya dan rincian komponen diambil dari API.
   - Owner dalam mode lihat. Jadwal terbit invoice berikutnya ditampilkan.
 - Task:
-  - [ ] S4-03.1 [BE] `GET /invoices`, `GET /invoices/:id`
-  - [ ] S4-03.2 [FE] Hubungkan halaman `/tagihan`
+  - [x] S4-03.1 [BE] `GET /invoices`, `GET /invoices/:id`
+  - [x] S4-03.2 [FE] Hubungkan halaman `/tagihan` _(termasuk jadwal terbit invoice berikutnya dan mode lihat Owner)_
 
 #### S4-04 · Verifikasi bukti transfer & pembayaran tunai
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S4-03 · **Ref:** FR-M7-05–07, BR-15, T-16
@@ -511,9 +511,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Setujui → Paid. Tolak wajib beralasan, dan status kembali ke Unpaid atau Overdue sesuai tanggal.
   - Pembayaran tunai langsung Paid dengan metode Tunai.
 - Task:
-  - [ ] S4-04.1 [BE] `POST /invoices/:id/payments`, `POST /payments/:id/approve|reject`
-  - [ ] S4-04.2 [FE] Panel verifikasi (pratinjau bukti, alasan tolak) dan pencatatan tunai
-  - [ ] S4-04.3 [QA] Uji tolak setelah jatuh tempo (status harus Overdue)
+  - [x] S4-04.1 [BE] `POST /invoices/:id/payments`, `POST /payments/:id/approve|reject`
+  - [x] S4-04.2 [FE] Panel verifikasi (pratinjau bukti, alasan tolak) dan pencatatan tunai
+  - [x] S4-04.3 [QA] Uji tolak setelah jatuh tempo (status harus Overdue) _(otomatis)_
 
 #### S4-05 · Overdue & denda harian
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S4-01 · **Ref:** FR-M7-10, BR-13, T-02, Q-01
@@ -521,17 +521,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Job harian (00.05 WIB) menandai Overdue dan menghitung denda sesuai rumus resmi (masa tenggang, batas maksimal).
   - Denda berhenti bertambah saat bukti Pending dan dilanjutkan bila bukti ditolak.
 - Task:
-  - [ ] S4-05.1 [BE] Layanan kalkulasi denda beserta unit test tabel kasus
-  - [ ] S4-05.2 [BE] Job Overdue harian (idempoten)
-  - [ ] S4-05.3 [QA] Verifikasi kasus Dimas (9 hari), Sari (4 hari), dan Andi Saputra
+  - [x] S4-05.1 [BE] Layanan kalkulasi denda beserta unit test tabel kasus _(rumus sementara sampai Q-01: (hari terlambat − tenggang) × tarif, maks. batas properti; hari selama bukti Pending tidak dihitung)_
+  - [x] S4-05.2 [BE] Job Overdue harian (idempoten)
+  - [x] S4-05.3 [QA] Verifikasi kasus Dimas (9 hari), Sari (4 hari), dan Andi Saputra _(otomatis; per tanggal kasus: Dimas 9 hari = Rp 450.000, Sari 4 hari = Rp 200.000, Andi Saputra 1 hari = Rp 50.000)_
 
 #### S4-06 · Kuitansi PDF
 **SP:** 2 · **Prioritas:** Must · **Bergantung:** S3-07, S4-04 · **Ref:** FR-M7-12
 - Kriteria penerimaan:
   - Kuitansi bernomor dibuat otomatis saat invoice Paid dan bisa dicetak atau diunduh.
 - Task:
-  - [ ] S4-06.1 [BE] Template kuitansi dan `GET /invoices/:id/receipt`
-  - [ ] S4-06.2 [FE] Tombol "Cetak kuitansi"
+  - [x] S4-06.1 [BE] Template kuitansi dan `GET /invoices/:id/receipt`
+  - [x] S4-06.2 [FE] Tombol "Cetak kuitansi"
 
 #### S4-07 · Pembatalan invoice, hapus denda & diskon invoice
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S1-07, S4-03 · **Ref:** FR-M7-08, FR-M7-11, BR-16
@@ -539,17 +539,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Super Admin membatalkan langsung. Staff mengajukan (ApprovalRequest "Pembatalan invoice").
   - "Hapus denda" yang disetujui mengurangi denda invoice sesuai nominal.
 - Task:
-  - [ ] S4-07.1 [BE] `POST /invoices/:id/cancel` dan handler approval (Pembatalan, Hapus denda, Diskon)
-  - [ ] S4-07.2 [FE] Tombol "Batalkan", "Ajukan batal", dan "Ajukan hapus denda" dengan alasan
-  - [ ] S4-07.3 [QA] Uji eksekusi setelah approval
+  - [x] S4-07.1 [BE] `POST /invoices/:id/cancel` dan handler approval (Pembatalan, Hapus denda, Diskon) _(juga `POST /invoices/:id/waive-late-fee` dan `/discount`; Super Admin langsung, staff lewat approval)_
+  - [x] S4-07.2 [FE] Tombol "Batalkan", "Ajukan batal", dan "Ajukan hapus denda" dengan alasan _(juga "Ajukan diskon")_
+  - [x] S4-07.3 [QA] Uji eksekusi setelah approval _(otomatis)_
 
 #### S4-08 · Credit note
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S4-04 · **Ref:** FR-M7-09, BR-14
 - Kriteria penerimaan:
   - Invoice Paid tidak bisa diedit (API menolak). Koreksi dibuat sebagai credit note yang mengurangi invoice berikutnya atau menjadi refund.
 - Task:
-  - [ ] S4-08.1 [BE] `POST /invoices/:id/credit-notes` dan penerapannya ke invoice berikutnya
-  - [ ] S4-08.2 [FE] Dialog "Buat credit note"
+  - [x] S4-08.1 [BE] `POST /invoices/:id/credit-notes` dan penerapannya ke invoice berikutnya _(hanya Super Admin; nomor `CN-{KODE}-{YYMM}-{urut}`; bila tidak ada invoice berikutnya, menunggu penyelesaian deposit di S5)_
+  - [x] S4-08.2 [FE] Dialog "Buat credit note"
 
 ---
 

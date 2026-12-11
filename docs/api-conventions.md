@@ -60,6 +60,8 @@ Daftar kode bisnis yang sudah dipakai:
 | `NIK_TAKEN`, `PHONE_TAKEN`, `ALREADY_BLACKLISTED`, `BLACKLIST_PENDING` (409), `EVIDENCE_REQUIRED` (422) | Tenant & blacklist (`NIK_TAKEN` membawa `details.tenantId`) |
 | `ROOM_NOT_AVAILABLE`, `ROOM_BOOKED`, `BOOKING_FEE_UNPAID`, `HOLD_EXPIRED`, `INVALID_CONTRACT_STATE` (409), `START_DATE_PAST`, `CONTRACT_INVALID`, `TENANT_INVALID`, `NO_BOOKING_FEE` (422) | Booking & kontrak (`ROOM_BOOKED` membawa `details.conflicts`) |
 | `FILE_RESTRICTED` (403) | Foto KTP/selfie dibuka lewat `GET /tenants/:id/documents/:kind`, bukan `/files/:id/url` |
+| `INVALID_INVOICE_STATE`, `PAYMENT_PENDING`, `PAYMENT_DECIDED`, `APPROVAL_PENDING` (409), `PROOF_REQUIRED`, `AMOUNT_TOO_HIGH`, `NO_LATE_FEE` (422) | Tagihan & pembayaran (`AMOUNT_TOO_HIGH` membawa `details.max`) |
+| `METER_LOCKED`, `INVOICE_LOCKED` (409), `METER_BACKWARDS`, `METER_NOT_BILLED`, `TARIFF_NOT_SET`, `START_REQUIRED`, `PERIOD_OUT_OF_RANGE` (422) | Pencatatan meter (`METER_BACKWARDS` membawa `details.startKwh`) |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -131,6 +133,17 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
 - **Approval:** diskon > batas properti → `DISCOUNT`; tenant blacklist → `BLACKLIST_BOOKING`. Satu kontrak satu approval.
 - **Anti-bentrok (BR-01):** exclusion constraint `contracts_no_overlap` pada `(room_id, daterange(start_date, end_date, '[)'))` untuk status aktif. `end_date` eksklusif: kontrak baru boleh mulai di hari kontrak lama berakhir. Dipakai `daterange` (bukan `tstzrange`) karena kolomnya bertipe tanggal.
 - Ringkasan biaya selalu dari server (`POST /contracts/preview`, `summary` di detail kontrak) — frontend tidak menghitung sendiri.
+
+## 8d. Tagihan & pembayaran
+- **Aturan murni** ada di `backend/src/billing/billing-rules.ts` (siklus, denda, nomor, baris invoice) dan dipakai juga oleh seed, sehingga data contoh sama persis dengan hasil job.
+- **Siklus:** masa sewa ke-k dimulai `addMonths(mulai, k)`. Invoice pertama (sewa − diskon + deposit − booking fee) terbit saat kontrak menjadi `ACTIVE` dengan jatuh tempo = tanggal mulai. Invoice bulanan jatuh tempo tanggal `dueDay` di bulan masa sewa dimulai dan terbit H-`invoiceLeadDays`. Periode `YYMM` unik per kontrak (`@@unique([contractId, period])`), jadi job aman dijalankan ulang. Durasi kontrak selalu bulan penuh, jadi tidak ada prorata.
+- **Job harian 00.05 WIB** (`InvoicesService.runDaily`): terbitkan invoice yang tanggal terbitnya tiba (maks. 7 hari setelah jatuh tempo, agar kontrak tanpa riwayat tidak ditagih mundur), lalu tandai `OVERDUE` dan hitung ulang denda invoice terbuka.
+- **Denda (sementara, menunggu Q-01):** `max(0, hari terlambat − tenggang) × tarif/hari kontrak`, paling banyak `lateFeeCap`. Hari selama bukti transfer `PENDING` tidak dihitung. Penghapusan denda yang disetujui disimpan di `invoices.late_fee_waived` dan tampil sebagai baris `LATE_FEE_WAIVER`.
+- **Status:** `UNPAID` → (lewat jatuh tempo) `OVERDUE`; bukti transfer → `PENDING` → disetujui `PAID` / ditolak `UNPAID` atau `OVERDUE` sesuai tanggal (T-16). Tunai → `PAID` langsung. Paling banyak satu bukti `PENDING` per invoice (indeks unik parsial `payments_one_pending`).
+- **Penyesuaian:** pembatalan, hapus denda, dan diskon invoice dieksekusi langsung oleh pemilik izin `payment.cancel` (Super Admin); pemilik `payment.cancel.request` (staff) membuat approval `INVOICE_CANCELLATION` / `LATE_FEE_WAIVER` / `DISCOUNT` dengan `subjectType: 'Invoice'`. Satu jenis approval bisa punya beberapa handler; tiap handler memeriksa `subjectType`.
+- **Credit note** (BR-14) hanya untuk invoice `PAID`, oleh `payment.cancel`. Diterapkan ke invoice terbuka berikutnya dari kontrak yang sama (atau saat invoice berikutnya terbit) sebagai baris `CREDIT_NOTE`; bila tidak ada lagi, menunggu penyelesaian deposit di check-out (S5).
+- **Meter:** satu catatan per kamar per periode invoice (`meter_readings.period` = periode invoice yang menagihnya). Angka awal = angka akhir periode sebelumnya; meter mundur ditolak (juga CHECK di database). Hanya kamar `POSTPAID`; air memakai `waterFlatFee` per bulan. Catatan yang masuk setelah invoice terbit memperbarui baris listrik/air selama invoice belum dibayar.
+- **Kuitansi:** nomor `KWT-…` mengikuti nomor invoice, dibuat saat `PAID`; PDF dari `GET /invoices/:id/receipt`.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).
