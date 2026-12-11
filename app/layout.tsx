@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import QueryProvider from '@/components/QueryProvider';
 
 export const metadata: Metadata = {
   title: { default: 'Antasena Tropical — Smart Kost', template: '%s · Antasena Tropical' },
@@ -16,7 +17,9 @@ export const viewport: Viewport = { themeColor: '#2E1D12', width: 'device-width'
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body>
+        <QueryProvider>{children}</QueryProvider>
+      </body>
     </html>
   );
 }
