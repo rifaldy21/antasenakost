@@ -57,6 +57,9 @@ Daftar kode bisnis yang sudah dipakai:
 | `PROPERTY_CODE_TAKEN` (409), `PIC_INVALID`, `FLOORS_BELOW_ROOMS` (422) | Properti |
 | `ROOM_NUMBER_TAKEN`, `ROOM_TYPE_IN_USE`, `PRICE_CHANGE_PENDING` (409), `ROOM_TYPE_INVALID`, `FLOOR_OUT_OF_RANGE`, `INVALID_TRANSITION`, `PRICE_UNCHANGED`, `EFFECTIVE_DATE_PAST` (422) | Kamar & harga |
 | `FILE_INVALID` (422) | File yang dilampirkan belum terunggah atau peruntukannya salah |
+| `NIK_TAKEN`, `PHONE_TAKEN`, `ALREADY_BLACKLISTED`, `BLACKLIST_PENDING` (409), `EVIDENCE_REQUIRED` (422) | Tenant & blacklist (`NIK_TAKEN` membawa `details.tenantId`) |
+| `ROOM_NOT_AVAILABLE`, `ROOM_BOOKED`, `BOOKING_FEE_UNPAID`, `HOLD_EXPIRED`, `INVALID_CONTRACT_STATE` (409), `START_DATE_PAST`, `CONTRACT_INVALID`, `TENANT_INVALID`, `NO_BOOKING_FEE` (422) | Booking & kontrak (`ROOM_BOOKED` membawa `details.conflicts`) |
+| `FILE_RESTRICTED` (403) | Foto KTP/selfie dibuka lewat `GET /tenants/:id/documents/:kind`, bukan `/files/:id/url` |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -119,6 +122,15 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
 - Pengaju tidak bisa memutus permintaannya sendiri (`SELF_APPROVAL`).
 - Super Admin boleh memutus selama `APPROVAL_ALLOW_SUPERADMIN=true` (default, menunggu keputusan Q-04).
 - Setiap keputusan dicatat di audit log dan mengirim notifikasi in-app ke pengaju.
+
+## 8c. Tenant, booking & kontrak
+- **NIK** disimpan terenkripsi (AES-256-GCM) dengan kolom hash (HMAC) untuk cari & cek unik. API hanya mengirim `nikMasked` (4 digit akhir); NIK lengkap hanya muncul di PDF kontrak, yang unduhannya dicatat di audit. Akses foto KTP/selfie juga dicatat ("Lihat foto KTP").
+- **Cakupan tenant:** tenant terlihat bila didaftarkan di (`tenants.property_id`) atau punya kontrak di properti dalam cakupan pengguna. Di luar cakupan → 404. `GET /tenants/check-nik` sengaja lintas properti (FR-M4-04) dan hanya mengembalikan data minimal.
+- **Alur status kontrak:** `PENDING_APPROVAL` → (disetujui) `HOLD` → (booking fee) `AWAITING_SIGNATURE` → (unggah TTD) `ACTIVE` → (check-in, S5) `RUNNING`. Booking fee 0: `HOLD` → `ACTIVE` langsung. Sebelum `ACTIVE` bisa `CANCELLED` (manual, ditolak, atau hold kedaluwarsa oleh job setiap 5 menit).
+- Kamar menjadi **Reserved** sejak booking dibuat (termasuk saat menunggu approval) dan kembali **Available** bila booking batal.
+- **Approval:** diskon > batas properti → `DISCOUNT`; tenant blacklist → `BLACKLIST_BOOKING`. Satu kontrak satu approval.
+- **Anti-bentrok (BR-01):** exclusion constraint `contracts_no_overlap` pada `(room_id, daterange(start_date, end_date, '[)'))` untuk status aktif. `end_date` eksklusif: kontrak baru boleh mulai di hari kontrak lama berakhir. Dipakai `daterange` (bukan `tstzrange`) karena kolomnya bertipe tanggal.
+- Ringkasan biaya selalu dari server (`POST /contracts/preview`, `summary` di detail kontrak) — frontend tidak menghitung sendiri.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).

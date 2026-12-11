@@ -69,7 +69,7 @@
 | 0 | 0 | Persiapan & fondasi teknis | 4–15 Jan 2027 | 25 | Repo backend, DB, CI/CD, staging, keputusan bisnis final | 16/24 |
 | 1 | 1 | Auth, pengguna, otorisasi, audit, kerangka approval | 18–29 Jan 2027 | 36 | Login nyata, kelola staff & penugasan, audit log | 27/28 |
 | 2 | 1 | Properti & kamar | 1–12 Feb 2027 | 37 | Tambah properti + kamar otomatis, denah, ubah status | 24/25 |
-| 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 0/25 |
+| 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 24/25 |
 | 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 0/22 |
 | 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 0/15 |
 | 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 0/24 |
@@ -389,9 +389,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - NIK dienkripsi di database (dengan kolom hash untuk pencarian) dan ditampilkan tersamar.
   - Akses ke foto KTP tercatat di audit.
 - Task:
-  - [ ] S3-01.1 [BE] `GET /tenants`, `GET/PATCH /tenants/:id`, enkripsi dan hash NIK
-  - [ ] S3-01.2 [FE] Hubungkan halaman `/tenant` (daftar, detail, edit)
-  - [ ] S3-01.3 [QA] Uji pencarian NIK dan uji bahwa NIK tidak bocor di respons API
+  - [x] S3-01.1 [BE] `GET /tenants`, `GET/PATCH /tenants/:id`, enkripsi dan hash NIK _(NIK hanya dikirim tersamar 4 digit akhir; foto KTP lewat `GET /tenants/:id/documents/:kind` dan dicatat di audit)_
+  - [x] S3-01.2 [FE] Hubungkan halaman `/tenant` (daftar, detail, edit)
+  - [x] S3-01.3 [QA] Uji pencarian NIK dan uji bahwa NIK tidak bocor di respons API _(otomatis)_
 
 #### S3-02 · Pendaftaran tenant & cek NIK
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S3-01, S0-07 · **Ref:** FR-M4-03, FR-M4-04, BR-17
@@ -399,9 +399,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Cek NIK lintas properti: NIK terdaftar → tawarkan data yang ada; NIK blacklist → peringatan merah.
   - Foto KTP (kamera belakang) dan foto diri (kamera depan) tersimpan sebagai file privat.
 - Task:
-  - [ ] S3-02.1 [BE] `POST /tenants`, `GET /tenants/check-nik`
-  - [ ] S3-02.2 [FE] Hubungkan form pendaftaran dengan cek NIK saat mengetik (debounce)
-  - [ ] S3-02.3 [QA] Uji di HP: kamera, NIK duplikat, NIK blacklist
+  - [x] S3-02.1 [BE] `POST /tenants`, `GET /tenants/check-nik`
+  - [x] S3-02.2 [FE] Hubungkan form pendaftaran dengan cek NIK saat mengetik (debounce)
+  - [ ] S3-02.3 [QA] Uji di HP: kamera, NIK duplikat, NIK blacklist _(NIK duplikat & blacklist sudah otomatis; kamera HP belum diuji)_
 
 #### S3-03 · Blacklist tenant
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S1-07, S3-01 · **Ref:** FR-M4-05, BR-18
@@ -409,9 +409,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Owner/Super Admin melakukan blacklist langsung dengan alasan.
   - Staff mengajukan dengan alasan dan lampiran bukti (ApprovalRequest "Blacklist").
 - Task:
-  - [ ] S3-03.1 [BE] `POST /tenants/:id/blacklist` dan handler approval
-  - [ ] S3-03.2 [FE] Tombol "Blacklist" / "Ajukan blacklist" dengan dialog alasan dan bukti
-  - [ ] S3-03.3 [QA] Uji kedua jalur
+  - [x] S3-03.1 [BE] `POST /tenants/:id/blacklist` dan handler approval
+  - [x] S3-03.2 [FE] Tombol "Blacklist" / "Ajukan blacklist" dengan dialog alasan dan bukti
+  - [x] S3-03.3 [QA] Uji kedua jalur _(otomatis)_
 
 #### S3-04 · Booking: pilih kamar & cek bentrok
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S2-05, S3-02 · **Ref:** FR-M5-01–04, BR-01
@@ -419,9 +419,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Hanya kamar Available di properti dengan izin `booking.create` yang tampil.
   - Constraint database mencegah dua kontrak aktif pada kamar yang sama di periode tumpang tindih, termasuk saat dua staff menyimpan bersamaan.
 - Task:
-  - [ ] S3-04.1 [BE] `GET /rooms/:id/availability` dan exclusion constraint `tstzrange` di PostgreSQL
-  - [ ] S3-04.2 [FE] Langkah 1–2 wizard: pilih kamar dan pilih/daftar tenant
-  - [ ] S3-04.3 [QA] Uji booking bersamaan (race condition)
+  - [x] S3-04.1 [BE] `GET /rooms/:id/availability` dan exclusion constraint `tstzrange` di PostgreSQL _(exclusion constraint memakai `daterange [start, end)`, bukan `tstzrange`, karena kolomnya bertipe tanggal)_
+  - [x] S3-04.2 [FE] Langkah 1–2 wizard: pilih kamar dan pilih/daftar tenant
+  - [x] S3-04.3 [QA] Uji booking bersamaan (race condition) _(otomatis)_
 
 #### S3-05 · Detail kontrak & perhitungan otomatis
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S3-04 · **Ref:** FR-M5-05–07, BR-03–05, T-01, T-13
@@ -430,10 +430,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Ringkasan dihitung server (BR-03, BR-04) dan sama dengan tampilan di layar.
   - Diskon di atas batas membuat kontrak berstatus "Menunggu Approval".
 - Task:
-  - [ ] S3-05.1 [BE] `POST /contracts` (draft) dan layanan kalkulasi kontrak beserta unit test
-  - [ ] S3-05.2 [BE] Handler approval "Diskon" untuk kontrak
-  - [ ] S3-05.3 [FE] Langkah 3 wizard dan ringkasan dari API
-  - [ ] S3-05.4 [QA] Uji tabel kasus perhitungan (durasi, diskon, fee, deposit)
+  - [x] S3-05.1 [BE] `POST /contracts` (draft) dan layanan kalkulasi kontrak beserta unit test _(`POST /contracts/preview` untuk ringkasan; kontrak langsung berstatus Hold/Menunggu Approval, tanpa Draft)_
+  - [x] S3-05.2 [BE] Handler approval "Diskon" untuk kontrak _(juga approval `BLACKLIST_BOOKING` untuk NIK blacklist, BR-17)_
+  - [x] S3-05.3 [FE] Langkah 3 wizard dan ringkasan dari API
+  - [x] S3-05.4 [QA] Uji tabel kasus perhitungan (durasi, diskon, fee, deposit) _(otomatis)_
 
 #### S3-06 · Hold kamar & booking fee
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S3-05 · **Ref:** FR-M5-08, BR-02, T-12
@@ -442,9 +442,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Booking fee bisa dicatat (transfer atau tunai).
   - Job setiap 5 menit membatalkan hold yang kedaluwarsa, kamar kembali Available, dan perubahan tercatat di audit.
 - Task:
-  - [ ] S3-06.1 [BE] Status Hold, `POST /contracts/:id/pay-fee`, dan scheduler pembatalan
-  - [ ] S3-06.2 [FE] Badge hold beserta hitung mundur dan form pencatatan booking fee
-  - [ ] S3-06.3 [QA] Uji hold kedaluwarsa (dengan waktu dipercepat)
+  - [x] S3-06.1 [BE] Status Hold, `POST /contracts/:id/pay-fee`, dan scheduler pembatalan _(juga `POST /contracts/:id/cancel`)_
+  - [x] S3-06.2 [FE] Badge hold beserta hitung mundur dan form pencatatan booking fee
+  - [x] S3-06.3 [QA] Uji hold kedaluwarsa (dengan waktu dipercepat) _(otomatis)_
 
 #### S3-07 · PDF kontrak & aktivasi kontrak
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S3-06 · **Ref:** FR-M5-09, FR-M5-10
@@ -453,10 +453,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Setelah file bertanda tangan diunggah: kontrak menjadi Active dan kamar menjadi Reserved.
   - Layanan PDF bisa dipakai ulang untuk kuitansi dan berita acara.
 - Task:
-  - [ ] S3-07.1 [BE] Layanan PDF bersama (rekomendasi: Playwright/Chromium headless atau pdfmake)
-  - [ ] S3-07.2 [BA] Template kontrak resmi disetujui Owner
-  - [ ] S3-07.3 [BE] `GET /contracts/:id/pdf`, `POST /contracts/:id/signed`
-  - [ ] S3-07.4 [FE] Langkah 4 wizard: unduh PDF dan unggah hasil tanda tangan
+  - [x] S3-07.1 [BE] Layanan PDF bersama (rekomendasi: Playwright/Chromium headless atau pdfmake) _(pdfmake 0.2 dengan font standar Helvetica, tanpa browser headless)_
+  - [ ] S3-07.2 [BA] Template kontrak resmi disetujui Owner _(sementara draf di `backend/src/contracts/contract-pdf.ts`)_
+  - [x] S3-07.3 [BE] `GET /contracts/:id/pdf`, `POST /contracts/:id/signed`
+  - [x] S3-07.4 [FE] Langkah 4 wizard: unduh PDF dan unggah hasil tanda tangan
 
 #### S3-08 · Daftar kontrak & kontrak akan habis
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S3-07 · **Ref:** FR-M5-11, FR-M5-12
@@ -464,8 +464,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Owner melihat daftar kontrak (mode lihat).
   - Panel "Kontrak habis ≤ 30 hari" diambil dari API.
 - Task:
-  - [ ] S3-08.1 [BE] `GET /contracts?expiring=30&property=`
-  - [ ] S3-08.2 [FE] Hubungkan tampilan "Kontrak" dan panel kontrak akan habis
+  - [x] S3-08.1 [BE] `GET /contracts?expiring=30&property=`
+  - [x] S3-08.2 [FE] Hubungkan tampilan "Kontrak" dan panel kontrak akan habis
 
 ---
 
