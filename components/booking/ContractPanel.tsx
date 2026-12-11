@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, downloadFile, errorMessage } from '@/lib/api/client';
 import { INVOICE_BADGE } from '@/lib/api/billing';
+import { useRenewalTerms } from '@/lib/api/inspection';
 import { CONTRACT_BADGE, CONTRACT_STATUS_LABEL, dmy, useContract, type ContractDetail } from '@/lib/api/tenant';
 import { dateTimeWib, rupiah } from '@/lib/format';
 import { Badge } from '@/components/ui';
@@ -41,6 +42,55 @@ export function ContractSummaryBox({ s }: { s: ContractDetail['summary'] }) {
       </div>
       <p className="small muted" style={{ margin: 0 }}>Nilai kontrak {s.months} bulan: {rupiah(s.contractValue)}</p>
     </>
+  );
+}
+
+/**
+ * S5-06: perpanjangan kontrak. Kontrak lanjutan mulai di tanggal berakhir kontrak lama, harga kamar yang
+ * berlaku saat itu, deposit dibawa, tanpa booking fee; aktif setelah kontrak bertanda tangan diunggah.
+ */
+function RenewBox({ c, onDone }: { c: ContractDetail; onDone: (r: ContractDetail) => void }) {
+  const [open, setOpen] = useState(false);
+  const [months, setMonths] = useState(12);
+  const [note, setNote] = useState('');
+  const terms = useRenewalTerms(open ? c.id : undefined);
+  const renew = useMutation({
+    mutationFn: () => api<ContractDetail>(`/contracts/${c.id}/renew`, { method: 'POST', body: { months, ...(note.trim() ? { note: note.trim() } : {}) } }),
+    onSuccess: (r) => {
+      setOpen(false);
+      onDone(r);
+    },
+  });
+  if (!open) return <div><button className="btn sm" onClick={() => setOpen(true)}>Perpanjang kontrak</button></div>;
+  const t = terms.data;
+  const pick = t?.previews.find((x) => x.months === months);
+  return (
+    <div className="stack" role="dialog" aria-label="Perpanjang kontrak">
+      <h3 style={{ margin: 0, fontSize: 15 }}>Perpanjang kontrak</h3>
+      {terms.isPending ? <Loading rows={2} /> : terms.error ? <ErrorState error={terms.error} /> : t && (
+        <>
+          <label className="field">Durasi
+            <select value={months} onChange={(e) => setMonths(Number(e.target.value))}>
+              {t.previews.map((x) => <option key={x.months} value={x.months}>{x.months} bulan (s/d {dmy(x.endDate)})</option>)}
+            </select>
+          </label>
+          <div className="sum">
+            <span className="muted">Mulai</span><span>{dmy(t.startDate)}</span>
+            <span className="muted">Sewa bulanan</span><span>{rupiah(t.monthlyRent)}{t.monthlyRent !== t.previousRent ? ` (sebelumnya ${rupiah(t.previousRent)})` : ''}</span>
+            <span className="muted">Deposit</span><span>{rupiah(t.deposit)} dibawa, tidak ditagih lagi</span>
+            <span className="muted">Jatuh tempo</span><span>tanggal {t.dueDay}</span>
+            {pick && (<><span className="total">Nilai kontrak</span><span className="total">{rupiah(pick.contractValue)}</span></>)}
+          </div>
+          <label className="field">Catatan (opsional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></label>
+          <div className="row">
+            <button className="btn primary sm" disabled={renew.isPending} onClick={() => renew.mutate()}>{renew.isPending ? 'Menyimpan…' : 'Buat kontrak perpanjangan'}</button>
+            <button className="btn sm" onClick={() => setOpen(false)}>Batal</button>
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>Kontrak baru menunggu tanda tangan. Setelah diunggah, invoice pertama terbit dan kontrak lanjut otomatis di tanggal mulai tanpa check-out/check-in.</p>
+        </>
+      )}
+      {renew.error && <div className="alert red small" role="alert">{errorMessage(renew.error)}</div>}
+    </div>
   );
 }
 
@@ -124,7 +174,37 @@ export default function ContractPanel({ id }: { id: string }) {
         </div>
       )}
       {c.status === 'CANCELLED' && <div className="alert red">Booking batal: {c.cancelledReason}</div>}
-      {c.status === 'ACTIVE' && <div className="alert ok">Kontrak aktif sejak {c.signedAt ? dateTimeWib(c.signedAt) : '—'}. Kamar Reserved sampai check-in tanggal {dmy(c.startDate)}.</div>}
+      {c.status === 'ACTIVE' && (
+        <div className="alert ok">
+          {c.renewedFrom
+            ? `Perpanjangan aktif. Berjalan otomatis mulai ${dmy(c.startDate)} setelah ${c.renewedFrom.number} berakhir.`
+            : `Kontrak aktif sejak ${c.signedAt ? dateTimeWib(c.signedAt) : '—'}. Kamar Reserved sampai check-in tanggal ${dmy(c.startDate)}.`}{' '}
+          {!c.renewedFrom && <Link href={`/checkin?c=${c.id}&k=in`}>Buka check-in</Link>}
+        </div>
+      )}
+      {c.renewedFrom && <p className="small muted" style={{ margin: 0 }}>Perpanjangan dari <Link href={`/booking?k=${c.renewedFrom.id}`}>{c.renewedFrom.number}</Link> · deposit dibawa.</p>}
+      {c.status === 'RUNNING' && (
+        <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          {c.renewal ? (
+            <p className="small" style={{ margin: 0 }}>
+              Diperpanjang: <Link href={`/booking?k=${c.renewal.id}`}>{c.renewal.number}</Link> <Badge s={CONTRACT_BADGE[c.renewal.status]} label={CONTRACT_STATUS_LABEL[c.renewal.status]} />
+            </p>
+          ) : (
+            c.canManage && (
+              <RenewBox
+                c={c}
+                onDone={(r) => {
+                  void qc.invalidateQueries({ queryKey: ['contract', id] });
+                  void qc.invalidateQueries({ queryKey: ['contracts'] });
+                  setError('');
+                  setMsg(`Kontrak perpanjangan ${r.number} dibuat. Buka kontrak itu untuk cetak PDF dan unggah setelah ditandatangani.`);
+                }}
+              />
+            )
+          )}
+          {(!c.renewal || c.renewal.status === 'AWAITING_SIGNATURE') && <p className="small muted" style={{ margin: 0 }}>Berakhir {dmy(c.endDate)}. <Link href={`/checkin?c=${c.id}&k=out`}>Buka check-out</Link></p>}
+        </div>
+      )}
 
       {c.status === 'HOLD' && c.bookingFee > 0 && c.canManage && (
         <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>

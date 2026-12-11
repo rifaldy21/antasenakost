@@ -110,6 +110,8 @@ export interface ContractItem {
   room: { id: string; number: string };
   property: PropertyRef;
   pendingApproval: { id: string; number: string; type: string } | null;
+  /** Kontrak lanjutan (S5-06), bila ada. */
+  renewal: { id: string; number: string; status: ContractStatus } | null;
   canManage: boolean;
 }
 
@@ -125,6 +127,8 @@ export interface ContractDetail extends Omit<ContractItem, 'tenant' | 'room' | '
   summary: ContractSummary;
   approval: { id: string; number: string; type: string; status: string; reason: string; decisionNote: string | null } | null;
   invoices: { id: string; number: string; status: 'UNPAID' | 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED'; total: number; dueDate: string }[];
+  /** Kontrak sebelumnya bila ini perpanjangan. */
+  renewedFrom: { id: string; number: string } | null;
 }
 
 export interface ContractPreview {

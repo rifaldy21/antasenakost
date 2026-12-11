@@ -660,6 +660,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contracts/{id}/renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractsController_renewal_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractsController_renew_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contracts/{id}/cancel": {
         parameters: {
             query?: never;
@@ -926,6 +958,102 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["MeterReadingsController_record_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["InspectionsController_today_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["InspectionsController_pdf_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/checkin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractInspectionsController_checkinForm_v1"];
+        put?: never;
+        post: operations["ContractInspectionsController_checkin_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractInspectionsController_checkoutForm_v1"];
+        put?: never;
+        post: operations["ContractInspectionsController_checkout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/checkout/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractInspectionsController_preview_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/refund-paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractInspectionsController_refundPaid_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1237,13 +1365,18 @@ export interface components {
         };
         PayFeeDto: {
             /** @enum {string} */
-            method: "TRANSFER" | "CASH";
+            method: "TRANSFER" | "CASH" | "DEPOSIT";
             /** @description File purpose "payment_proof" */
             proofFileId?: string;
         };
         SignedContractDto: {
             /** @description File purpose "contract_signed" (PDF/foto) */
             fileId: string;
+        };
+        RenewContractDto: {
+            /** @enum {number} */
+            months: 1 | 3 | 6 | 12;
+            note?: string;
         };
         CancelContractDto: {
             /** @example Calon penghuni batal pindah. */
@@ -1254,7 +1387,7 @@ export interface components {
              * @description TRANSFER: bukti diverifikasi dulu. CASH: langsung Paid.
              * @enum {string}
              */
-            method: "TRANSFER" | "CASH";
+            method: "TRANSFER" | "CASH" | "DEPOSIT";
             /** @description File purpose "payment_proof"; wajib untuk transfer */
             proofFileId?: string;
         };
@@ -1283,6 +1416,47 @@ export interface components {
             endKwh: number;
             /** @description File purpose "meter_photo" */
             photoId?: string;
+        };
+        ChecklistItemDto: {
+            /** @example AC */
+            name: string;
+            /** @enum {string} */
+            condition: "GOOD" | "MINOR_DAMAGE" | "MAJOR_DAMAGE";
+            note?: string;
+        };
+        CheckinDto: {
+            items: components["schemas"]["ChecklistItemDto"][];
+            /** @description Foto kondisi awal (file purpose "inspection_photo"), minimal 3 */
+            photoIds: string[];
+            note?: string;
+            /** @description Kunci unik dari perangkat; kiriman ulang (offline) tidak dobel */
+            idempotencyKey?: string;
+        };
+        CheckoutItemDto: {
+            /** @example AC */
+            name: string;
+            /** @enum {string} */
+            condition: "GOOD" | "MINOR_DAMAGE" | "MAJOR_DAMAGE";
+            note?: string;
+            /**
+             * @description Biaya kerusakan (Rp)
+             * @example 200000
+             */
+            damageCost: number;
+        };
+        CheckoutPreviewDto: {
+            items: components["schemas"]["CheckoutItemDto"][];
+        };
+        CheckoutDto: {
+            items: components["schemas"]["CheckoutItemDto"][];
+            /** @description Foto kondisi akhir (inspection_photo) */
+            photoIds?: string[];
+            note?: string;
+            idempotencyKey?: string;
+        };
+        RefundPaidDto: {
+            /** @enum {string} */
+            method: "TRANSFER" | "CASH";
         };
     };
     responses: never;
@@ -2355,6 +2529,48 @@ export interface operations {
             };
         };
     };
+    ContractsController_renewal_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_renew_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenewContractDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ContractsController_cancel_v1: {
         parameters: {
             query?: never;
@@ -2715,6 +2931,176 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MeterReadingDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    InspectionsController_today_v1: {
+        parameters: {
+            query?: {
+                property?: string;
+                /** @description Sertakan jadwal N hari ke depan */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    InspectionsController_pdf_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractInspectionsController_checkinForm_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractInspectionsController_checkin_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckinDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractInspectionsController_checkoutForm_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractInspectionsController_checkout_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractInspectionsController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutPreviewDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractInspectionsController_refundPaid_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundPaidDto"];
             };
         };
         responses: {

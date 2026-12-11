@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +30,7 @@ const OPEN_BOOKINGS = 'PENDING_APPROVAL,HOLD,AWAITING_SIGNATURE';
 const LIVE_CONTRACTS = 'PENDING_APPROVAL,HOLD,AWAITING_SIGNATURE,ACTIVE,RUNNING';
 const short = (name: string) => name.replace('Kost Living ', '');
 
-/** FR-M5-11: kontrak berjalan yang berakhir ≤ 30 hari. Perpanjangan menyusul (FR-M5-13). */
+/** FR-M5-11: kontrak berjalan yang berakhir ≤ 30 hari. Klik untuk perpanjang atau check-out (FR-M5-13). */
 function ExpiringPanel({ propertyId }: { propertyId?: string }) {
   const q = useContracts({ expiring: 30, property: propertyId, pageSize: 20 });
   return (
@@ -39,14 +40,17 @@ function ExpiringPanel({ propertyId }: { propertyId?: string }) {
         <p className="small muted" style={{ margin: 0 }}>Tidak ada.</p>
       ) : (
         q.data.items.map((e) => (
-          <div key={e.id} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8 }}>
+          <Link key={e.id} href={`/booking?k=${e.id}`} scroll={false} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 8, color: 'inherit', textDecoration: 'none' }}>
             <span>
               <b>{e.tenant.fullName}</b>
               <br />
-              <span className="muted">Kamar {e.room.number} · {short(e.property.name)} · {dmy(e.endDate)}</span>
+              <span className="muted">
+                Kamar {e.room.number} · {short(e.property.name)} · {dmy(e.endDate)}
+                {e.renewal ? ` · diperpanjang (${CONTRACT_STATUS_LABEL[e.renewal.status]})` : ''}
+              </span>
             </span>
             <span className="chip" style={{ background: e.daysLeft <= 7 ? '#fee2e2' : 'var(--sand)', color: e.daysLeft <= 7 ? '#991b1b' : 'var(--wood-dark)' }}>{e.daysLeft} hari</span>
-          </div>
+          </Link>
         ))
       )}
     </aside>
@@ -82,6 +86,9 @@ function ContractsView({ options, sel, propertyId, label, hasBookingPerm, initia
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | undefined>(initial);
+  useEffect(() => {
+    if (initial) setSelected(initial);
+  }, [initial]);
   useEffect(() => {
     const t = setTimeout(() => setQ(qInput.trim()), 300);
     return () => clearTimeout(t);
