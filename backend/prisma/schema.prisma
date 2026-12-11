@@ -175,6 +175,7 @@ model User {
   auditLogs         AuditLog[]
   notifications     Notification[]
   roomStatusChanges RoomStatusHistory[]
+  priceChanges      PriceChange[]       @relation("PriceChangeCreator")
   paymentsVerified  Payment[]           @relation("PaymentVerifier")
   inspections       Inspection[]
 
@@ -369,19 +370,29 @@ model RoomStatusHistory {
   @@map("room_status_history")
 }
 
+/// Perubahan harga kamar (FR-M3-05, BR-06/07). Harga baru hanya untuk kontrak baru;
+/// diterapkan ke kamar pada tanggal berlaku (job harian) setelah disetujui bila perlu approval.
 model PriceChange {
   id            String    @id @default(uuid()) @db.Uuid
   roomId        String    @map("room_id") @db.Uuid
   oldMonthly    Int       @map("old_monthly")
   newMonthly    Int       @map("new_monthly")
+  oldDaily      Int?      @map("old_daily")
+  newDaily      Int?      @map("new_daily") // null = harga harian tidak berubah
   effectiveDate DateTime  @map("effective_date") @db.Date
+  reason        String?
+  createdById   String?   @map("created_by_id") @db.Uuid
   appliedAt     DateTime? @map("applied_at") @db.Timestamptz
-  approvalId    String?   @unique @map("approval_id") @db.Uuid
+  approvalId    String?   @map("approval_id") @db.Uuid // satu approval bisa mencakup banyak kamar (mis. per tipe)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  room     Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  approval ApprovalRequest? @relation(fields: [approvalId], references: [id])
+  room      Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  approval  ApprovalRequest? @relation(fields: [approvalId], references: [id])
+  createdBy User?            @relation("PriceChangeCreator", fields: [createdById], references: [id])
 
+  @@index([roomId, effectiveDate])
+  @@index([approvalId])
+  @@index([appliedAt, effectiveDate])
   @@map("price_changes")
 }
 
@@ -668,11 +679,11 @@ model ApprovalRequest {
   decidedAt     DateTime?      @map("decided_at") @db.Timestamptz
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
-  property    Property           @relation(fields: [propertyId], references: [id], onDelete: Restrict)
-  requestedBy User               @relation("ApprovalRequester", fields: [requestedById], references: [id])
-  decidedBy   User?              @relation("ApprovalDecider", fields: [decidedById], references: [id])
-  priceChange PriceChange?
-  settlement  DepositSettlement?
+  property     Property           @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  requestedBy  User               @relation("ApprovalRequester", fields: [requestedById], references: [id])
+  decidedBy    User?              @relation("ApprovalDecider", fields: [decidedById], references: [id])
+  priceChanges PriceChange[]
+  settlement   DepositSettlement?
 
   @@index([status, propertyId])
   @@map("approval_requests")

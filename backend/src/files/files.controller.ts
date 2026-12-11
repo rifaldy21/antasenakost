@@ -13,10 +13,11 @@ import {
   PresignUploadDto,
   PresignUploadResponse,
 } from './dto/presign.dto';
+import type { AuthUser } from '../auth/auth-user';
+import { CurrentUser } from '../auth/decorators';
 import { FilesService } from './files.service';
 
-// TODO(S1-01/S1-02): lindungi dengan JwtAuthGuard dan cek hak akses per tujuan file.
-// Sampai Sprint 1 selesai, endpoint ini hanya untuk lingkungan development.
+// Wajib login (guard global, S1-01). Pembatasan akses file privat (KTP) per properti menyusul di S3-01.
 @ApiTags('files')
 @Controller('files')
 export class FilesController {
@@ -24,8 +25,8 @@ export class FilesController {
 
   @Post('presign')
   @ApiCreatedResponse({ type: PresignUploadResponse })
-  presign(@Body() dto: PresignUploadDto) {
-    return this.files.presignUpload(dto);
+  presign(@Body() dto: PresignUploadDto, @CurrentUser() user: AuthUser) {
+    return this.files.presignUpload(dto, user.id);
   }
 
   @Post(':id/confirm')

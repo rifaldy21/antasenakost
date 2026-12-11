@@ -483,6 +483,371 @@
         "tags": [
           "properties"
         ]
+      },
+      "post": {
+        "operationId": "PropertiesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePropertyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{id}": {
+      "get": {
+        "operationId": "PropertiesController_get_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "properties"
+        ]
+      },
+      "patch": {
+        "operationId": "PropertiesController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePropertyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{id}/settings": {
+      "get": {
+        "operationId": "PropertiesController_settings_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "properties"
+        ]
+      },
+      "put": {
+        "operationId": "PropertiesController_updateSettings_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropertySettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/room-types": {
+      "get": {
+        "operationId": "RoomTypesController_list_v1",
+        "parameters": [
+          {
+            "name": "property",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      },
+      "post": {
+        "operationId": "RoomTypesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoomTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/room-types/{id}": {
+      "patch": {
+        "operationId": "RoomTypesController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoomTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      },
+      "delete": {
+        "operationId": "RoomTypesController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/properties/{propertyId}/rooms": {
+      "get": {
+        "operationId": "PropertyRoomsController_list_v1",
+        "parameters": [
+          {
+            "name": "propertyId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}": {
+      "get": {
+        "operationId": "RoomsController_get_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms": {
+      "post": {
+        "operationId": "RoomsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoomsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}/status": {
+      "post": {
+        "operationId": "RoomsController_changeStatus_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}/price-changes": {
+      "post": {
+        "operationId": "RoomsController_priceChange_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
       }
     },
     "/api/v1/files/presign": {
@@ -759,6 +1124,420 @@
         },
         "required": [
           "permissions"
+        ]
+      },
+      "PropertySettingsDto": {
+        "type": "object",
+        "properties": {
+          "checkInTime": {
+            "type": "string",
+            "example": "14:00"
+          },
+          "checkOutTime": {
+            "type": "string",
+            "example": "12:00"
+          },
+          "holdHours": {
+            "type": "number",
+            "description": "P-02 masa hold booking (jam)"
+          },
+          "dueDay": {
+            "type": "number",
+            "description": "P-03 tanggal jatuh tempo (1–28)"
+          },
+          "invoiceLeadDays": {
+            "type": "number",
+            "description": "P-04 invoice terbit H-n (1–14)"
+          },
+          "lateFeePerDay": {
+            "type": "number",
+            "description": "P-05 denda per hari (Rp)"
+          },
+          "lateFeeGraceDays": {
+            "type": "number",
+            "description": "Masa tenggang denda (hari), menunggu Q-01"
+          },
+          "lateFeeCap": {
+            "type": "object",
+            "description": "Batas maksimal denda (Rp). null = tanpa batas",
+            "nullable": true
+          },
+          "defaultDeposit": {
+            "type": "number",
+            "description": "P-06 deposit standar (Rp)"
+          },
+          "discountCap": {
+            "type": "number",
+            "description": "P-07 batas diskon tanpa approval (Rp)"
+          },
+          "refundApprovalCap": {
+            "type": "object",
+            "description": "Ambang refund tanpa approval (Rp). null = semua refund perlu approval",
+            "nullable": true
+          },
+          "electricityTariff": {
+            "type": "object",
+            "description": "Tarif listrik (Rp/kWh), menunggu Q-05",
+            "nullable": true
+          },
+          "waterFlatFee": {
+            "type": "object",
+            "description": "Air flat per bulan (Rp), menunggu Q-05",
+            "nullable": true
+          },
+          "monthlyTarget": {
+            "type": "object",
+            "description": "P-09 target pendapatan bulanan (Rp)",
+            "nullable": true
+          },
+          "bankName": {
+            "type": "string",
+            "example": "BCA"
+          },
+          "accountNo": {
+            "type": "string",
+            "example": "1234567890"
+          },
+          "accountName": {
+            "type": "string",
+            "example": "PT Antasena Tropical"
+          }
+        }
+      },
+      "AutoRoomsDto": {
+        "type": "object",
+        "properties": {
+          "perFloor": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "numbering": {
+            "type": "string",
+            "enum": [
+              "FLOOR",
+              "SEQ"
+            ]
+          },
+          "roomType": {
+            "type": "string",
+            "enum": [
+              "Standard",
+              "Deluxe",
+              "Suite"
+            ]
+          },
+          "monthlyPrice": {
+            "type": "number"
+          },
+          "dailyPrice": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "perFloor",
+          "numbering",
+          "roomType",
+          "monthlyPrice",
+          "dailyPrice"
+        ]
+      },
+      "CreatePropertyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Kost Living Depok"
+          },
+          "city": {
+            "type": "string",
+            "example": "Depok"
+          },
+          "address": {
+            "type": "string",
+            "example": "Jl. Margonda Raya No. 12, Pondok Cina"
+          },
+          "mapsUrl": {
+            "type": "object",
+            "nullable": true
+          },
+          "picUserId": {
+            "type": "string",
+            "description": "Pengguna penanggung jawab (PIC)"
+          },
+          "phone": {
+            "type": "object",
+            "nullable": true
+          },
+          "floors": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "roomCapacity": {
+            "type": "number",
+            "description": "Kapasitas kamar. Default lantai × kamar per lantai bila kamar dibuat otomatis."
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photoIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "code": {
+            "type": "string",
+            "example": "DPK",
+            "description": "BR-24: 3 huruf kapital, unik, tidak bisa diubah"
+          },
+          "settings": {
+            "description": "Rekening (bankName, accountNo, accountName) wajib diisi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PropertySettingsDto"
+              }
+            ]
+          },
+          "rooms": {
+            "description": "Kosongkan bila kamar ditambah manual nanti",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AutoRoomsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "city",
+          "address",
+          "picUserId",
+          "floors",
+          "facilities",
+          "photoIds",
+          "code",
+          "settings"
+        ]
+      },
+      "UpdatePropertyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "mapsUrl": {
+            "type": "object",
+            "nullable": true
+          },
+          "picUserId": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "object",
+            "nullable": true
+          },
+          "floors": {
+            "type": "number"
+          },
+          "roomCapacity": {
+            "type": "number"
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photoIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CreateRoomTypeDto": {
+        "type": "object",
+        "properties": {
+          "propertyId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "example": "Deluxe Balkon"
+          },
+          "defaultArea": {
+            "type": "number",
+            "description": "Luas default (m²)"
+          },
+          "defaultMonthly": {
+            "type": "number"
+          },
+          "defaultDaily": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "propertyId",
+          "name",
+          "defaultArea",
+          "defaultMonthly",
+          "defaultDaily"
+        ]
+      },
+      "UpdateRoomTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "defaultArea": {
+            "type": "number"
+          },
+          "defaultMonthly": {
+            "type": "number",
+            "description": "Hanya untuk kamar baru; harga kamar yang ada tidak berubah"
+          },
+          "defaultDaily": {
+            "type": "number"
+          }
+        }
+      },
+      "CreateRoomsDto": {
+        "type": "object",
+        "properties": {
+          "propertyId": {
+            "type": "string"
+          },
+          "floor": {
+            "type": "number",
+            "minimum": 1
+          },
+          "numbers": {
+            "example": [
+              "118",
+              "118A"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roomTypeId": {
+            "type": "string"
+          },
+          "area": {
+            "type": "number"
+          },
+          "monthlyPrice": {
+            "type": "number"
+          },
+          "dailyPrice": {
+            "type": "number"
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "meterType": {
+            "type": "string",
+            "enum": [
+              "TOKEN",
+              "POSTPAID",
+              "INCLUDED"
+            ]
+          },
+          "meterNo": {
+            "type": "object",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "MAINTENANCE",
+              "CLEANING"
+            ]
+          },
+          "photoIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "propertyId",
+          "floor",
+          "numbers",
+          "roomTypeId",
+          "area",
+          "monthlyPrice",
+          "dailyPrice",
+          "facilities",
+          "meterType",
+          "status",
+          "photoIds"
+        ]
+      },
+      "ChangeStatusDto": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "OCCUPIED",
+              "MAINTENANCE",
+              "CLEANING"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "BR-08: wajib"
+          }
+        },
+        "required": [
+          "to",
+          "reason"
+        ]
+      },
+      "PriceChangeDto": {
+        "type": "object",
+        "properties": {
+          "newMonthly": {
+            "type": "number"
+          },
+          "newDaily": {
+            "type": "number",
+            "description": "Kosongkan bila harga harian tidak berubah"
+          },
+          "effectiveDate": {
+            "type": "string",
+            "example": "2027-02-01",
+            "description": "Tanggal berlaku (WIB), tidak boleh lampau"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "newMonthly",
+          "effectiveDate",
+          "reason"
         ]
       },
       "PresignUploadDto": {

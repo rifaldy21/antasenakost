@@ -1,0 +1,130 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import type { AuthUser } from '../auth/auth-user';
+import { CurrentUser, RequirePerm } from '../auth/decorators';
+import {
+  ChangeStatusDto,
+  CreateRoomsDto,
+  CreateRoomTypeDto,
+  PriceChangeDto,
+  RoomTypeQueryDto,
+  UpdateRoomTypeDto,
+} from './rooms.dto';
+import { RoomsService } from './rooms.service';
+
+@ApiTags('rooms')
+@Controller('room-types')
+export class RoomTypesController {
+  constructor(private readonly rooms: RoomsService) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthUser, @Query() q: RoomTypeQueryDto) {
+    return this.rooms.roomTypes(user, q.property);
+  }
+
+  @Post()
+  @RequirePerm('property.manage')
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateRoomTypeDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.createRoomType(user, dto, req.ip);
+  }
+
+  @Patch(':id')
+  @RequirePerm('property.manage')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoomTypeDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.updateRoomType(user, id, dto, req.ip);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePerm('property.manage')
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    await this.rooms.deleteRoomType(user, id, req.ip);
+  }
+}
+
+@ApiTags('rooms')
+@Controller('properties/:propertyId/rooms')
+export class PropertyRoomsController {
+  constructor(private readonly rooms: RoomsService) {}
+
+  /** Denah: semua kamar properti beserta penghuni dan transisi status yang valid (S2-05). */
+  @Get()
+  list(
+    @CurrentUser() user: AuthUser,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    return this.rooms.listByProperty(user, propertyId);
+  }
+}
+
+@ApiTags('rooms')
+@Controller('rooms')
+export class RoomsController {
+  constructor(private readonly rooms: RoomsService) {}
+
+  @Get(':id')
+  get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.rooms.get(user, id);
+  }
+
+  /** Satu kamar atau banyak sekaligus (S2-07). */
+  @Post()
+  @RequirePerm('room.create')
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateRoomsDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.create(user, dto, req.ip);
+  }
+
+  @Post(':id/status')
+  @HttpCode(200)
+  @RequirePerm('room.status')
+  changeStatus(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeStatusDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.changeStatus(user, id, dto, req.ip);
+  }
+
+  /** Owner: langsung tersimpan. Peran lain: diajukan ke Owner (S2-08). */
+  @Post(':id/price-changes')
+  @RequirePerm('room.price')
+  priceChange(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PriceChangeDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.requestPriceChange(user, id, dto, req.ip);
+  }
+}

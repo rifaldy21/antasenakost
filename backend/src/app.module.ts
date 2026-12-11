@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
@@ -8,7 +9,8 @@ import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
 import { MailModule } from './mail/mail.service';
 import { PrismaModule } from './prisma/prisma.module';
-import { PropertiesModule } from './properties/properties.controller';
+import { PropertiesModule } from './properties/properties.module';
+import { RoomsModule } from './rooms/rooms.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -18,6 +20,7 @@ import { UsersModule } from './users/users.module';
       cache: true,
       validate: validateEnv,
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     AuditModule,
     MailModule,
@@ -25,6 +28,7 @@ import { UsersModule } from './users/users.module';
     ApprovalsModule,
     UsersModule,
     PropertiesModule,
+    RoomsModule,
     FilesModule,
   ],
   controllers: [HealthController],

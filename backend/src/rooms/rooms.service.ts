@@ -1,0 +1,701 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import type { ContractStatus, Prisma, RoomStatus } from '@prisma/client';
+import { ApprovalsService } from '../approvals/approvals.service';
+import { AuditService } from '../audit/audit.service';
+import { can, type AuthUser } from '../auth/auth-user';
+import { AppException } from '../common/http/http-exception.filter';
+import { jakartaDate, JAKARTA_TZ } from '../common/time/jakarta';
+import { FilesService } from '../files/files.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { PropertiesService } from '../properties/properties.service';
+import { manualTargets, ROOM_STATUS_LABEL } from './room-rules';
+import type {
+  ChangeStatusDto,
+  CreateRoomTypeDto,
+  CreateRoomsDto,
+  PriceChangeDto,
+  UpdateRoomTypeDto,
+} from './rooms.dto';
+
+type Tx = Prisma.TransactionClient;
+const SYSTEM = { id: null, label: 'Sistem' } as const;
+
+/** Kontrak yang "menempati" kamar: penghuni (RUNNING) atau booking yang sedang berjalan. */
+const OCCUPYING: ContractStatus[] = [
+  'HOLD',
+  'AWAITING_SIGNATURE',
+  'ACTIVE',
+  'RUNNING',
+];
+
+const ROOM_SELECT = {
+  id: true,
+  propertyId: true,
+  number: true,
+  floor: true,
+  area: true,
+  monthlyPrice: true,
+  dailyPrice: true,
+  facilities: true,
+  meterType: true,
+  meterNo: true,
+  status: true,
+  photoIds: true,
+  roomType: { select: { id: true, name: true } },
+  contracts: {
+    where: { status: { in: OCCUPYING } },
+    orderBy: { startDate: 'asc' },
+    take: 1,
+    select: {
+      id: true,
+      number: true,
+      status: true,
+      startDate: true,
+      endDate: true,
+      tenant: { select: { id: true, fullName: true } },
+    },
+  },
+  priceChanges: {
+    where: {
+      appliedAt: null,
+      OR: [
+        { approvalId: null },
+        { approval: { status: { in: ['PENDING', 'APPROVED'] } } },
+      ],
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: {
+      id: true,
+      newMonthly: true,
+      newDaily: true,
+      effectiveDate: true,
+      approval: { select: { number: true, status: true } },
+    },
+  },
+} satisfies Prisma.RoomSelect;
+
+type RoomRow = Prisma.RoomGetPayload<{ select: typeof ROOM_SELECT }>;
+
+const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
+
+@Injectable()
+export class RoomsService implements OnModuleInit {
+  private readonly logger = new Logger(RoomsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly approvals: ApprovalsService,
+    private readonly files: FilesService,
+    private readonly properties: PropertiesService,
+  ) {}
+
+  onModuleInit() {
+    // S2-08: perubahan harga yang butuh approval dijalankan saat disetujui.
+    this.approvals.register('PRICE_CHANGE', {
+      onApproved: async (req, tx) => {
+        const p = req.payload as {
+          roomTypeId?: string;
+          newMonthly?: number;
+          newDaily?: number;
+        };
+        if (p.roomTypeId && p.newMonthly)
+          await tx.roomType.update({
+            where: { id: p.roomTypeId },
+            data: {
+              defaultMonthly: p.newMonthly,
+              ...(p.newDaily ? { defaultDaily: p.newDaily } : {}),
+            },
+          });
+        await this.applyDue(tx, req.id);
+      },
+    });
+  }
+
+  // ─── Tipe kamar (S2-04) ───
+
+  roomTypes(user: AuthUser, propertyId: string) {
+    this.properties.assertInScope(user, propertyId);
+    return this.prisma.roomType.findMany({
+      where: { propertyId },
+      orderBy: { defaultMonthly: 'asc' },
+      include: { _count: { select: { rooms: true } } },
+    });
+  }
+
+  async createRoomType(actor: AuthUser, dto: CreateRoomTypeDto, ip?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.roomType.create({ data: dto });
+      await this.audit.record(
+        {
+          actor,
+          action: 'Tambah tipe kamar',
+          entity: 'RoomType',
+          entityId: row.id,
+          summary: `${row.name} · ${row.defaultArea} m² · Rp ${row.defaultMonthly.toLocaleString('id-ID')}`,
+          after: row,
+          propertyId: row.propertyId,
+          ip,
+        },
+        tx,
+      );
+      return row;
+    });
+  }
+
+  async updateRoomType(
+    actor: AuthUser,
+    id: string,
+    dto: UpdateRoomTypeDto,
+    ip?: string,
+  ) {
+    const before = await this.prisma.roomType.findUnique({ where: { id } });
+    if (!before)
+      throw new AppException(404, 'NOT_FOUND', 'Tipe kamar tidak ditemukan.');
+    return this.prisma.$transaction(async (tx) => {
+      const after = await tx.roomType.update({ where: { id }, data: dto });
+      await this.audit.record(
+        {
+          actor,
+          action: 'Ubah tipe kamar',
+          entity: 'RoomType',
+          entityId: id,
+          summary: after.name,
+          before,
+          after,
+          propertyId: after.propertyId,
+          ip,
+        },
+        tx,
+      );
+      return after;
+    });
+  }
+
+  async deleteRoomType(actor: AuthUser, id: string, ip?: string) {
+    const row = await this.prisma.roomType.findUnique({
+      where: { id },
+      include: { _count: { select: { rooms: true } } },
+    });
+    if (!row)
+      throw new AppException(404, 'NOT_FOUND', 'Tipe kamar tidak ditemukan.');
+    if (row._count.rooms)
+      throw new AppException(
+        409,
+        'ROOM_TYPE_IN_USE',
+        `Tipe ${row.name} masih dipakai ${row._count.rooms} kamar.`,
+      );
+    await this.prisma.$transaction(async (tx) => {
+      await tx.roomType.delete({ where: { id } });
+      await this.audit.record(
+        {
+          actor,
+          action: 'Hapus tipe kamar',
+          entity: 'RoomType',
+          entityId: id,
+          summary: row.name,
+          before: row,
+          propertyId: row.propertyId,
+          ip,
+        },
+        tx,
+      );
+    });
+  }
+
+  // ─── Denah & detail (S2-05) ───
+
+  async listByProperty(user: AuthUser, propertyId: string) {
+    this.properties.assertInScope(user, propertyId);
+    const rows = await this.prisma.room.findMany({
+      where: { propertyId },
+      select: ROOM_SELECT,
+      orderBy: [{ floor: 'asc' }, { number: 'asc' }],
+    });
+    return rows.map((r) => this.present(r));
+  }
+
+  async get(user: AuthUser, id: string) {
+    const row = await this.prisma.room.findUnique({
+      where: { id },
+      select: {
+        ...ROOM_SELECT,
+        statusHistory: {
+          orderBy: { at: 'desc' },
+          take: 20,
+          select: {
+            id: true,
+            from: true,
+            to: true,
+            reason: true,
+            at: true,
+            user: { select: { name: true } },
+          },
+        },
+      },
+    });
+    if (!row)
+      throw new AppException(404, 'NOT_FOUND', 'Kamar tidak ditemukan.');
+    this.properties.assertInScope(user, row.propertyId);
+    const { statusHistory, ...room } = row;
+    const history = await this.prisma.priceChange.findMany({
+      where: { roomId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: {
+        id: true,
+        oldMonthly: true,
+        newMonthly: true,
+        oldDaily: true,
+        newDaily: true,
+        effectiveDate: true,
+        appliedAt: true,
+        reason: true,
+        createdAt: true,
+        createdBy: { select: { name: true } },
+        approval: { select: { number: true, status: true } },
+      },
+    });
+    return {
+      ...this.present(room),
+      statusHistory: statusHistory.map((h) => ({
+        ...h,
+        user: h.user?.name ?? 'Sistem',
+      })),
+      priceHistory: history.map((h) => ({
+        ...h,
+        effectiveDate: dateOnly(h.effectiveDate),
+        status: priceStatus(h),
+      })),
+    };
+  }
+
+  // ─── Tambah kamar (S2-07) ───
+
+  async create(actor: AuthUser, dto: CreateRoomsDto, ip?: string) {
+    PropertiesService.assertCan(actor, 'room.create', dto.propertyId);
+    const property = await this.prisma.property.findUnique({
+      where: { id: dto.propertyId },
+    });
+    if (!property)
+      throw new AppException(404, 'NOT_FOUND', 'Properti tidak ditemukan.');
+    if (dto.floor > property.floors)
+      throw new AppException(
+        422,
+        'FLOOR_OUT_OF_RANGE',
+        `${property.name} hanya punya ${property.floors} lantai.`,
+      );
+    const type = await this.prisma.roomType.findUnique({
+      where: { id: dto.roomTypeId },
+    });
+    if (type?.propertyId !== dto.propertyId)
+      throw new AppException(
+        422,
+        'ROOM_TYPE_INVALID',
+        'Tipe kamar tidak ada di properti ini.',
+      );
+    const dupes = await this.prisma.room.findMany({
+      where: { propertyId: dto.propertyId, number: { in: dto.numbers } },
+      select: { number: true },
+    });
+    if (dupes.length)
+      throw new AppException(
+        409,
+        'ROOM_NUMBER_TAKEN',
+        `Nomor ${dupes.map((d) => d.number).join(', ')} sudah ada di ${property.name}.`,
+        { numbers: dupes.map((d) => d.number) },
+      );
+    await this.files.assertAttachable(dto.photoIds, 'room_photo');
+
+    // FR-M3-08: harga khusus tanpa izin room.price → kamar memakai harga tipe, harga khusus diajukan ke Owner.
+    const special =
+      dto.monthlyPrice !== type.defaultMonthly ||
+      dto.dailyPrice !== type.defaultDaily;
+    const needApproval = special && !can(actor, 'room.price', dto.propertyId);
+    const monthlyPrice = needApproval ? type.defaultMonthly : dto.monthlyPrice;
+    const dailyPrice = needApproval ? type.defaultDaily : dto.dailyPrice;
+    const { numbers, ...rest } = dto;
+
+    return this.prisma.$transaction(async (tx) => {
+      const rooms = await tx.room.createManyAndReturn({
+        data: numbers.map((number) => ({
+          ...rest,
+          number,
+          monthlyPrice,
+          dailyPrice,
+        })),
+        select: { id: true, number: true },
+      });
+      const label = `${numbers.length > 1 ? `Kamar ${numbers[0]}–${numbers.at(-1)}` : `Kamar ${numbers[0]}`} · ${property.name}`;
+      await this.audit.record(
+        {
+          actor,
+          action: 'Tambah kamar',
+          entity: 'Room',
+          entityId: rooms[0].id,
+          summary: `${label} · ${type.name} · ${ROOM_STATUS_LABEL[dto.status]}`,
+          after: { ...rest, numbers, monthlyPrice, dailyPrice },
+          propertyId: dto.propertyId,
+          ip,
+        },
+        tx,
+      );
+      let approval: { id: string; number: string } | null = null;
+      if (needApproval) {
+        const today = jakartaDate();
+        approval = await this.approvals.create(
+          actor,
+          {
+            type: 'PRICE_CHANGE',
+            subjectType: 'Room',
+            subjectId: rooms[0].id,
+            subjectLabel: label,
+            payload: {
+              roomIds: rooms.map((r) => r.id),
+              newMonthly: dto.monthlyPrice,
+              newDaily: dto.dailyPrice,
+              effectiveDate: today,
+            },
+            reason: `Harga khusus kamar baru: Rp ${dto.monthlyPrice.toLocaleString('id-ID')}/bulan (harga tipe ${type.name} Rp ${type.defaultMonthly.toLocaleString('id-ID')}).`,
+            propertyId: dto.propertyId,
+          },
+          tx,
+        );
+        await tx.priceChange.createMany({
+          data: rooms.map((r) => ({
+            roomId: r.id,
+            oldMonthly: monthlyPrice,
+            newMonthly: dto.monthlyPrice,
+            oldDaily: dailyPrice,
+            newDaily: dto.dailyPrice,
+            effectiveDate: new Date(today),
+            reason: 'Harga khusus saat tambah kamar',
+            createdById: actor.id,
+            approvalId: approval!.id,
+          })),
+        });
+      }
+      return {
+        created: rooms,
+        monthlyPrice,
+        dailyPrice,
+        priceApproval: approval?.number ?? null,
+      };
+    });
+  }
+
+  // ─── Ubah status manual (S2-06) ───
+
+  async changeStatus(
+    actor: AuthUser,
+    id: string,
+    dto: ChangeStatusDto,
+    ip?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const room = await this.lock(tx, id);
+      PropertiesService.assertCan(actor, 'room.status', room.propertyId);
+      const occupied = await this.hasRunningContract(tx, id);
+      const allowed = manualTargets(room.status, occupied);
+      if (!allowed.includes(dto.to)) {
+        throw new AppException(
+          422,
+          'INVALID_TRANSITION',
+          allowed.length
+            ? `Status ${ROOM_STATUS_LABEL[room.status]} hanya bisa diubah manual ke ${allowed.map((s) => ROOM_STATUS_LABEL[s]).join(' atau ')}.`
+            : `Status ${ROOM_STATUS_LABEL[room.status]} hanya berubah otomatis lewat booking, check-in, atau check-out.`,
+          { from: room.status, to: dto.to, allowed },
+        );
+      }
+      await this.applyStatus(tx, room, dto.to, dto.reason, actor, ip);
+      return this.present(
+        await tx.room.findUniqueOrThrow({ where: { id }, select: ROOM_SELECT }),
+        occupied,
+      );
+    });
+  }
+
+  /**
+   * Ubah status + riwayat + audit. Dipakai juga oleh proses otomatis (booking, check-in, check-out)
+   * dengan actor `null` (Sistem). Pemanggil wajib sudah mengunci baris kamar.
+   */
+  async applyStatus(
+    tx: Tx,
+    room: {
+      id: string;
+      number: string;
+      status: RoomStatus;
+      propertyId: string;
+    },
+    to: RoomStatus,
+    reason: string,
+    actor: AuthUser | null,
+    ip?: string,
+  ) {
+    await tx.room.update({ where: { id: room.id }, data: { status: to } });
+    await tx.roomStatusHistory.create({
+      data: {
+        roomId: room.id,
+        from: room.status,
+        to,
+        reason,
+        userId: actor?.id ?? null,
+      },
+    });
+    await this.audit.record(
+      {
+        actor: actor ?? SYSTEM,
+        action: 'Ubah status kamar',
+        entity: 'Room',
+        entityId: room.id,
+        summary: `Kamar ${room.number}: ${ROOM_STATUS_LABEL[room.status]} → ${ROOM_STATUS_LABEL[to]} — ${reason}`,
+        before: { status: room.status },
+        after: { status: to, reason },
+        propertyId: room.propertyId,
+        ip,
+      },
+      tx,
+    );
+  }
+
+  // ─── Perubahan harga (S2-08) ───
+
+  async requestPriceChange(
+    actor: AuthUser,
+    id: string,
+    dto: PriceChangeDto,
+    ip?: string,
+  ) {
+    const today = jakartaDate();
+    if (dto.effectiveDate < today)
+      throw new AppException(
+        422,
+        'EFFECTIVE_DATE_PAST',
+        'Tanggal berlaku tidak boleh sebelum hari ini.',
+      );
+    return this.prisma.$transaction(async (tx) => {
+      const room = await this.lock(tx, id);
+      PropertiesService.assertCan(actor, 'room.price', room.propertyId);
+      const newDaily = dto.newDaily ?? null;
+      if (
+        dto.newMonthly === room.monthlyPrice &&
+        (newDaily === null || newDaily === room.dailyPrice)
+      )
+        throw new AppException(
+          422,
+          'PRICE_UNCHANGED',
+          'Harga baru sama dengan harga sekarang.',
+        );
+      const pending = await tx.priceChange.findFirst({
+        where: {
+          roomId: id,
+          appliedAt: null,
+          OR: [
+            { approvalId: null },
+            { approval: { status: { in: ['PENDING', 'APPROVED'] } } },
+          ],
+        },
+        include: { approval: { select: { number: true } } },
+      });
+      if (pending)
+        throw new AppException(
+          409,
+          'PRICE_CHANGE_PENDING',
+          `Kamar ${room.number} masih punya perubahan harga yang belum berlaku${pending.approval ? ` (${pending.approval.number})` : ''}.`,
+        );
+
+      const property = await tx.property.findUniqueOrThrow({
+        where: { id: room.propertyId },
+        select: { name: true },
+      });
+      // FR-M3-05 / BR-07: hanya Owner yang langsung menyimpan; peran lain mengajukan ke Owner.
+      const direct = actor.role === 'OWNER';
+      const approval = direct
+        ? null
+        : await this.approvals.create(
+            actor,
+            {
+              type: 'PRICE_CHANGE',
+              subjectType: 'Room',
+              subjectId: room.id,
+              subjectLabel: `Kamar ${room.number} · ${property.name}`,
+              payload: {
+                roomIds: [room.id],
+                oldMonthly: room.monthlyPrice,
+                newMonthly: dto.newMonthly,
+                newDaily,
+                effectiveDate: dto.effectiveDate,
+              },
+              amount: dto.newMonthly,
+              reason: `Harga bulanan Rp ${room.monthlyPrice.toLocaleString('id-ID')} → Rp ${dto.newMonthly.toLocaleString('id-ID')}, berlaku ${dto.effectiveDate}. ${dto.reason}`,
+              propertyId: room.propertyId,
+            },
+            tx,
+          );
+      const change = await tx.priceChange.create({
+        data: {
+          roomId: id,
+          oldMonthly: room.monthlyPrice,
+          newMonthly: dto.newMonthly,
+          oldDaily: room.dailyPrice,
+          newDaily,
+          effectiveDate: new Date(dto.effectiveDate),
+          reason: dto.reason,
+          createdById: actor.id,
+          approvalId: approval?.id ?? null,
+        },
+      });
+      if (direct) {
+        await this.audit.record(
+          {
+            actor,
+            action: 'Ubah harga kamar',
+            entity: 'Room',
+            entityId: id,
+            summary: `Kamar ${room.number}: Rp ${room.monthlyPrice.toLocaleString('id-ID')} → Rp ${dto.newMonthly.toLocaleString('id-ID')}, berlaku ${dto.effectiveDate}`,
+            before: {
+              monthlyPrice: room.monthlyPrice,
+              dailyPrice: room.dailyPrice,
+            },
+            after: {
+              monthlyPrice: dto.newMonthly,
+              dailyPrice: newDaily ?? room.dailyPrice,
+              effectiveDate: dto.effectiveDate,
+            },
+            propertyId: room.propertyId,
+            ip,
+          },
+          tx,
+        );
+        if (dto.effectiveDate <= today)
+          await this.applyDue(tx, undefined, [change.id]);
+      }
+      const applied = await tx.priceChange.findUniqueOrThrow({
+        where: { id: change.id },
+      });
+      return {
+        id: change.id,
+        status: approval
+          ? 'PENDING_APPROVAL'
+          : applied.appliedAt
+            ? 'APPLIED'
+            : 'SCHEDULED',
+        approval: approval
+          ? { id: approval.id, number: approval.number }
+          : null,
+      };
+    });
+  }
+
+  /** Job harian 00.05 WIB: terapkan perubahan harga yang tanggal berlakunya sudah tiba. */
+  @Cron('5 0 * * *', { timeZone: JAKARTA_TZ, name: 'apply-price-changes' })
+  async applyDueJob() {
+    const n = await this.prisma.$transaction((tx) => this.applyDue(tx));
+    if (n) this.logger.log(`${n} perubahan harga diterapkan.`);
+  }
+
+  /**
+   * Terapkan perubahan harga yang sudah jatuh tempo dan (bila perlu) sudah disetujui.
+   * Kontrak berjalan tidak tersentuh: harga sewa dikunci di kontrak saat dibuat (BR-06).
+   */
+  async applyDue(tx: Tx, approvalId?: string, ids?: string[]) {
+    const rows = await tx.priceChange.findMany({
+      where: {
+        appliedAt: null,
+        effectiveDate: { lte: new Date(jakartaDate()) },
+        ...(ids ? { id: { in: ids } } : {}),
+        ...(approvalId
+          ? { approvalId }
+          : {
+              OR: [{ approvalId: null }, { approval: { status: 'APPROVED' } }],
+            }),
+      },
+      include: { room: { select: { number: true, propertyId: true } } },
+    });
+    for (const r of rows) {
+      await tx.room.update({
+        where: { id: r.roomId },
+        data: {
+          monthlyPrice: r.newMonthly,
+          ...(r.newDaily !== null ? { dailyPrice: r.newDaily } : {}),
+        },
+      });
+      await tx.priceChange.update({
+        where: { id: r.id },
+        data: { appliedAt: new Date() },
+      });
+      await this.audit.record(
+        {
+          actor: SYSTEM,
+          action: 'Terapkan harga kamar',
+          entity: 'Room',
+          entityId: r.roomId,
+          summary: `Kamar ${r.room.number}: Rp ${r.oldMonthly.toLocaleString('id-ID')} → Rp ${r.newMonthly.toLocaleString('id-ID')}`,
+          before: { monthlyPrice: r.oldMonthly },
+          after: { monthlyPrice: r.newMonthly },
+          propertyId: r.room.propertyId,
+        },
+        tx,
+      );
+    }
+    return rows.length;
+  }
+
+  private async lock(tx: Tx, id: string) {
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM rooms WHERE id = ${id}::uuid FOR UPDATE`;
+    if (!locked.length)
+      throw new AppException(404, 'NOT_FOUND', 'Kamar tidak ditemukan.');
+    return tx.room.findUniqueOrThrow({ where: { id } });
+  }
+
+  private async hasRunningContract(db: Tx | PrismaService, roomId: string) {
+    return (
+      (await db.contract.count({ where: { roomId, status: 'RUNNING' } })) > 0
+    );
+  }
+
+  private present(r: RoomRow, occupied?: boolean) {
+    const { contracts, priceChanges, ...room } = r;
+    const c = contracts[0];
+    const running = occupied ?? c?.status === 'RUNNING';
+    const pc = priceChanges[0];
+    return {
+      ...room,
+      occupant: c
+        ? {
+            contractId: c.id,
+            contractNumber: c.number,
+            status: c.status,
+            tenantId: c.tenant.id,
+            name: c.tenant.fullName,
+            startDate: dateOnly(c.startDate),
+            endDate: dateOnly(c.endDate),
+          }
+        : null,
+      pendingPrice: pc
+        ? {
+            id: pc.id,
+            newMonthly: pc.newMonthly,
+            newDaily: pc.newDaily,
+            effectiveDate: dateOnly(pc.effectiveDate),
+            approval: pc.approval,
+          }
+        : null,
+      allowedTransitions: manualTargets(room.status, running),
+    };
+  }
+}
+
+function priceStatus(h: {
+  appliedAt: Date | null;
+  approval: { status: string } | null;
+}) {
+  if (h.appliedAt) return 'APPLIED';
+  if (h.approval?.status === 'PENDING') return 'PENDING_APPROVAL';
+  if (h.approval && h.approval.status !== 'APPROVED') return h.approval.status; // REJECTED / CANCELLED
+  return 'SCHEDULED';
+}

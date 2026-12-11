@@ -916,6 +916,7 @@ async function main() {
         subjectId: standardCld.id,
         subjectLabel: 'Tipe Standard · Kost Living Ciledug',
         payload: {
+          roomTypeId: standardCld.id,
           oldMonthly: 1_400_000,
           newMonthly: 1_450_000,
           effectiveDate: '2027-02-01',
@@ -940,6 +941,25 @@ async function main() {
         createdAt: wib('07-12-2026 19.30'),
       },
     ],
+  });
+
+  // AP-029 mencakup semua kamar tipe Standard di Ciledug (satu approval, banyak kamar).
+  const ap029 = await prisma.approvalRequest.findUniqueOrThrow({
+    where: { number: 'AP-029' },
+  });
+  const cldStandard = await prisma.room.findMany({
+    where: { propertyId: props.CLD, roomTypeId: standardCld.id },
+  });
+  await prisma.priceChange.createMany({
+    data: cldStandard.map((r) => ({
+      roomId: r.id,
+      oldMonthly: r.monthlyPrice,
+      newMonthly: 1_450_000,
+      effectiveDate: new Date('2027-02-01'),
+      reason: ap029.reason,
+      createdById: users.admin.id,
+      approvalId: ap029.id,
+    })),
   });
 
   // Audit log

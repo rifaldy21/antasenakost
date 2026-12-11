@@ -1,29 +1,78 @@
-import { Controller, Get, Module } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Req,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth-user';
-import { propertyScope } from '../auth/auth-user';
-import { CurrentUser } from '../auth/decorators';
-import { PrismaService } from '../prisma/prisma.service';
+import { CurrentUser, RequirePerm } from '../auth/decorators';
+import {
+  CreatePropertyDto,
+  PropertySettingsDto,
+  UpdatePropertyDto,
+} from './properties.dto';
+import { PropertiesService } from './properties.service';
 
-/**
- * Daftar ringkas properti dalam cakupan pengguna (untuk filter & penugasan).
- * Versi lengkap dengan okupansi dibangun di S2-01.
- */
 @ApiTags('properties')
 @Controller('properties')
 export class PropertiesController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly properties: PropertiesService) {}
 
+  /** Properti dalam cakupan pengguna, dengan okupansi (S2-01). */
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    const scope = propertyScope(user);
-    return this.prisma.property.findMany({
-      where: { isActive: true, ...(scope ? { id: { in: scope } } : {}) },
-      select: { id: true, code: true, name: true, city: true },
-      orderBy: { code: 'asc' },
-    });
+    return this.properties.list(user);
+  }
+
+  @Get(':id')
+  get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.properties.get(user, id);
+  }
+
+  @Post()
+  @RequirePerm('property.manage')
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreatePropertyDto,
+    @Req() req: Request,
+  ) {
+    return this.properties.create(user, dto, req.ip);
+  }
+
+  @Patch(':id')
+  @RequirePerm('property.manage')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePropertyDto,
+    @Req() req: Request,
+  ) {
+    return this.properties.update(user, id, dto, req.ip);
+  }
+
+  @Get(':id/settings')
+  settings(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.properties.getSettings(user, id);
+  }
+
+  @Put(':id/settings')
+  @RequirePerm('property.manage')
+  updateSettings(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PropertySettingsDto,
+    @Req() req: Request,
+  ) {
+    return this.properties.updateSettings(user, id, dto, req.ip);
   }
 }
-
-@Module({ controllers: [PropertiesController] })
-export class PropertiesModule {}

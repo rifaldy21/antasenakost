@@ -13,7 +13,12 @@ import { randomUUID } from 'node:crypto';
 import type { Env } from '../config/env';
 import { AppException } from '../common/http/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
-import { checkUpload, FILE_PURPOSES, objectKey } from './file-rules';
+import {
+  checkUpload,
+  FILE_PURPOSES,
+  objectKey,
+  type FilePurpose,
+} from './file-rules';
 import type { PresignUploadDto } from './dto/presign.dto';
 
 const UPLOAD_TTL_S = 10 * 60; // URL unggah berlaku 10 menit
@@ -146,5 +151,27 @@ export class FilesService implements OnModuleInit {
       url,
       expiresAt: new Date(Date.now() + DOWNLOAD_TTL_S * 1000).toISOString(),
     };
+  }
+
+  /**
+   * Pastikan file yang dilampirkan ke entitas sudah terunggah dan peruntukannya sesuai
+   * (mis. foto properti tidak bisa memakai file KTP).
+   */
+  async assertAttachable(ids: string[], purpose: FilePurpose) {
+    if (!ids.length) return;
+    const files = await this.prisma.file.findMany({
+      where: { id: { in: ids } },
+    });
+    const bad = ids.filter((id) => {
+      const f = files.find((x) => x.id === id);
+      return !f?.uploadedAt || f.purpose !== purpose;
+    });
+    if (bad.length)
+      throw new AppException(
+        422,
+        'FILE_INVALID',
+        'Ada file yang belum selesai diunggah atau tidak sesuai peruntukannya.',
+        { fileIds: bad },
+      );
   }
 }
