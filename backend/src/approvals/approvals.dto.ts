@@ -17,6 +17,7 @@ const TYPES = [
   'BLACKLIST',
   'PRICE_CHANGE',
   'INVOICE_CANCELLATION',
+  'BLACKLIST_BOOKING',
 ] as const;
 
 export class ApprovalQueryDto extends ListQueryDto {

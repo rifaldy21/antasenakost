@@ -452,6 +452,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TenantsController_list_v1"];
+        put?: never;
+        post: operations["TenantsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/check-nik": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TenantsController_checkNik_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TenantsController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["TenantsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{id}/documents/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TenantsController_document_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{id}/blacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TenantsController_blacklist_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractsController_list_v1"];
+        put?: never;
+        post: operations["ContractsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractsController_preview_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractsController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractsController_pdf_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/signed-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractsController_signedFile_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/fee-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContractsController_feeProof_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/pay-fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractsController_payFee_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/signed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractsController_signed_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContractsController_cancel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{id}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RoomAvailabilityController_availability_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -670,6 +910,105 @@ export interface components {
             url: string;
             expiresAt: string;
         };
+        CreateTenantDto: {
+            /** @description Properti tempat tenant didaftarkan */
+            propertyId: string;
+            /** @example Nadia Putri */
+            fullName: string;
+            /** @example 3201000000007731 */
+            nik: string;
+            /** @example 081200005507 */
+            phone: string;
+            /** @example Andre (kakak) */
+            emergencyName?: string;
+            /** @example 081500002290 */
+            emergencyPhone?: string;
+            /** @description File purpose "ktp" (kamera belakang) */
+            ktpPhotoId: string;
+            /** @description File purpose "selfie" (kamera depan) */
+            selfiePhotoId: string;
+        };
+        UpdateTenantDto: {
+            fullName?: string;
+            /** @description Ubah NIK (mis. salah ketik) */
+            nik?: string;
+            phone?: string;
+            emergencyName?: Record<string, never> | null;
+            emergencyPhone?: Record<string, never> | null;
+            ktpPhotoId?: string;
+            selfiePhotoId?: string;
+        };
+        BlacklistDto: {
+            /** @example Merusak fasilitas dan menunggak 3 bulan. */
+            reason: string;
+            /** @description File purpose "approval_attachment". Wajib minimal 1 untuk pengajuan oleh staff (BR-18). */
+            attachmentIds?: string[];
+        };
+        PreviewContractDto: {
+            roomId: string;
+            /**
+             * @description Tanggal mulai (WIB)
+             * @example 2027-01-01
+             */
+            startDate: string;
+            /** @enum {number} */
+            months: 1 | 3 | 6 | 12;
+            /** @description Default: P-06 deposit standar */
+            deposit?: number;
+            /** @default 0 */
+            bookingFee: number;
+            /**
+             * @description Diskon bulan pertama
+             * @default 0
+             */
+            discount: number;
+            /** @description Default: P-04 */
+            dueDay?: number;
+            /** @description Default: P-05 */
+            lateFeePerDay?: number;
+            /** @description Untuk cek blacklist di pratinjau (opsional) */
+            tenantId?: string;
+        };
+        CreateContractDto: {
+            roomId: string;
+            /**
+             * @description Tanggal mulai (WIB)
+             * @example 2027-01-01
+             */
+            startDate: string;
+            /** @enum {number} */
+            months: 1 | 3 | 6 | 12;
+            /** @description Default: P-06 deposit standar */
+            deposit?: number;
+            /** @default 0 */
+            bookingFee: number;
+            /**
+             * @description Diskon bulan pertama
+             * @default 0
+             */
+            discount: number;
+            /** @description Default: P-04 */
+            dueDay?: number;
+            /** @description Default: P-05 */
+            lateFeePerDay?: number;
+            tenantId: string;
+            /** @description Catatan untuk Owner bila kontrak perlu approval */
+            note?: string;
+        };
+        PayFeeDto: {
+            /** @enum {string} */
+            method: "TRANSFER" | "CASH";
+            /** @description File purpose "payment_proof" */
+            proofFileId?: string;
+        };
+        SignedContractDto: {
+            /** @description File purpose "contract_signed" (PDF/foto) */
+            fileId: string;
+        };
+        CancelContractDto: {
+            /** @example Calon penghuni batal pindah. */
+            reason: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -828,7 +1167,7 @@ export interface operations {
                 /** @description Filter satu properti (id). Kosong = semua properti dalam cakupan pengguna. */
                 property?: string;
                 status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
-                type?: "DISCOUNT" | "LATE_FEE_WAIVER" | "DEPOSIT_REFUND" | "BLACKLIST" | "PRICE_CHANGE" | "INVOICE_CANCELLATION";
+                type?: "DISCOUNT" | "LATE_FEE_WAIVER" | "DEPOSIT_REFUND" | "BLACKLIST" | "PRICE_CHANGE" | "INVOICE_CANCELLATION" | "BLACKLIST_BOOKING";
             };
             header?: never;
             path?: never;
@@ -1395,6 +1734,394 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FileUrlResponse"];
                 };
+            };
+        };
+    };
+    TenantsController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description Kata kunci pencarian */
+                q?: string;
+                /** @description Filter satu properti (id). Kosong = semua properti dalam cakupan pengguna. */
+                property?: string;
+                status?: "RESERVED" | "ACTIVE" | "CHECKED_OUT" | "BLACKLISTED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTenantDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_checkNik_v1: {
+        parameters: {
+            query: {
+                nik: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTenantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_document_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: "ktp" | "selfie";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_blacklist_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlacklistDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description Kata kunci pencarian */
+                q?: string;
+                /** @description Filter satu properti (id). Kosong = semua properti dalam cakupan pengguna. */
+                property?: string;
+                /** @description Satu atau beberapa status, dipisah koma */
+                status?: string[];
+                /** @description FR-M5-11: kontrak berjalan/aktif yang berakhir dalam N hari (mis. 30) */
+                expiring?: number;
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateContractDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewContractDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_pdf_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_signedFile_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_feeProof_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_payFee_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayFeeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_signed_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedContractDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContractsController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelContractDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomAvailabilityController_availability_v1: {
+        parameters: {
+            query: {
+                start: string;
+                months: 1 | 3 | 6 | 12;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

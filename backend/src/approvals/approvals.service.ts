@@ -43,6 +43,7 @@ export const APPROVAL_TYPE_LABEL: Record<ApprovalType, string> = {
   BLACKLIST: 'Blacklist penghuni',
   PRICE_CHANGE: 'Perubahan harga',
   INVOICE_CANCELLATION: 'Pembatalan tagihan',
+  BLACKLIST_BOOKING: 'Booking tenant blacklist',
 };
 
 const SELECT = {

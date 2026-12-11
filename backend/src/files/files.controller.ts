@@ -17,7 +17,7 @@ import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser } from '../auth/decorators';
 import { FilesService } from './files.service';
 
-// Wajib login (guard global, S1-01). Pembatasan akses file privat (KTP) per properti menyusul di S3-01.
+// Wajib login (guard global, S1-01). Foto KTP/selfie dibatasi (S3-01): dibuka lewat /tenants/:id/documents/:kind.
 @ApiTags('files')
 @Controller('files')
 export class FilesController {
@@ -38,7 +38,7 @@ export class FilesController {
 
   @Get(':id/url')
   @ApiOkResponse({ type: FileUrlResponse })
-  url(@Param('id', ParseUUIDPipe) id: string) {
-    return this.files.downloadUrl(id);
+  url(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.files.downloadUrl(id, user.id);
   }
 }

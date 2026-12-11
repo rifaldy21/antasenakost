@@ -4,13 +4,16 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { ContractsModule } from './contracts/contracts.module';
 import { validateEnv } from './config/env';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
 import { MailModule } from './mail/mail.service';
+import { PdfModule } from './pdf/pdf.service';
 import { PrismaModule } from './prisma/prisma.module';
 import { PropertiesModule } from './properties/properties.module';
 import { RoomsModule } from './rooms/rooms.module';
+import { TenantsModule } from './tenants/tenants.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -30,6 +33,9 @@ import { UsersModule } from './users/users.module';
     PropertiesModule,
     RoomsModule,
     FilesModule,
+    PdfModule,
+    TenantsModule,
+    ContractsModule,
   ],
   controllers: [HealthController],
 })

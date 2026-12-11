@@ -144,6 +144,8 @@ interface NamedTenant {
   phone: string;
   emergency: [string, string];
   status: 'ACTIVE' | 'RESERVED' | 'CHECKED_OUT' | 'BLACKLISTED';
+  /** Properti asal untuk tenant tanpa kontrak. */
+  prop?: 'BGR' | 'CLD';
   contract?: {
     prop: 'BGR' | 'CLD';
     room: string;
@@ -152,7 +154,8 @@ interface NamedTenant {
     rent?: number;
     deposit?: number;
     dueDay?: number;
-    status: 'RUNNING' | 'ACTIVE' | 'COMPLETED';
+    discount?: number;
+    status: 'RUNNING' | 'ACTIVE' | 'COMPLETED' | 'PENDING_APPROVAL';
   };
   blacklistReason?: string;
 }
@@ -225,13 +228,15 @@ const TENANTS: NamedTenant[] = [
     phone: '081200005507',
     emergency: ['Andre', '081500002290'],
     status: 'RESERVED',
+    // Booking menunggu persetujuan diskon AP-030 (FR-M5-07).
     contract: {
       prop: 'BGR',
       room: '302',
-      start: '2026-12-10',
+      start: '2026-12-15',
       months: 12,
       deposit: 1_500_000,
-      status: 'ACTIVE',
+      discount: 150_000,
+      status: 'PENDING_APPROVAL',
     },
   },
   {
@@ -272,7 +277,17 @@ const TENANTS: NamedTenant[] = [
     phone: '081200000000',
     emergency: ['—', '—'],
     status: 'BLACKLISTED',
+    prop: 'BGR',
     blacklistReason: 'Merusak fasilitas dan menunggak 3 bulan (2025).',
+  },
+  {
+    key: 'rudi',
+    name: 'Rudi Hartono',
+    nik: '3674000000006620',
+    phone: '081200006620',
+    emergency: ['Ibu', '081300006620'],
+    status: 'CHECKED_OUT',
+    prop: 'CLD',
   },
   {
     key: 'andiS',
@@ -716,6 +731,7 @@ async function main() {
     emergency: [string, string];
     status: NamedTenant['status'];
     blacklistReason?: string;
+    propertyId: string;
   }) =>
     prisma.tenant.create({
       data: {
@@ -727,6 +743,7 @@ async function main() {
         emergencyName: t.emergency[0],
         emergencyPhone: t.emergency[1],
         status: t.status,
+        propertyId: t.propertyId,
         blacklistReason: t.blacklistReason,
         blacklistedAt:
           t.status === 'BLACKLISTED' ? wib('07-12-2026 19.30') : undefined,
@@ -742,9 +759,11 @@ async function main() {
       rent?: number;
       deposit?: number;
       dueDay?: number;
-      status: 'RUNNING' | 'ACTIVE' | 'COMPLETED';
+      discount?: number;
+      status: 'RUNNING' | 'ACTIVE' | 'COMPLETED' | 'PENDING_APPROVAL';
     },
   ) => {
+    const pending = c.status === 'PENDING_APPROVAL';
     const r = rooms[`${prop}-${room}`];
     if (!r) throw new Error(`Kamar ${prop}-${room} tidak ada`);
     return prisma.contract.create({
@@ -758,17 +777,22 @@ async function main() {
         monthlyRent: c.rent ?? r.monthly,
         deposit: c.deposit ?? 1_000_000,
         bookingFee: 500_000,
-        bookingFeePaidAt: day(c.start),
+        bookingFeePaidAt: pending ? null : day(c.start),
+        bookingFeeMethod: pending ? null : 'TRANSFER',
+        firstMonthDiscount: c.discount ?? 0,
         dueDay: c.dueDay ?? 1,
         lateFeePerDay: 50_000,
         status: c.status,
-        signedAt: day(c.start),
+        signedAt: pending ? null : day(c.start),
         createdById: users[prop === 'BGR' ? 'budi' : 'lia'].id,
       },
     });
   };
   for (const t of TENANTS) {
-    const row = await createTenant(t);
+    const row = await createTenant({
+      ...t,
+      propertyId: props[t.contract?.prop ?? t.prop ?? 'BGR'],
+    });
     tenants[t.key] = { id: row.id, name: t.name };
     if (t.contract) {
       const k = await createContract(
@@ -801,6 +825,7 @@ async function main() {
       phone: `0899${String(n).padStart(8, '0')}`,
       emergency: ['Keluarga', '0898' + String(n).padStart(8, '0')],
       status: reserved ? 'RESERVED' : 'ACTIVE',
+      propertyId: props[prop],
     });
     await createContract(
       row.id,
@@ -902,7 +927,10 @@ async function main() {
         subjectType: 'Contract',
         subjectId: tenants.nadia.contractId!,
         subjectLabel: 'Nadia Putri · Kamar 302',
-        payload: { firstMonthDiscount: 150_000 },
+        payload: {
+          contractId: tenants.nadia.contractId!,
+          firstMonthDiscount: 150_000,
+        },
         amount: 150_000,
         reason: 'Diskon bulan pertama untuk kontrak 12 bulan.',
         propertyId: props.BGR,
@@ -931,9 +959,9 @@ async function main() {
         number: 'AP-028',
         type: 'BLACKLIST',
         subjectType: 'Tenant',
-        subjectId: tenants.hendra.id,
-        subjectLabel: 'Hendra K. · NIK ···4471',
-        payload: {},
+        subjectId: tenants.rudi.id,
+        subjectLabel: 'Rudi Hartono · NIK ···6620',
+        payload: { tenantId: tenants.rudi.id },
         reason:
           'Merusak fasilitas dan menunggak 3 bulan (2025). Bukti foto dan berita acara terlampir.',
         propertyId: props.CLD,

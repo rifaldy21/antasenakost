@@ -23,6 +23,8 @@ import type { PresignUploadDto } from './dto/presign.dto';
 
 const UPLOAD_TTL_S = 10 * 60; // URL unggah berlaku 10 menit
 const DOWNLOAD_TTL_S = 5 * 60; // URL unduh file privat berlaku 5 menit
+/** Data identitas (NFR-04): aksesnya harus lewat modul tenant agar tercatat di audit. */
+const RESTRICTED_PURPOSES = new Set<string>(['ktp', 'selfie']);
 
 /**
  * Alur unggah (S0-07):
@@ -134,10 +136,24 @@ export class FilesService implements OnModuleInit {
     });
   }
 
-  async downloadUrl(id: string) {
+  /**
+   * @param requesterId diisi oleh endpoint umum GET /files/:id/url. Foto KTP/selfie hanya boleh
+   *   dibuka pengunggahnya di sini; selebihnya lewat GET /tenants/:id/documents/:kind yang dicatat di audit.
+   */
+  async downloadUrl(id: string, requesterId?: string) {
     const file = await this.prisma.file.findUnique({ where: { id } });
     if (!file?.uploadedAt)
       throw new AppException(404, 'NOT_FOUND', 'File tidak ditemukan.');
+    if (
+      requesterId &&
+      RESTRICTED_PURPOSES.has(file.purpose) &&
+      file.uploadedById !== requesterId
+    )
+      throw new AppException(
+        403,
+        'FILE_RESTRICTED',
+        'Foto identitas tenant hanya bisa dibuka dari halaman tenant.',
+      );
     const url = await getSignedUrl(
       this.s3,
       new GetObjectCommand({

@@ -130,6 +130,7 @@ enum ApprovalType {
   BLACKLIST
   PRICE_CHANGE
   INVOICE_CANCELLATION
+  BLACKLIST_BOOKING // booking untuk NIK yang diblacklist (BR-17)
 }
 
 enum ApprovalStatus {
@@ -276,6 +277,7 @@ model Property {
   tickets     Ticket[]
   approvals   ApprovalRequest[]
   auditLogs   AuditLog[]
+  tenants     Tenant[]
 
   @@map("properties")
 }
@@ -412,15 +414,20 @@ model Tenant {
   status          TenantStatus @default(RESERVED)
   blacklistReason String?      @map("blacklist_reason")
   blacklistedAt   DateTime?    @map("blacklisted_at") @db.Timestamptz
+  /// Properti tempat tenant didaftarkan; menentukan siapa yang boleh melihat tenant tanpa kontrak.
+  propertyId      String?      @map("property_id") @db.Uuid
+  createdById     String?      @map("created_by_id") @db.Uuid
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
+  property      Property?      @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   contracts     Contract[]
   tickets       Ticket[]
   refreshTokens RefreshToken[]
   notifications Notification[]
 
   @@index([status])
+  @@index([propertyId])
   @@map("tenants")
 }
 
@@ -438,6 +445,8 @@ model Contract {
   deposit            Int
   bookingFee         Int            @default(0) @map("booking_fee")
   bookingFeePaidAt   DateTime?      @map("booking_fee_paid_at") @db.Timestamptz
+  bookingFeeMethod   PaymentMethod? @map("booking_fee_method")
+  bookingFeeProofId  String?        @map("booking_fee_proof_id") @db.Uuid
   firstMonthDiscount Int            @default(0) @map("first_month_discount")
   dueDay             Int            @map("due_day")
   lateFeePerDay      Int            @map("late_fee_per_day")
@@ -459,7 +468,8 @@ model Contract {
   inspections Inspection[]
   settlement  DepositSettlement?
 
-  // Cek bentrok periode (BR-01) ditambahkan sebagai exclusion constraint di S3-04.
+  // BR-01: exclusion constraint contracts_no_overlap (migrasi 20261211093747_contracts_booking) —
+  // satu kamar tidak boleh punya dua kontrak aktif dengan periode [start_date, end_date) tumpang tindih.
   @@index([roomId, status])
   @@index([tenantId])
   @@index([endDate])
