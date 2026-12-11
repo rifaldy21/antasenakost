@@ -23,6 +23,7 @@ import { FilesService } from '../files/files.service';
 import { PdfService } from '../pdf/pdf.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  addDays,
   cycles,
   cyclesToIssue,
   firstInvoiceLines,
@@ -38,6 +39,7 @@ import {
   nextCycle,
   OPEN_STATUSES,
   periodLabel,
+  periodOf,
   receiptNumber,
   rentLine,
   sumLines,
@@ -133,6 +135,7 @@ const CONTRACT_FOR_BILLING = {
   deposit: true,
   bookingFee: true,
   bookingFeePaidAt: true,
+  renewedFromId: true,
   room: {
     select: {
       id: true,
@@ -196,6 +199,7 @@ export class InvoicesService implements OnModuleInit {
       firstInvoiceLines(first, {
         ...c,
         bookingFeePaid: !!c.bookingFeePaidAt,
+        depositCarried: !!c.renewedFromId,
       }),
       actor,
     );
@@ -228,7 +232,11 @@ export class InvoicesService implements OnModuleInit {
       for (const cycle of cyclesToIssue(this.billingTerms(c), today, lead)) {
         const exists = await this.prisma.invoice.findUnique({
           where: {
-            contractId_period: { contractId: c.id, period: cycle.period },
+            contractId_period_kind: {
+              contractId: c.id,
+              period: cycle.period,
+              kind: 'REGULAR',
+            },
           },
           select: { id: true },
         });
@@ -869,6 +877,103 @@ export class InvoicesService implements OnModuleInit {
 
   // ─── Bantuan bersama (dipakai juga oleh pencatatan meter) ───
 
+  /** Invoice terbuka kontrak (dikunci & dihitung ulang dendanya per hari ini), untuk check-out. */
+  async lockOpenInvoices(tx: Tx, contractId: string, today = jakartaDate()) {
+    const rows = await tx.invoice.findMany({
+      where: { contractId, status: { in: OPEN_STATUSES } },
+      orderBy: { dueDate: 'asc' },
+      select: { id: true },
+    });
+    const out: CalcInvoice[] = [];
+    for (const r of rows)
+      out.push(await this.refresh(tx, await this.lockInvoice(tx, r.id), today));
+    return out;
+  }
+
+  /** S5-05: tunggakan ditutup dengan memotong deposit (metode DEPOSIT). */
+  async payWithDeposit(tx: Tx, inv: CalcInvoice, actor: AuthUser) {
+    const now = new Date();
+    await tx.payment.create({
+      data: {
+        invoiceId: inv.id,
+        method: 'DEPOSIT',
+        amount: inv.total,
+        status: 'APPROVED',
+        verifiedById: actor.id,
+        verifiedAt: now,
+        createdById: actor.id,
+      },
+    });
+    await this.markPaid(tx, inv, now);
+    await this.audit.record(
+      {
+        actor,
+        action: 'Bayar dari deposit',
+        entity: 'Invoice',
+        entityId: inv.id,
+        summary: `${inv.number} · ${rp(inv.total)} dipotong dari deposit saat check-out`,
+        before: { status: inv.status },
+        after: { status: 'PAID', method: 'DEPOSIT' },
+        propertyId: inv.contract.room.propertyId,
+      },
+      tx,
+    );
+  }
+
+  /** Batalkan invoice di dalam transaksi pemanggil (mis. dialihkan ke invoice kekurangan). */
+  cancelInTx(tx: Tx, inv: CalcInvoice, reason: string, actor: AuthUser) {
+    return this.execute(tx, inv, 'INVOICE_CANCELLATION', 0, reason, actor);
+  }
+
+  /** BR-10 / FR-M6-09: invoice kekurangan deposit, jatuh tempo 7 hari setelah check-out. */
+  async createShortfall(
+    tx: Tx,
+    contractId: string,
+    lines: LineInput[],
+    actor: AuthUser,
+  ) {
+    const c = await tx.contract.findUniqueOrThrow({
+      where: { id: contractId },
+      select: CONTRACT_FOR_BILLING,
+    });
+    const today = jakartaDate();
+    const period = periodOf(today);
+    let seq = 1;
+    const base = `${invoiceNumber(c.room.property.code, period, c.room.number)}-KRG`;
+    let number = base;
+    while (
+      await tx.invoice.findUnique({ where: { number }, select: { id: true } })
+    )
+      number = `${base}-${++seq}`;
+    const due = addDays(today, 7);
+    const inv = await tx.invoice.create({
+      data: {
+        number,
+        contractId,
+        period,
+        kind: 'SHORTFALL',
+        issueDate: new Date(today),
+        dueDate: new Date(due),
+        total: sumLines(lines),
+        status: 'UNPAID',
+        lines: { create: lines },
+      },
+    });
+    await this.audit.record(
+      {
+        actor,
+        action: 'Terbitkan invoice kekurangan',
+        entity: 'Invoice',
+        entityId: inv.id,
+        summary: `${number} · ${rp(inv.total)} · jatuh tempo ${due}`,
+        after: { number, total: inv.total, dueDate: due },
+        propertyId: c.room.propertyId,
+      },
+      tx,
+    );
+    return inv;
+  }
+
   /** Hitung ulang denda, status Overdue, dan total satu invoice terbuka. */
   async refresh(tx: Tx, inv: CalcInvoice, today: string): Promise<CalcInvoice> {
     if (!OPEN_STATUSES.includes(inv.status)) return inv;
@@ -883,8 +988,9 @@ export class InvoicesService implements OnModuleInit {
             : jakartaDate(p.verifiedAt),
       }));
     const days = lateDays(due, today, pauses);
+    // Invoice kekurangan deposit tidak didenda: kontraknya sudah selesai.
     const rule = lateFeeRule(
-      inv.contract.lateFeePerDay,
+      inv.kind === 'SHORTFALL' ? 0 : inv.contract.lateFeePerDay,
       inv.contract.room.property.setting,
     );
     const fee = lateFee(days, rule);
@@ -963,7 +1069,13 @@ export class InvoicesService implements OnModuleInit {
     actor: Actor,
   ) {
     const exists = await tx.invoice.findUnique({
-      where: { contractId_period: { contractId: c.id, period: cycle.period } },
+      where: {
+        contractId_period_kind: {
+          contractId: c.id,
+          period: cycle.period,
+          kind: 'REGULAR',
+        },
+      },
       select: { id: true },
     });
     if (exists) return null;

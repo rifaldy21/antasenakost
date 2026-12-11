@@ -22,6 +22,7 @@ import 'dotenv/config';
 import { STAFF_PERMISSIONS, type Permission } from '../src/auth/permissions';
 import {
   cycles,
+  firstInvoiceLines,
   invoiceNumber,
   issueDateOf,
   lateDays,
@@ -38,6 +39,8 @@ import {
 } from '../src/billing/billing-rules';
 import { PiiCipher } from '../src/common/crypto/pii';
 import { jakartaDate } from '../src/common/time/jakarta';
+import { addMonths as addMonthsIso } from '../src/contracts/contract-rules';
+import { randomUUID } from 'node:crypto';
 
 const prisma = new PrismaClient();
 const pii = new PiiCipher(
@@ -382,7 +385,8 @@ const TENANTS: NamedTenant[] = [
     contract: {
       prop: 'BGR',
       room: '203',
-      start: '2025-12-28',
+      // Dijadwalkan check-out hari ini (kontrak 12 bulan yang berakhir hari seed dijalankan).
+      start: addMonthsIso(jakartaDate(), -12),
       months: 12,
       status: 'RUNNING',
     },
@@ -679,6 +683,22 @@ async function main() {
     }
   }
 
+  const today = jakartaDate();
+  /** File "terunggah" tanpa objek di storage (cukup untuk syarat check-in di data contoh). */
+  const seedFile = async (purpose: string) =>
+    (
+      await prisma.file.create({
+        data: {
+          key: `seed/${purpose}/${randomUUID()}.jpg`,
+          originalName: `${purpose}.jpg`,
+          contentType: 'image/jpeg',
+          size: 1000,
+          purpose,
+          uploadedAt: new Date(),
+        },
+      })
+    ).id;
+
   // Tenant & kontrak bernama
   const tenants: Record<
     string,
@@ -691,7 +711,7 @@ async function main() {
     }
   > = {};
   const usedRooms = new Set<string>();
-  const createTenant = (t: {
+  const createTenant = async (t: {
     name: string;
     nik: string;
     phone: string;
@@ -702,6 +722,8 @@ async function main() {
   }) =>
     prisma.tenant.create({
       data: {
+        ktpPhotoId: await seedFile('ktp'),
+        selfiePhotoId: await seedFile('selfie'),
         fullName: t.name,
         nikEncrypted: pii.encrypt(t.nik),
         nikHash: pii.blindIndex(t.nik),
@@ -744,13 +766,15 @@ async function main() {
         monthlyRent: c.rent ?? r.monthly,
         deposit: c.deposit ?? 1_000_000,
         bookingFee: 500_000,
-        bookingFeePaidAt: pending ? null : day(c.start),
+        bookingFeePaidAt: pending
+          ? null
+          : day(c.start < today ? c.start : today),
         bookingFeeMethod: pending ? null : 'TRANSFER',
         firstMonthDiscount: c.discount ?? 0,
         dueDay: c.dueDay ?? 1,
         lateFeePerDay: 50_000,
         status: c.status,
-        signedAt: pending ? null : day(c.start),
+        signedAt: pending ? null : day(c.start < today ? c.start : today),
         createdById: users[prop === 'BGR' ? 'budi' : 'lia'].id,
       },
     });
@@ -780,6 +804,7 @@ async function main() {
 
   // Kamar terisi/reserved lainnya → tenant placeholder
   let n = 0;
+  let firstReservedDone = false;
   for (const [key, r] of Object.entries(rooms)) {
     if (usedRooms.has(key) || !['OCCUPIED', 'RESERVED'].includes(r.status))
       continue;
@@ -794,22 +819,67 @@ async function main() {
       status: reserved ? 'RESERVED' : 'ACTIVE',
       propertyId: props[prop],
     });
-    await createContract(
+    // Booking pertama yang reserved dijadwalkan check-in hari ini (invoice pertama lunas);
+    // yang lain mulai 01-01-2027 dengan invoice pertama belum dibayar.
+    const checkinToday = reserved && !firstReservedDone;
+    if (reserved) firstReservedDone = true;
+    const k = await createContract(
       row.id,
       prop,
       room,
       reserved
-        ? { start: '2027-01-01', months: 6, status: 'ACTIVE' }
+        ? {
+            start: checkinToday ? today : '2027-01-01',
+            months: 6,
+            status: 'ACTIVE',
+          }
         : {
             start: key === 'CLD-104' ? '2026-12-01' : '2026-06-01',
             months: 12,
             status: 'RUNNING',
           },
     );
+    if (reserved) {
+      const [first] = cycles({
+        startDate: k.startDate.toISOString().slice(0, 10),
+        months: k.months,
+        dueDay: k.dueDay,
+      });
+      const lines = firstInvoiceLines(first, {
+        ...k,
+        bookingFeePaid: true,
+      });
+      const total = sumLines(lines);
+      const number = invoiceNumber(prop, first.period, room);
+      await prisma.invoice.create({
+        data: {
+          number,
+          contractId: k.id,
+          period: first.period,
+          issueDate: day(today),
+          dueDate: day(first.dueDate),
+          total,
+          status: checkinToday ? 'PAID' : 'UNPAID',
+          paidAt: checkinToday ? new Date() : undefined,
+          receiptNo: checkinToday ? receiptNumber(number) : undefined,
+          lines: { create: lines },
+          payments: checkinToday
+            ? {
+                create: {
+                  method: 'TRANSFER',
+                  amount: total,
+                  status: 'APPROVED',
+                  verifiedById: users[prop === 'BGR' ? 'budi' : 'lia'].id,
+                  verifiedAt: new Date(),
+                },
+              }
+            : undefined,
+        },
+      });
+    }
   }
 
   // Invoice Desember 2026 + catatan meter + pembayaran
-  const today = jakartaDate();
   const invoiceIds: Record<string, string> = {};
   for (const inv of INVOICES) {
     const t = tenants[inv.tenant];

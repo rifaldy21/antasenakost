@@ -8,7 +8,7 @@ export interface ReceiptPdfData {
   invoiceNo: string;
   period: string;
   paidDate: string;
-  method: 'TRANSFER' | 'CASH';
+  method: 'TRANSFER' | 'CASH' | 'DEPOSIT';
   verifiedBy: string | null;
   tenant: string;
   room: string;
@@ -58,7 +58,11 @@ export function receiptPdf(d: ReceiptPdfData): PdfDocument {
       ['Tanggal bayar', tanggal(d.paidDate)],
       [
         'Metode',
-        d.method === 'CASH' ? 'Tunai' : 'Transfer (bukti diverifikasi)',
+        d.method === 'CASH'
+          ? 'Tunai'
+          : d.method === 'DEPOSIT'
+            ? 'Dipotong dari deposit saat check-out'
+            : 'Transfer (bukti diverifikasi)',
       ],
     ]),
     { text: 'Rincian', style: 'h2' },

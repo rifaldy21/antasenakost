@@ -6,6 +6,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { InspectionsModule } from './inspections/inspections.module';
 import { validateEnv } from './config/env';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     TenantsModule,
     ContractsModule,
     BillingModule,
+    InspectionsModule,
   ],
   controllers: [HealthController],
 })

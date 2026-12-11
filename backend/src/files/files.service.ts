@@ -170,6 +170,35 @@ export class FilesService implements OnModuleInit {
   }
 
   /**
+   * Isi file (untuk disematkan di PDF, mis. foto berita acara). Null bila file tidak ada,
+   * bukan tipe yang diminta, terlalu besar, atau storage tidak menjawab dalam `timeoutMs`.
+   */
+  async readObject(
+    id: string,
+    opts: { types?: string[]; maxBytes?: number; timeoutMs?: number } = {},
+  ): Promise<{ contentType: string; bytes: Buffer } | null> {
+    const file = await this.prisma.file.findUnique({ where: { id } });
+    if (!file?.uploadedAt) return null;
+    if (opts.types && !opts.types.includes(file.contentType)) return null;
+    if (file.size > (opts.maxBytes ?? 5 * 1024 * 1024)) return null;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), opts.timeoutMs ?? 3000);
+    try {
+      const res = await this.s3.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: file.key }),
+        { abortSignal: abort.signal },
+      );
+      if (!res.Body) return null;
+      const bytes = Buffer.from(await res.Body.transformToByteArray());
+      return { contentType: file.contentType, bytes };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Pastikan file yang dilampirkan ke entitas sudah terunggah dan peruntukannya sesuai
    * (mis. foto properti tidak bisa memakai file KTP).
    */

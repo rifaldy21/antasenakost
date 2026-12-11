@@ -32,6 +32,7 @@ import {
   BLOCKING_STATUSES,
   calculateContract,
   CANCELLABLE_STATUSES,
+  CONTRACT_MONTHS,
   CONTRACT_STATUS_LABEL,
   contractNumber,
   contractProblems,
@@ -45,6 +46,7 @@ import type {
   CreateContractDto,
   PayFeeDto,
   PreviewContractDto,
+  RenewContractDto,
   SignedContractDto,
 } from './contracts.dto';
 
@@ -71,6 +73,7 @@ const LIST_SELECT = {
   createdAt: true,
   tenant: { select: { id: true, fullName: true, phone: true } },
   room: { select: { id: true, number: true, property: PROPERTY } },
+  renewal: { select: { id: true, number: true, status: true } },
 } satisfies Prisma.ContractSelect;
 
 const DETAIL_SELECT = {
@@ -102,6 +105,8 @@ const DETAIL_SELECT = {
     },
   },
   createdById: true,
+  renewedFrom: { select: { id: true, number: true, endDate: true } },
+  renewal: { select: { id: true, number: true, status: true } },
 } satisfies Prisma.ContractSelect;
 
 type ListRow = Prisma.ContractGetPayload<{ select: typeof LIST_SELECT }>;
@@ -114,6 +119,7 @@ const termsOf = (c: {
   deposit: number;
   bookingFee: number;
   firstMonthDiscount: number;
+  renewedFromId?: string | null;
 }): ContractTerms => ({
   startDate: dateOnly(c.startDate),
   months: c.months,
@@ -121,6 +127,7 @@ const termsOf = (c: {
   deposit: c.deposit,
   bookingFee: c.bookingFee,
   discount: c.firstMonthDiscount,
+  depositCarried: !!c.renewedFromId,
 });
 
 /**
@@ -523,6 +530,216 @@ export class ContractsService implements OnModuleInit {
     return n;
   }
 
+  // ─── Perpanjangan (S5-06, T-14, Q-07) ───
+
+  /**
+   * Ketentuan perpanjangan (kebijakan sementara sampai Q-07 dijawab): kontrak lanjutan dimulai tepat
+   * di tanggal berakhir kontrak lama (tanpa jeda/tumpang tindih), harga = harga kamar yang berlaku
+   * di tanggal mulai (BR-06: perubahan harga berlaku untuk perpanjangan), deposit dibawa, tanpa
+   * booking fee, jatuh tempo & denda sama dengan kontrak lama.
+   */
+  async renewalTerms(user: AuthUser, id: string) {
+    const c = await this.renewable(this.prisma, user, id);
+    return this.renewalPlan(this.prisma, c);
+  }
+
+  async renew(actor: AuthUser, id: string, dto: RenewContractDto, ip?: string) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.lockContract(tx, id);
+        const c = await this.renewable(tx, actor, id);
+        const plan = await this.renewalPlan(tx, c);
+        const endDate = addMonths(plan.startDate, dto.months);
+        const conflicts = await this.conflicts(
+          tx,
+          c.room.id,
+          plan.startDate,
+          endDate,
+        );
+        if (conflicts.length) throw this.bookedError(c.room.number, conflicts);
+        const number = await this.nextNumber(
+          tx,
+          c.room.property.code,
+          plan.startDate,
+          c.room.number,
+        );
+        const renewal = await tx.contract.create({
+          data: {
+            number,
+            tenantId: c.tenantId,
+            roomId: c.room.id,
+            startDate: new Date(plan.startDate),
+            endDate: new Date(endDate),
+            months: dto.months,
+            monthlyRent: plan.monthlyRent,
+            deposit: plan.deposit,
+            bookingFee: 0,
+            firstMonthDiscount: 0,
+            dueDay: plan.dueDay,
+            lateFeePerDay: plan.lateFeePerDay,
+            status: 'AWAITING_SIGNATURE',
+            renewedFromId: c.id,
+            createdById: actor.id,
+          },
+        });
+        await this.audit.record(
+          {
+            actor,
+            action: 'Perpanjang kontrak',
+            entity: 'Contract',
+            entityId: renewal.id,
+            summary: `${number} · lanjutan ${c.number} · ${dto.months} bulan · ${rp(plan.monthlyRent)}/bulan${dto.note ? ` — ${dto.note}` : ''}`,
+            after: {
+              startDate: plan.startDate,
+              endDate,
+              monthlyRent: plan.monthlyRent,
+              deposit: plan.deposit,
+            },
+            propertyId: c.room.propertyId,
+            ip,
+          },
+          tx,
+        );
+        return this.detail(tx, actor, renewal.id);
+      });
+    } catch (e) {
+      if (isOverlapError(e)) throw this.bookedError();
+      throw e;
+    }
+  }
+
+  /**
+   * Job harian: kontrak lama yang sudah berakhir dan punya perpanjangan aktif diselesaikan,
+   * perpanjangannya berjalan (tanpa check-out/check-in; kamar tetap Occupied).
+   */
+  @Cron('10 0 * * *', { timeZone: JAKARTA_TZ, name: 'roll-renewals' })
+  async rollRenewalsJob() {
+    const n = await this.rollRenewals();
+    if (n) this.logger.log(`${n} kontrak berlanjut ke perpanjangan.`);
+  }
+
+  async rollRenewals(today = jakartaDate()) {
+    const due = await this.prisma.contract.findMany({
+      where: {
+        status: 'RUNNING',
+        endDate: { lte: new Date(today) },
+        renewal: { status: 'ACTIVE' },
+      },
+      select: { id: true },
+    });
+    for (const { id } of due)
+      await this.prisma.$transaction(async (tx) => {
+        const c = await this.lockContract(tx, id);
+        const next = await tx.contract.findUnique({
+          where: { renewedFromId: id },
+        });
+        if (c.status !== 'RUNNING' || next?.status !== 'ACTIVE') return;
+        await tx.contract.update({
+          where: { id },
+          data: { status: 'COMPLETED' },
+        });
+        await tx.contract.update({
+          where: { id: next.id },
+          data: { status: 'RUNNING' },
+        });
+        await this.audit.record(
+          {
+            actor: SYSTEM,
+            action: 'Lanjut ke perpanjangan',
+            entity: 'Contract',
+            entityId: next.id,
+            summary: `${c.number} selesai → ${next.number} berjalan · ${c.tenant.fullName} · Kamar ${c.room.number}`,
+            before: { [c.number]: 'RUNNING', [next.number]: 'ACTIVE' },
+            after: { [c.number]: 'COMPLETED', [next.number]: 'RUNNING' },
+            propertyId: c.room.propertyId,
+          },
+          tx,
+        );
+      });
+    return due.length;
+  }
+
+  /** Dipakai check-out: perpanjangan yang belum ditandatangani ikut dibatalkan. */
+  async cancelRenewalInTx(
+    tx: Tx,
+    renewalId: string,
+    reason: string,
+    actor: AuthUser,
+  ) {
+    const r = await this.lockContract(tx, renewalId);
+    if (CANCELLABLE_STATUSES.includes(r.status))
+      await this.cancelInTx(tx, r, reason, actor);
+  }
+
+  private async renewable(db: Db, user: AuthUser, id: string) {
+    const c = await db.contract.findUnique({
+      where: { id },
+      include: {
+        tenant: { select: { status: true, fullName: true } },
+        room: {
+          select: {
+            id: true,
+            number: true,
+            propertyId: true,
+            monthlyPrice: true,
+            property: { select: { code: true } },
+          },
+        },
+        renewal: { select: { number: true, status: true } },
+      },
+    });
+    if (!c) throw this.notFound();
+    this.assertVisible(user, c.room.propertyId);
+    PropertiesService.assertCan(user, 'booking.create', c.room.propertyId);
+    if (c.status !== 'RUNNING')
+      throw this.stateError(c.status, 'memperpanjang kontrak');
+    if (c.renewal && c.renewal.status !== 'CANCELLED')
+      throw new AppException(
+        409,
+        'ALREADY_RENEWED',
+        `Kontrak sudah diperpanjang (${c.renewal.number}).`,
+      );
+    if (c.tenant.status === 'BLACKLISTED')
+      throw new AppException(
+        409,
+        'TENANT_BLACKLISTED',
+        'Tenant masuk daftar hitam; perpanjangan tidak bisa dibuat.',
+      );
+    return c;
+  }
+
+  private async renewalPlan(
+    db: Db,
+    c: Awaited<ReturnType<ContractsService['renewable']>>,
+  ) {
+    const startDate = dateOnly(c.endDate);
+    const change = await db.priceChange.findFirst({
+      where: {
+        roomId: c.room.id,
+        appliedAt: null,
+        effectiveDate: { lte: new Date(startDate) },
+        OR: [{ approvalId: null }, { approval: { status: 'APPROVED' } }],
+      },
+      orderBy: { effectiveDate: 'desc' },
+    });
+    const monthlyRent = change?.newMonthly ?? c.room.monthlyPrice;
+    return {
+      renewedFrom: { id: c.id, number: c.number, endDate: startDate },
+      startDate,
+      months: CONTRACT_MONTHS,
+      monthlyRent,
+      previousRent: c.monthlyRent,
+      deposit: c.deposit,
+      dueDay: c.dueDay,
+      lateFeePerDay: c.lateFeePerDay,
+      previews: CONTRACT_MONTHS.map((months) => ({
+        months,
+        endDate: addMonths(startDate, months),
+        contractValue: monthlyRent * months,
+      })),
+    };
+  }
+
   // ─── Daftar & detail (S3-08) ───
 
   async list(user: AuthUser, q: ContractQueryDto) {
@@ -736,7 +953,15 @@ export class ContractsService implements OnModuleInit {
   ) {
     await tx.contract.update({
       where: { id: c.id },
-      data: { status: 'CANCELLED', cancelledReason: reason, holdUntil: null },
+      // Perpanjangan yang batal dilepas dari kontrak lama agar bisa diperpanjang ulang.
+      data: {
+        status: 'CANCELLED',
+        cancelledReason: c.renewedFromId
+          ? `${reason} (perpanjangan dari kontrak sebelumnya)`
+          : reason,
+        holdUntil: null,
+        renewedFromId: null,
+      },
     });
     // Pengajuan approval yang masih terbuka untuk kontrak ini tidak relevan lagi.
     await tx.approvalRequest.updateMany({
@@ -994,7 +1219,15 @@ export class ContractsService implements OnModuleInit {
         dueDate: true,
       },
     });
-    const { bookingFeeProofId, signedFileId, tenant, room, ...rest } = c;
+    const {
+      bookingFeeProofId,
+      signedFileId,
+      tenant,
+      room,
+      renewedFrom,
+      renewal,
+      ...rest
+    } = c;
     const today = jakartaDate();
     return {
       ...rest,
@@ -1019,7 +1252,14 @@ export class ContractsService implements OnModuleInit {
         type: room.roomType.name,
       },
       property: room.property,
-      summary: calculateContract(termsOf(c)),
+      summary: calculateContract(
+        termsOf({ ...c, renewedFromId: renewedFrom?.id }),
+      ),
+      renewedFrom: renewedFrom && {
+        id: renewedFrom.id,
+        number: renewedFrom.number,
+      },
+      renewal,
       approval,
       invoices: invoices.map((i) => ({ ...i, dueDate: dateOnly(i.dueDate) })),
       canManage: can(user, 'booking.create', room.property.id),

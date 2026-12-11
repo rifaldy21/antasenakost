@@ -23,6 +23,7 @@ import {
   CreateContractDto,
   PayFeeDto,
   PreviewContractDto,
+  RenewContractDto,
   SignedContractDto,
 } from './contracts.dto';
 import { ContractsService } from './contracts.service';
@@ -127,6 +128,28 @@ export class ContractsController {
     @Req() req: Request,
   ) {
     return this.contracts.uploadSigned(user, id, dto, req.ip);
+  }
+
+  /** S5-06: ketentuan perpanjangan (harga berlaku, deposit dibawa, pilihan durasi). */
+  @Get(':id/renewal')
+  @RequirePerm('booking.create')
+  renewal(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.contracts.renewalTerms(user, id);
+  }
+
+  /** Buat kontrak lanjutan (Menunggu TTD); setelah TTD diunggah menjadi Active. */
+  @Post(':id/renew')
+  @RequirePerm('booking.create')
+  renew(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RenewContractDto,
+    @Req() req: Request,
+  ) {
+    return this.contracts.renew(user, id, dto, req.ip);
   }
 
   @Post(':id/cancel')

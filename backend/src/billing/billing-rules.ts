@@ -261,6 +261,8 @@ export function firstInvoiceLines(
     deposit: number;
     bookingFee: number;
     bookingFeePaid: boolean;
+    /** Perpanjangan: deposit dibawa dari kontrak sebelumnya. */
+    depositCarried?: boolean;
   },
 ): LineInput[] {
   const lines = [rentLine(cycle, c.monthlyRent)];
@@ -270,7 +272,7 @@ export function firstInvoiceLines(
       description: 'Diskon bulan pertama',
       amount: -c.firstMonthDiscount,
     });
-  if (c.deposit > 0)
+  if (c.deposit > 0 && !c.depositCarried)
     lines.push({
       type: 'DEPOSIT',
       description: 'Deposit (dikembalikan saat check-out)',

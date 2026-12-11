@@ -151,3 +151,16 @@ export class CancelContractDto {
   @MaxLength(500)
   reason!: string;
 }
+
+export class RenewContractDto {
+  @ApiProperty({ enum: CONTRACT_MONTHS })
+  @IsIn(CONTRACT_MONTHS, { message: 'Durasi harus 1, 3, 6, atau 12 bulan.' })
+  months!: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}

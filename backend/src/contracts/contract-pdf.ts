@@ -126,7 +126,12 @@ export function contractPdf(d: ContractPdfData): PdfDocument {
       ['Sewa bulanan', rp(s.monthlyRent)],
       ['Diskon bulan pertama', s.discount ? `- ${rp(s.discount)}` : '—'],
       ['Sewa bulan pertama', rp(s.firstMonthRent)],
-      ['Deposit', rp(s.deposit)],
+      [
+        s.depositCarried
+          ? 'Deposit (dibawa dari kontrak sebelumnya)'
+          : 'Deposit',
+        rp(s.deposit),
+      ],
       ['Booking fee (dipotong)', s.bookingFee ? `- ${rp(s.bookingFee)}` : '—'],
       ['Dibayar sebelum check-in', rp(s.payBeforeCheckIn)],
       ['Nilai kontrak', rp(s.contractValue)],

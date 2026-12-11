@@ -57,6 +57,8 @@ export interface ContractTerms {
   deposit: number;
   bookingFee: number;
   discount: number;
+  /** Perpanjangan (S5-06): deposit kontrak lama dibawa, tidak dibayar lagi. */
+  depositCarried?: boolean;
 }
 
 export interface ContractSummary {
@@ -70,7 +72,8 @@ export interface ContractSummary {
   deposit: number;
   bookingFee: number;
   discount: number;
-  /** BR-03: (sewa bulan pertama − diskon) + deposit − booking fee. */
+  depositCarried: boolean;
+  /** BR-03: (sewa bulan pertama − diskon) + deposit − booking fee. Deposit tidak dihitung bila dibawa. */
   payBeforeCheckIn: number;
   /** BR-04: sewa bulanan × durasi − diskon. */
   contractValue: number;
@@ -88,7 +91,9 @@ export function calculateContract(t: ContractTerms): ContractSummary {
     deposit: t.deposit,
     bookingFee: t.bookingFee,
     discount: t.discount,
-    payBeforeCheckIn: firstMonthRent + t.deposit - t.bookingFee,
+    depositCarried: !!t.depositCarried,
+    payBeforeCheckIn:
+      firstMonthRent + (t.depositCarried ? 0 : t.deposit) - t.bookingFee,
     contractValue: t.monthlyRent * t.months - t.discount,
   };
 }

@@ -80,6 +80,12 @@ enum InvoiceLineType {
 enum PaymentMethod {
   TRANSFER
   CASH
+  DEPOSIT // dipotong dari deposit saat check-out (S5-05)
+}
+
+enum InvoiceKind {
+  REGULAR // sewa bulanan / bulan pertama
+  SHORTFALL // kekurangan deposit saat check-out (BR-10)
 }
 
 enum PaymentStatus {
@@ -486,6 +492,7 @@ model Inspection {
   reportFileId   String?        @map("report_file_id") @db.Uuid
   doneById       String         @map("done_by_id") @db.Uuid
   doneAt         DateTime       @map("done_at") @db.Timestamptz
+  note           String?
   idempotencyKey String?        @unique @map("idempotency_key") // sinkron offline (S8-05)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
@@ -511,15 +518,19 @@ model InspectionItem {
 }
 
 model DepositSettlement {
-  contractId         String    @id @map("contract_id") @db.Uuid
+  contractId         String         @id @map("contract_id") @db.Uuid
   deposit            Int
-  damageTotal        Int       @map("damage_total")
-  arrearsTotal       Int       @map("arrears_total")
-  refundAmount       Int       @map("refund_amount") // negatif = kekurangan
-  shortfallInvoiceId String?   @unique @map("shortfall_invoice_id") @db.Uuid
-  approvalId         String?   @unique @map("approval_id") @db.Uuid
-  paidAt             DateTime? @map("paid_at") @db.Timestamptz
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  damageTotal        Int            @map("damage_total")
+  arrearsTotal       Int            @map("arrears_total")
+  creditTotal        Int            @default(0) @map("credit_total") // credit note yang belum terpakai, ikut dikembalikan
+  refundAmount       Int            @map("refund_amount") // negatif = kekurangan
+  shortfallInvoiceId String?        @unique @map("shortfall_invoice_id") @db.Uuid
+  approvalId         String?        @unique @map("approval_id") @db.Uuid
+  paidAt             DateTime?      @map("paid_at") @db.Timestamptz
+  paidById           String?        @map("paid_by_id") @db.Uuid
+  refundMethod       PaymentMethod? @map("refund_method")
+  createdById        String?        @map("created_by_id") @db.Uuid
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
   contract         Contract         @relation(fields: [contractId], references: [id], onDelete: Restrict)
   shortfallInvoice Invoice?         @relation("ShortfallInvoice", fields: [shortfallInvoiceId], references: [id])
@@ -535,6 +546,7 @@ model Invoice {
   number          String        @unique // INV-{KODE}-{YYMM}-{KAMAR}
   contractId      String        @map("contract_id") @db.Uuid
   period          String        @db.VarChar(4) // YYMM
+  kind            InvoiceKind   @default(REGULAR)
   issueDate       DateTime      @map("issue_date") @db.Date
   dueDate         DateTime      @map("due_date") @db.Date
   total           Int // dihitung dari lines, disimpan untuk query & laporan
@@ -554,7 +566,7 @@ model Invoice {
   appliedCredits CreditNote[]       @relation("CreditNoteApplied")
   shortfallOf    DepositSettlement? @relation("ShortfallInvoice")
 
-  @@unique([contractId, period]) // job penerbitan idempoten (S4-01)
+  @@unique([contractId, period, kind]) // job penerbitan idempoten (S4-01)
   @@index([status, dueDate])
   @@map("invoices")
 }

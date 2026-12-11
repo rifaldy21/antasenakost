@@ -64,7 +64,7 @@ export class MetersService {
             dueDay: true,
             tenant: { select: { fullName: true } },
             invoices: {
-              where: { period },
+              where: { period, kind: 'REGULAR' },
               select: { id: true, number: true, status: true },
             },
           },
@@ -233,6 +233,7 @@ export class MetersService {
       const invoice = await tx.invoice.findFirst({
         where: {
           period: dto.period,
+          kind: 'REGULAR',
           contract: { roomId: room.id },
           status: { not: 'CANCELLED' },
         },
