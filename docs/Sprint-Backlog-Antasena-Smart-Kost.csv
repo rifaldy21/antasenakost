@@ -1,0 +1,352 @@
+﻿"ID";"Tipe";"Induk";"Sprint";"Judul";"Area";"Story Point";"Prioritas";"Bergantung pada";"Referensi";"Kriteria penerimaan"
+"S0-01";"Story";"";"Sprint 0";"Finalisasi keputusan bisnis & sign-off dokumen";"";"3";"Must";"";"Q-01–Q-16";"- Semua pertanyaan dengan batas ""Sprint 0"" sudah dijawab, dan sisanya punya tanggal jawaban.
+- Dokumen analisis diperbarui ke v1.1 dan disetujui Owner."
+"S0-01.1";"Task";"S0-01";"Sprint 0";"Workshop keputusan bisnis dengan Owner (Q-01–Q-16)";"BA";"";"Must";"";"";""
+"S0-01.2";"Task";"S0-01";"Sprint 0";"Perbarui dokumen analisis (aturan bisnis, parameter, temuan)";"BA";"";"Must";"";"";""
+"S0-01.3";"Task";"S0-01";"Sprint 0";"Sign-off Owner dan bekukan scope Fase 1";"BA";"";"Must";"";"";""
+"S0-02";"Story";"";"Sprint 0";"Inisialisasi proyek backend NestJS";"";"3";"Must";"";"NFR-02";"- `npm run start:dev` berjalan dan endpoint `/health` merespons.
+- Swagger tersedia di `/docs`."
+"S0-02.1";"Task";"S0-02";"Sprint 0";"Buat proyek NestJS dengan struktur modul per domain";"BE";"";"Must";"";"";""
+"S0-02.2";"Task";"S0-02";"Sprint 0";"Pasang ESLint, Prettier, Husky, dan commitlint";"BE";"";"Must";"";"";""
+"S0-02.3";"Task";"S0-02";"Sprint 0";"Konfigurasi environment (`.env.example`) dan validasi config";"BE";"";"Must";"";"";""
+"S0-02.4";"Task";"S0-02";"Sprint 0";"Pasang Swagger/OpenAPI dan endpoint health check";"BE";"";"Must";"";"";""
+"S0-03";"Story";"";"Sprint 0";"Skema database awal, migrasi & seed";"";"5";"Must";"S0-02";"Analisis bagian 9, T-06";"- Migrasi membuat semua entitas inti (Property s.d. AuditLog). Tenant dan Contract sudah terpisah.
+- Seed memuat data contoh setara `lib/data.ts`: 2 properti, 48 kamar, tenant, dan invoice.
+- Nominal uang disimpan sebagai integer Rupiah, dan waktu disimpan dalam `timestamptz`."
+"S0-03.1";"Task";"S0-03";"Sprint 0";"Finalisasi ERD dan pilih ORM (rekomendasi: Prisma)";"BE";"";"Must";"";"";""
+"S0-03.2";"Task";"S0-03";"Sprint 0";"Tulis migrasi untuk entitas inti beserta indeks dan constraint unik";"BE";"";"Must";"";"";""
+"S0-03.3";"Task";"S0-03";"Sprint 0";"Tulis script seed dari data contoh mockup";"BE";"";"Must";"";"";""
+"S0-03.4";"Task";"S0-03";"Sprint 0";"Review skema terhadap aturan bisnis BR-01, BR-17, BR-23, dan BR-24";"QA";"";"Must";"";"";""
+"S0-04";"Story";"";"Sprint 0";"Infrastruktur, CI/CD & lingkungan staging";"";"5";"Must";"S0-02";"NFR-02, NFR-07";"- Setiap PR menjalankan lint, test, dan build secara otomatis.
+- Merge ke `main` otomatis di-deploy ke staging (HTTPS) di region Jakarta.
+- Backup database harian aktif."
+"S0-04.1";"Task";"S0-04";"Sprint 0";"Docker Compose untuk development (PostgreSQL, MinIO, Mailpit)";"DevOps";"";"Must";"";"";""
+"S0-04.2";"Task";"S0-04";"Sprint 0";"Pipeline GitHub Actions untuk frontend dan backend";"DevOps";"";"Must";"";"";""
+"S0-04.3";"Task";"S0-04";"Sprint 0";"Siapkan staging (app, DB terkelola, object storage, domain + SSL)";"DevOps";"";"Must";"";"";""
+"S0-04.4";"Task";"S0-04";"Sprint 0";"Manajemen secret dan backup DB harian dengan retensi 30 hari";"DevOps";"";"Must";"";"";""
+"S0-05";"Story";"";"Sprint 0";"Konvensi & kontrak API";"";"3";"Must";"S0-02";"Analisis bagian 13";"- Dokumen konvensi disepakati BE dan FE: format error, paginasi, filter, uang, tanggal (WIB), dan versi `/api/v1`."
+"S0-05.1";"Task";"S0-05";"Sprint 0";"Standar format respons dan error, beserta global exception filter";"BE";"";"Must";"";"";""
+"S0-05.2";"Task";"S0-05";"Sprint 0";"Helper paginasi dan filter `?property=`";"BE";"";"Must";"";"";""
+"S0-05.3";"Task";"S0-05";"Sprint 0";"Draft OpenAPI untuk endpoint Sprint 1–2";"BE";"";"Must";"";"";""
+"S0-06";"Story";"";"Sprint 0";"Lapisan API client di frontend";"";"3";"Must";"S0-05";"README ""Langkah menuju produksi""";"- Ada wrapper fetch yang mengirim token, menangani 401/403, dan menampilkan error yang seragam.
+- Tipe DTO di-generate dari OpenAPI.
+- Tersedia komponen loading, kosong, dan error."
+"S0-06.1";"Task";"S0-06";"Sprint 0";"Buat API client dan konfigurasi `NEXT_PUBLIC_API_URL`";"FE";"";"Must";"";"";""
+"S0-06.2";"Task";"S0-06";"Sprint 0";"Generate tipe dari OpenAPI (`openapi-typescript`)";"FE";"";"Must";"";"";""
+"S0-06.3";"Task";"S0-06";"Sprint 0";"Pasang React Query/SWR dan komponen state (loading, kosong, error)";"FE";"";"Must";"";"";""
+"S0-07";"Story";"";"Sprint 0";"Layanan unggah file (object storage)";"";"3";"Must";"S0-04";"NFR-13";"- Unggah memakai signed URL, dengan validasi tipe (gambar/PDF) dan ukuran (maks. 10 MB).
+- Foto dikompres di klien sebelum diunggah.
+- File privat (KTP) hanya bisa diakses lewat URL bertanda tangan yang berumur pendek."
+"S0-07.1";"Task";"S0-07";"Sprint 0";"Endpoint `POST /files/presign` dan pencatatan metadata file";"BE";"";"Must";"";"";""
+"S0-07.2";"Task";"S0-07";"Sprint 0";"Komponen unggah (kamera HP, kompresi, progres)";"FE";"";"Must";"";"";""
+"S0-07.3";"Task";"S0-07";"Sprint 0";"Uji unggah dari Android dan iOS";"QA";"";"Must";"";"";""
+"S1-01";"Story";"";"Sprint 1";"Login pengelola (email + password, JWT)";"";"5";"Must";"S0-03, S0-06";"FR-M1-01, FR-M1-03, FR-M1-04, T-22";"- Login berhasil menerbitkan access token dan refresh token (cookie httpOnly), lalu mengarahkan ke beranda peran.
+- Lima kali gagal dalam 15 menit mengunci sementara login dari IP/akun tersebut.
+- Logout mencabut refresh token. Cookie `role`/`uid` versi demo dihapus."
+"S1-01.1";"Task";"S1-01";"Sprint 1";"Hash password (argon2), `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /me`";"BE";"";"Must";"";"";""
+"S1-01.2";"Task";"S1-01";"Sprint 1";"Rate limiting untuk endpoint auth";"BE";"";"Must";"";"";""
+"S1-01.3";"Task";"S1-01";"Sprint 1";"Hubungkan halaman `/login` ke API. Pemilih akun demo hanya muncul di mode dev";"FE";"";"Must";"";"";""
+"S1-01.4";"Task";"S1-01";"Sprint 1";"`middleware.ts` membaca dan memverifikasi JWT, bukan cookie `role`";"FE";"";"Must";"";"";""
+"S1-01.5";"Task";"S1-01";"Sprint 1";"Skenario login, sesi kedaluwarsa, logout, dan brute force";"QA";"";"Must";"";"";""
+"S1-02";"Story";"";"Sprint 1";"Otorisasi per peran & per properti (guard API)";"";"8";"Must";"S1-01";"FR-M1-10, BR-19, Analisis bagian 10";"- Decorator `@RequirePerm('payment.verify')` mengecek izin terhadap **properti record** yang diakses.
+- Query list otomatis difilter berdasarkan cakupan properti pengguna.
+- Staff Bogor yang mengakses invoice Ciledug mendapat 403."
+"S1-02.1";"Task";"S1-02";"Sprint 1";"Pindahkan definisi peran dan izin (`lib/roles.ts`) ke modul shared backend";"BE";"";"Must";"";"";""
+"S1-02.2";"Task";"S1-02";"Sprint 1";"Buat PermissionGuard dan resolver properti dari parameter atau record";"BE";"";"Must";"";"";""
+"S1-02.3";"Task";"S1-02";"Sprint 1";"Helper scope query (`whereInScope`)";"BE";"";"Must";"";"";""
+"S1-02.4";"Task";"S1-02";"Sprint 1";"`RoleProvider` mengambil peran dan penugasan dari `/me`";"FE";"";"Must";"";"";""
+"S1-02.5";"Task";"S1-02";"Sprint 1";"Test matriks otomatis: peran × izin × properti (e2e)";"QA";"";"Must";"";"";""
+"S1-03";"Story";"";"Sprint 1";"Kelola pengguna pengelola";"";"5";"Must";"S1-02";"FR-M1-05, FR-M1-09";"- Super Admin dapat menambah, mengubah, menonaktifkan, dan mereset password pengguna.
+- Pengguna yang dinonaktifkan tidak bisa login, dan token aktifnya dicabut.
+- Semua perubahan tercatat di audit log."
+"S1-03.1";"Task";"S1-03";"Sprint 1";"CRUD `/users` beserta validasi email unik";"BE";"";"Must";"";"";""
+"S1-03.2";"Task";"S1-03";"Sprint 1";"Undangan/reset password lewat email";"BE";"";"Must";"";"";""
+"S1-03.3";"Task";"S1-03";"Sprint 1";"Tabel pengguna dan form ""Tambah pengguna"" di `/pengaturan`";"FE";"";"Must";"";"";""
+"S1-03.4";"Task";"S1-03";"Sprint 1";"Uji CRUD dan uji pengguna nonaktif";"QA";"";"Must";"";"";""
+"S1-04";"Story";"";"Sprint 1";"Penugasan staff per properti";"";"5";"Must";"S1-03";"FR-M1-06, FR-M1-08";"- Matriks staff × properti × 9 izin tersimpan ke database.
+- Perubahan berlaku setelah token di-refresh (maks. 15 menit) atau saat login ulang."
+"S1-04.1";"Task";"S1-04";"Sprint 1";"`PUT /users/:id/assignments` beserta audit before/after";"BE";"";"Must";"";"";""
+"S1-04.2";"Task";"S1-04";"Sprint 1";"Hubungkan tabel ""Penugasan staff per properti"" ke API";"FE";"";"Must";"";"";""
+"S1-04.3";"Task";"S1-04";"Sprint 1";"Uji izin berbeda di dua properti (kasus Andi)";"QA";"";"Must";"";"";""
+"S1-05";"Story";"";"Sprint 1";"Batas maksimal izin peran Staff";"";"3";"Should";"S1-04";"FR-M1-07, T-08";"- Pemetaan Modul × Aksi ke izin terdokumentasi.
+- Penugasan yang melebihi batas ditolak API dengan pesan yang jelas."
+"S1-05.1";"Task";"S1-05";"Sprint 1";"Definisikan pemetaan Modul × Aksi ke izin dan selesaikan T-08";"BA";"";"Should";"";"";""
+"S1-05.2";"Task";"S1-05";"Sprint 1";"`GET/PUT /roles/staff/ceiling` dan validasinya di penugasan";"BE";"";"Should";"";"";""
+"S1-05.3";"Task";"S1-05";"Sprint 1";"Hubungkan matriks ""Batas maksimal peran Staff""";"FE";"";"Should";"";"";""
+"S1-06";"Story";"";"Sprint 1";"Audit log";"";"5";"Must";"S0-03";"FR-M11-01–05, BR-22";"- Layanan `audit.record()` menyimpan pengguna, peran, aksi, entitas, data sebelum dan sesudah, properti, dan IP.
+- Role database aplikasi tidak memiliki hak UPDATE/DELETE di tabel audit.
+- Halaman `/audit` bisa dicari, difilter tanggal dan properti, dan dicetak."
+"S1-06.1";"Task";"S1-06";"Sprint 1";"Modul audit (service dan interceptor) beserta tabel append-only";"BE";"";"Must";"";"";""
+"S1-06.2";"Task";"S1-06";"Sprint 1";"`GET /audit-logs` dengan pencarian, filter, dan paginasi";"BE";"";"Must";"";"";""
+"S1-06.3";"Task";"S1-06";"Sprint 1";"Hubungkan halaman `/audit` dan tambahkan filter tanggal dan properti";"FE";"";"Must";"";"";""
+"S1-06.4";"Task";"S1-06";"Sprint 1";"Pastikan log tidak bisa diubah lewat API maupun role database aplikasi";"QA";"";"Must";"";"";""
+"S1-07";"Story";"";"Sprint 1";"Kerangka approval (core)";"";"5";"Must";"S1-02";"FR-M10-01–03, FR-M10-06, FR-M10-07, T-05";"- Entitas ApprovalRequest dengan payload JSON, dan registry handler per jenis permintaan (diisi di sprint berikutnya).
+- Pengguna tidak bisa memutuskan permintaannya sendiri.
+- Halaman `/persetujuan` menampilkan permintaan dari API dan bisa menyetujui atau menolak."
+"S1-07.1";"Task";"S1-07";"Sprint 1";"`POST /approvals`, `GET /approvals`, `POST /approvals/:id/decide`";"BE";"";"Must";"";"";""
+"S1-07.2";"Task";"S1-07";"Sprint 1";"Pola handler: `onApproved` dan `onRejected` per jenis, dijalankan dalam transaksi";"BE";"";"Must";"";"";""
+"S1-07.3";"Task";"S1-07";"Sprint 1";"Hubungkan halaman Persetujuan (daftar, catatan, keputusan)";"FE";"";"Must";"";"";""
+"S1-07.4";"Task";"S1-07";"Sprint 1";"Uji larangan menyetujui permintaan sendiri dan uji hak `approve`";"QA";"";"Must";"";"";""
+"S2-01";"Story";"";"Sprint 2";"Daftar & detail properti";"";"3";"Must";"S1-02";"FR-M2-01";"- `/properti` menampilkan properti dalam cakupan pengguna beserta okupansi yang dihitung dari data kamar."
+"S2-01.1";"Task";"S2-01";"Sprint 2";"`GET /properties`, `GET /properties/:id` (termasuk ringkasan okupansi)";"BE";"";"Must";"";"";""
+"S2-01.2";"Task";"S2-01";"Sprint 2";"Hubungkan halaman `/properti`";"FE";"";"Must";"";"";""
+"S2-01.3";"Task";"S2-01";"Sprint 2";"Uji tampilan per peran";"QA";"";"Must";"";"";""
+"S2-02";"Story";"";"Sprint 2";"Tambah properti + kamar otomatis";"";"8";"Must";"S2-01, S2-04";"FR-M2-02–04, FR-M2-08, BR-24";"- Validasinya sama dengan mockup. Kode properti unik dan tidak bisa diubah.
+- Properti, pengaturan, dan N kamar dibuat dalam **satu transaksi**. Bila gagal, semuanya dibatalkan.
+- Foto properti tersimpan di object storage."
+"S2-02.1";"Task";"S2-02";"Sprint 2";"`POST /properties` termasuk pengaturan dan generator nomor kamar (format lantai+urut / urut)";"BE";"";"Must";"";"";""
+"S2-02.2";"Task";"S2-02";"Sprint 2";"Validasi server (DTO) dan audit";"BE";"";"Must";"";"";""
+"S2-02.3";"Task";"S2-02";"Sprint 2";"Hubungkan form `/properti/baru` dan tampilkan error dari server";"FE";"";"Must";"";"";""
+"S2-02.4";"Task";"S2-02";"Sprint 2";"Unggah foto properti";"FE";"";"Must";"";"";""
+"S2-02.5";"Task";"S2-02";"Sprint 2";"Uji batas (20 lantai × 50 kamar), kode duplikat, dan rollback";"QA";"";"Must";"";"";""
+"S2-03";"Story";"";"Sprint 2";"Edit properti & pengaturan per properti";"";"5";"Must";"S2-01";"FR-M2-05, FR-M2-07, P-01–P-09, T-10";"- Semua parameter P-01–P-09 bisa diubah, ditambah field baru: masa tenggang denda, batas denda, ambang refund, dan target pendapatan.
+- Perubahan pengaturan finansial tercatat di audit dengan nilai lama dan baru.
+- Tabel ""Pengaturan default per properti"" menampilkan nilai nyata tiap properti."
+"S2-03.1";"Task";"S2-03";"Sprint 2";"`PATCH /properties/:id`, `GET/PUT /properties/:id/settings`";"BE";"";"Must";"";"";""
+"S2-03.2";"Task";"S2-03";"Sprint 2";"Form edit properti dan dialog ""Ubah pengaturan""";"FE";"";"Must";"";"";""
+"S2-03.3";"Task";"S2-03";"Sprint 2";"Uji perubahan pengaturan dan audit";"QA";"";"Must";"";"";""
+"S2-04";"Story";"";"Sprint 2";"Master tipe kamar";"";"3";"Must";"S0-03";"FR-M3-08";"- Tipe kamar per properti dengan luas dan harga default (Standard, Deluxe, Suite) bisa ditambah dan diubah."
+"S2-04.1";"Task";"S2-04";"Sprint 2";"CRUD `/room-types`";"BE";"";"Must";"";"";""
+"S2-04.2";"Task";"S2-04";"Sprint 2";"Pemilih tipe di form kamar mengambil data dari API";"FE";"";"Must";"";"";""
+"S2-05";"Story";"";"Sprint 2";"Denah kamar & detail kamar";"";"5";"Must";"S2-01";"FR-M3-01, FR-M3-02";"- Denah per lantai dengan warna status dan jumlah per status diambil dari API.
+- Panel detail menampilkan penghuni dari kontrak aktif."
+"S2-05.1";"Task";"S2-05";"Sprint 2";"`GET /properties/:id/rooms` beserta penghuni aktif";"BE";"";"Must";"";"";""
+"S2-05.2";"Task";"S2-05";"Sprint 2";"Hubungkan halaman `/kamar` (tab properti, denah, detail)";"FE";"";"Must";"";"";""
+"S2-05.3";"Task";"S2-05";"Sprint 2";"Uji tampilan HP (grid kamar) dan aksesibilitas tombol kamar";"QA";"";"Must";"";"";""
+"S2-06";"Story";"";"Sprint 2";"Ubah status kamar manual (transisi & riwayat)";"";"5";"Must";"S2-05";"FR-M3-03, BR-08, T-15";"- Alasan wajib diisi, dan hanya transisi yang diizinkan (Analisis 7.1) yang diterima. Contoh: Occupied → Available ditolak.
+- Riwayat status tersimpan, dan perubahan tercatat di audit log."
+"S2-06.1";"Task";"S2-06";"Sprint 2";"`POST /rooms/:id/status` dengan validasi state machine dan tabel RoomStatusHistory";"BE";"";"Must";"";"";""
+"S2-06.2";"Task";"S2-06";"Sprint 2";"Dropdown hanya menampilkan status tujuan yang valid";"FE";"";"Must";"";"";""
+"S2-06.3";"Task";"S2-06";"Sprint 2";"Uji semua transisi valid dan tidak valid";"QA";"";"Must";"";"";""
+"S2-07";"Story";"";"Sprint 2";"Tambah kamar (satu / banyak sekaligus)";"";"5";"Must";"S2-04";"FR-M3-06, FR-M3-07, FR-M3-09, BR-23";"- Mode satu kamar dan banyak sekaligus (maks. 30). Nomor duplikat ditolak, dan lantai harus ≤ jumlah lantai properti.
+- Fasilitas, jenis meter, nomor meter, status awal, dan foto ikut tersimpan."
+"S2-07.1";"Task";"S2-07";"Sprint 2";"`POST /rooms` (single dan bulk) dengan validasi";"BE";"";"Must";"";"";""
+"S2-07.2";"Task";"S2-07";"Sprint 2";"Hubungkan form `/kamar/baru` beserta pratinjau nomor";"FE";"";"Must";"";"";""
+"S2-07.3";"Task";"S2-07";"Sprint 2";"Uji duplikat, batas lantai, dan format nomor `118A`";"QA";"";"Must";"";"";""
+"S2-08";"Story";"";"Sprint 2";"Perubahan harga kamar";"";"3";"Must";"S1-07, S2-05";"FR-M3-05, FR-M3-08, BR-06, BR-07";"- Owner menyimpan harga baru langsung dengan tanggal berlaku. Peran lain membuat ApprovalRequest bertipe ""Perubahan harga"".
+- Kontrak yang sedang berjalan tidak berubah harganya.
+- Harga khusus saat tambah kamar tanpa izin `room.price` otomatis diajukan ke Owner."
+"S2-08.1";"Task";"S2-08";"Sprint 2";"`POST /rooms/:id/price-changes`, handler approval, dan job penerapan pada tanggal berlaku";"BE";"";"Must";"";"";""
+"S2-08.2";"Task";"S2-08";"Sprint 2";"Panel ""Ubah harga / Ajukan perubahan harga""";"FE";"";"Must";"";"";""
+"S2-08.3";"Task";"S2-08";"Sprint 2";"Uji harga baru tidak mengubah kontrak lama";"QA";"";"Must";"";"";""
+"S3-01";"Story";"";"Sprint 3";"Daftar, detail & edit tenant (dengan perlindungan data)";"";"5";"Must";"S1-02";"FR-M4-01, FR-M4-02, FR-M4-06, NFR-04";"- Pencarian (nama, NIK, HP) dan filter status dilakukan di server.
+- NIK dienkripsi di database (dengan kolom hash untuk pencarian) dan ditampilkan tersamar.
+- Akses ke foto KTP tercatat di audit."
+"S3-01.1";"Task";"S3-01";"Sprint 3";"`GET /tenants`, `GET/PATCH /tenants/:id`, enkripsi dan hash NIK";"BE";"";"Must";"";"";""
+"S3-01.2";"Task";"S3-01";"Sprint 3";"Hubungkan halaman `/tenant` (daftar, detail, edit)";"FE";"";"Must";"";"";""
+"S3-01.3";"Task";"S3-01";"Sprint 3";"Uji pencarian NIK dan uji bahwa NIK tidak bocor di respons API";"QA";"";"Must";"";"";""
+"S3-02";"Story";"";"Sprint 3";"Pendaftaran tenant & cek NIK";"";"5";"Must";"S3-01, S0-07";"FR-M4-03, FR-M4-04, BR-17";"- Cek NIK lintas properti: NIK terdaftar → tawarkan data yang ada; NIK blacklist → peringatan merah.
+- Foto KTP (kamera belakang) dan foto diri (kamera depan) tersimpan sebagai file privat."
+"S3-02.1";"Task";"S3-02";"Sprint 3";"`POST /tenants`, `GET /tenants/check-nik`";"BE";"";"Must";"";"";""
+"S3-02.2";"Task";"S3-02";"Sprint 3";"Hubungkan form pendaftaran dengan cek NIK saat mengetik (debounce)";"FE";"";"Must";"";"";""
+"S3-02.3";"Task";"S3-02";"Sprint 3";"Uji di HP: kamera, NIK duplikat, NIK blacklist";"QA";"";"Must";"";"";""
+"S3-03";"Story";"";"Sprint 3";"Blacklist tenant";"";"3";"Must";"S1-07, S3-01";"FR-M4-05, BR-18";"- Owner/Super Admin melakukan blacklist langsung dengan alasan.
+- Staff mengajukan dengan alasan dan lampiran bukti (ApprovalRequest ""Blacklist"")."
+"S3-03.1";"Task";"S3-03";"Sprint 3";"`POST /tenants/:id/blacklist` dan handler approval";"BE";"";"Must";"";"";""
+"S3-03.2";"Task";"S3-03";"Sprint 3";"Tombol ""Blacklist"" / ""Ajukan blacklist"" dengan dialog alasan dan bukti";"FE";"";"Must";"";"";""
+"S3-03.3";"Task";"S3-03";"Sprint 3";"Uji kedua jalur";"QA";"";"Must";"";"";""
+"S3-04";"Story";"";"Sprint 3";"Booking: pilih kamar & cek bentrok";"";"5";"Must";"S2-05, S3-02";"FR-M5-01–04, BR-01";"- Hanya kamar Available di properti dengan izin `booking.create` yang tampil.
+- Constraint database mencegah dua kontrak aktif pada kamar yang sama di periode tumpang tindih, termasuk saat dua staff menyimpan bersamaan."
+"S3-04.1";"Task";"S3-04";"Sprint 3";"`GET /rooms/:id/availability` dan exclusion constraint `tstzrange` di PostgreSQL";"BE";"";"Must";"";"";""
+"S3-04.2";"Task";"S3-04";"Sprint 3";"Langkah 1–2 wizard: pilih kamar dan pilih/daftar tenant";"FE";"";"Must";"";"";""
+"S3-04.3";"Task";"S3-04";"Sprint 3";"Uji booking bersamaan (race condition)";"QA";"";"Must";"";"";""
+"S3-05";"Story";"";"Sprint 3";"Detail kontrak & perhitungan otomatis";"";"5";"Must";"S3-04";"FR-M5-05–07, BR-03–05, T-01, T-13";"- Sewa mengikuti harga kamar. Deposit, denda, dan jatuh tempo default diambil dari pengaturan properti.
+- Ringkasan dihitung server (BR-03, BR-04) dan sama dengan tampilan di layar.
+- Diskon di atas batas membuat kontrak berstatus ""Menunggu Approval""."
+"S3-05.1";"Task";"S3-05";"Sprint 3";"`POST /contracts` (draft) dan layanan kalkulasi kontrak beserta unit test";"BE";"";"Must";"";"";""
+"S3-05.2";"Task";"S3-05";"Sprint 3";"Handler approval ""Diskon"" untuk kontrak";"BE";"";"Must";"";"";""
+"S3-05.3";"Task";"S3-05";"Sprint 3";"Langkah 3 wizard dan ringkasan dari API";"FE";"";"Must";"";"";""
+"S3-05.4";"Task";"S3-05";"Sprint 3";"Uji tabel kasus perhitungan (durasi, diskon, fee, deposit)";"QA";"";"Must";"";"";""
+"S3-06";"Story";"";"Sprint 3";"Hold kamar & booking fee";"";"5";"Must";"S3-05";"FR-M5-08, BR-02, T-12";"- Setelah disimpan, kontrak berstatus Hold dengan `hold_until` (default 24 jam) dan hitung mundur tampil.
+- Booking fee bisa dicatat (transfer atau tunai).
+- Job setiap 5 menit membatalkan hold yang kedaluwarsa, kamar kembali Available, dan perubahan tercatat di audit."
+"S3-06.1";"Task";"S3-06";"Sprint 3";"Status Hold, `POST /contracts/:id/pay-fee`, dan scheduler pembatalan";"BE";"";"Must";"";"";""
+"S3-06.2";"Task";"S3-06";"Sprint 3";"Badge hold beserta hitung mundur dan form pencatatan booking fee";"FE";"";"Must";"";"";""
+"S3-06.3";"Task";"S3-06";"Sprint 3";"Uji hold kedaluwarsa (dengan waktu dipercepat)";"QA";"";"Must";"";"";""
+"S3-07";"Story";"";"Sprint 3";"PDF kontrak & aktivasi kontrak";"";"5";"Must";"S3-06";"FR-M5-09, FR-M5-10";"- PDF kontrak dibuat dari template resmi (data tenant, kamar, periode, biaya, tata tertib).
+- Setelah file bertanda tangan diunggah: kontrak menjadi Active dan kamar menjadi Reserved.
+- Layanan PDF bisa dipakai ulang untuk kuitansi dan berita acara."
+"S3-07.1";"Task";"S3-07";"Sprint 3";"Layanan PDF bersama (rekomendasi: Playwright/Chromium headless atau pdfmake)";"BE";"";"Must";"";"";""
+"S3-07.2";"Task";"S3-07";"Sprint 3";"Template kontrak resmi disetujui Owner";"BA";"";"Must";"";"";""
+"S3-07.3";"Task";"S3-07";"Sprint 3";"`GET /contracts/:id/pdf`, `POST /contracts/:id/signed`";"BE";"";"Must";"";"";""
+"S3-07.4";"Task";"S3-07";"Sprint 3";"Langkah 4 wizard: unduh PDF dan unggah hasil tanda tangan";"FE";"";"Must";"";"";""
+"S3-08";"Story";"";"Sprint 3";"Daftar kontrak & kontrak akan habis";"";"3";"Must";"S3-07";"FR-M5-11, FR-M5-12";"- Owner melihat daftar kontrak (mode lihat).
+- Panel ""Kontrak habis ≤ 30 hari"" diambil dari API."
+"S3-08.1";"Task";"S3-08";"Sprint 3";"`GET /contracts?expiring=30&property=`";"BE";"";"Must";"";"";""
+"S3-08.2";"Task";"S3-08";"Sprint 3";"Hubungkan tampilan ""Kontrak"" dan panel kontrak akan habis";"FE";"";"Must";"";"";""
+"S4-01";"Story";"";"Sprint 4";"Generator invoice otomatis & invoice pertama";"";"8";"Must";"S3-07, S4-02";"FR-M7-01–03, BR-12, Q-14, Q-16";"- Saat kontrak aktif, invoice pertama terbit (sewa bulan pertama − diskon + deposit − booking fee).
+- Job harian menerbitkan invoice H-n untuk setiap kontrak berjalan, dengan nomor `INV-{KODE}-{YYMM}-{KAMAR}`.
+- Job bersifat idempoten: dijalankan dua kali tidak membuat invoice ganda."
+"S4-01.1";"Task";"S4-01";"Sprint 4";"Entitas Invoice dan InvoiceLine beserta penomoran";"BE";"";"Must";"";"";""
+"S4-01.2";"Task";"S4-01";"Sprint 4";"Job penerbitan harian (idempoten) dan invoice pertama dari kontrak";"BE";"";"Must";"";"";""
+"S4-01.3";"Task";"S4-01";"Sprint 4";"Unit test perhitungan total";"BE";"";"Must";"";"";""
+"S4-01.4";"Task";"S4-01";"Sprint 4";"Uji pergantian bulan, jatuh tempo tanggal 1 dan 10, serta kontrak yang berakhir di tengah bulan";"QA";"";"Must";"";"";""
+"S4-02";"Story";"";"Sprint 4";"Pencatatan meter listrik & air";"";"5";"Must";"S2-07";"T-03, Q-05";"- Staff mencatat angka meter akhir per kamar per periode, dengan foto meter.
+- Tagihan dihitung dari selisih kWh × tarif properti. Kamar token prabayar atau ""termasuk sewa"" dilewati.
+- Ada daftar kamar yang meternya belum dicatat menjelang tanggal terbit invoice."
+"S4-02.1";"Task";"S4-02";"Sprint 4";"`POST /meter-readings` dan perhitungan tagihan listrik/air";"BE";"";"Must";"";"";""
+"S4-02.2";"Task";"S4-02";"Sprint 4";"Layar input meter massal per lantai (ramah HP)";"FE";"";"Must";"";"";""
+"S4-02.3";"Task";"S4-02";"Sprint 4";"Uji meter mundur (ditolak) dan kamar tanpa meter";"QA";"";"Must";"";"";""
+"S4-03";"Story";"";"Sprint 4";"Daftar & detail invoice";"";"3";"Must";"S4-01";"FR-M7-04, FR-M7-13, FR-M7-14";"- Tab status beserta jumlahnya dan rincian komponen diambil dari API.
+- Owner dalam mode lihat. Jadwal terbit invoice berikutnya ditampilkan."
+"S4-03.1";"Task";"S4-03";"Sprint 4";"`GET /invoices`, `GET /invoices/:id`";"BE";"";"Must";"";"";""
+"S4-03.2";"Task";"S4-03";"Sprint 4";"Hubungkan halaman `/tagihan`";"FE";"";"Must";"";"";""
+"S4-04";"Story";"";"Sprint 4";"Verifikasi bukti transfer & pembayaran tunai";"";"5";"Must";"S4-03";"FR-M7-05–07, BR-15, T-16";"- Bukti transfer (dari staff atas nama tenant) membuat Payment berstatus PENDING dan invoice menjadi Pending.
+- Setujui → Paid. Tolak wajib beralasan, dan status kembali ke Unpaid atau Overdue sesuai tanggal.
+- Pembayaran tunai langsung Paid dengan metode Tunai."
+"S4-04.1";"Task";"S4-04";"Sprint 4";"`POST /invoices/:id/payments`, `POST /payments/:id/approve|reject`";"BE";"";"Must";"";"";""
+"S4-04.2";"Task";"S4-04";"Sprint 4";"Panel verifikasi (pratinjau bukti, alasan tolak) dan pencatatan tunai";"FE";"";"Must";"";"";""
+"S4-04.3";"Task";"S4-04";"Sprint 4";"Uji tolak setelah jatuh tempo (status harus Overdue)";"QA";"";"Must";"";"";""
+"S4-05";"Story";"";"Sprint 4";"Overdue & denda harian";"";"5";"Must";"S4-01";"FR-M7-10, BR-13, T-02, Q-01";"- Job harian (00.05 WIB) menandai Overdue dan menghitung denda sesuai rumus resmi (masa tenggang, batas maksimal).
+- Denda berhenti bertambah saat bukti Pending dan dilanjutkan bila bukti ditolak."
+"S4-05.1";"Task";"S4-05";"Sprint 4";"Layanan kalkulasi denda beserta unit test tabel kasus";"BE";"";"Must";"";"";""
+"S4-05.2";"Task";"S4-05";"Sprint 4";"Job Overdue harian (idempoten)";"BE";"";"Must";"";"";""
+"S4-05.3";"Task";"S4-05";"Sprint 4";"Verifikasi kasus Dimas (9 hari), Sari (4 hari), dan Andi Saputra";"QA";"";"Must";"";"";""
+"S4-06";"Story";"";"Sprint 4";"Kuitansi PDF";"";"2";"Must";"S3-07, S4-04";"FR-M7-12";"- Kuitansi bernomor dibuat otomatis saat invoice Paid dan bisa dicetak atau diunduh."
+"S4-06.1";"Task";"S4-06";"Sprint 4";"Template kuitansi dan `GET /invoices/:id/receipt`";"BE";"";"Must";"";"";""
+"S4-06.2";"Task";"S4-06";"Sprint 4";"Tombol ""Cetak kuitansi""";"FE";"";"Must";"";"";""
+"S4-07";"Story";"";"Sprint 4";"Pembatalan invoice, hapus denda & diskon invoice";"";"5";"Must";"S1-07, S4-03";"FR-M7-08, FR-M7-11, BR-16";"- Super Admin membatalkan langsung. Staff mengajukan (ApprovalRequest ""Pembatalan invoice"").
+- ""Hapus denda"" yang disetujui mengurangi denda invoice sesuai nominal."
+"S4-07.1";"Task";"S4-07";"Sprint 4";"`POST /invoices/:id/cancel` dan handler approval (Pembatalan, Hapus denda, Diskon)";"BE";"";"Must";"";"";""
+"S4-07.2";"Task";"S4-07";"Sprint 4";"Tombol ""Batalkan"", ""Ajukan batal"", dan ""Ajukan hapus denda"" dengan alasan";"FE";"";"Must";"";"";""
+"S4-07.3";"Task";"S4-07";"Sprint 4";"Uji eksekusi setelah approval";"QA";"";"Must";"";"";""
+"S4-08";"Story";"";"Sprint 4";"Credit note";"";"3";"Must";"S4-04";"FR-M7-09, BR-14";"- Invoice Paid tidak bisa diedit (API menolak). Koreksi dibuat sebagai credit note yang mengurangi invoice berikutnya atau menjadi refund."
+"S4-08.1";"Task";"S4-08";"Sprint 4";"`POST /invoices/:id/credit-notes` dan penerapannya ke invoice berikutnya";"BE";"";"Must";"";"";""
+"S4-08.2";"Task";"S4-08";"Sprint 4";"Dialog ""Buat credit note""";"FE";"";"Must";"";"";""
+"S5-01";"Story";"";"Sprint 5";"Jadwal check-in & check-out hari ini";"";"3";"Must";"S3-07";"FR-M6-01, T-11";"- Daftar check-in (kontrak Active yang mulai hari ini) dan check-out (kontrak yang berakhir) per properti."
+"S5-01.1";"Task";"S5-01";"Sprint 5";"`GET /inspections/today?property=`";"BE";"";"Must";"";"";""
+"S5-01.2";"Task";"S5-01";"Sprint 5";"Daftar jadwal di `/checkin`, menggantikan tab dengan data tetap";"FE";"";"Must";"";"";""
+"S5-02";"Story";"";"Sprint 5";"Check-in (checklist, foto, syarat)";"";"8";"Must";"S5-01, S4-04";"FR-M6-02–05, BR-09";"- Item checklist diambil dari fasilitas kamar. Minimal 3 foto.
+- Syarat dicek server: kontrak Active, invoice pertama (deposit) Paid, KTP lengkap.
+- Hasilnya: kamar Occupied dan tenant Active, dalam satu transaksi."
+"S5-02.1";"Task";"S5-02";"Sprint 5";"`POST /contracts/:id/checkin` beserta validasi syarat";"BE";"";"Must";"";"";""
+"S5-02.2";"Task";"S5-02";"Sprint 5";"Form checklist, unggah banyak foto dari kamera, dan daftar syarat dari API";"FE";"";"Must";"";"";""
+"S5-02.3";"Task";"S5-02";"Sprint 5";"Uji syarat belum terpenuhi (deposit belum lunas) dan foto kurang dari 3";"QA";"";"Must";"";"";""
+"S5-03";"Story";"";"Sprint 5";"Berita acara check-in (PDF)";"";"2";"Must";"S5-02";"FR-M6-05";"- PDF berita acara berisi checklist dan foto tersimpan dan bisa diunduh staff serta tenant."
+"S5-03.1";"Task";"S5-03";"Sprint 5";"Template berita acara memakai layanan PDF";"BE";"";"Must";"";"";""
+"S5-04";"Story";"";"Sprint 5";"Check-out: inspeksi & kalkulator refund";"";"8";"Must";"S5-02";"FR-M6-07, FR-M6-08, BR-10";"- Inspeksi per item menampilkan kondisi saat check-in, dan biaya kerusakan diisi per item.
+- Tunggakan diambil otomatis dari invoice yang belum Paid.
+- `checkout/preview` mengembalikan perhitungan refund yang sama dengan tampilan."
+"S5-04.1";"Task";"S5-04";"Sprint 5";"`POST /contracts/:id/checkout/preview` dan layanan kalkulasi beserta unit test";"BE";"";"Must";"";"";""
+"S5-04.2";"Task";"S5-04";"Sprint 5";"Form inspeksi dan panel perhitungan dari API";"FE";"";"Must";"";"";""
+"S5-04.3";"Task";"S5-04";"Sprint 5";"Uji refund positif, nol, dan negatif";"QA";"";"Must";"";"";""
+"S5-05";"Story";"";"Sprint 5";"Penyelesaian deposit";"";"5";"Must";"S5-04, S4-01";"FR-M6-09–11, BR-11, T-04, Q-03";"- Refund di atas ambang memerlukan approval ""Refund deposit"" sebelum dibayar.
+- Hasil negatif menerbitkan invoice kekurangan.
+- Hasilnya: tenant Checked_out, kamar Cleaning, kontrak Selesai."
+"S5-05.1";"Task";"S5-05";"Sprint 5";"`POST /contracts/:id/checkout`, DepositSettlement, dan handler approval refund";"BE";"";"Must";"";"";""
+"S5-05.2";"Task";"S5-05";"Sprint 5";"Konfirmasi check-out dan status refund";"FE";"";"Must";"";"";""
+"S5-05.3";"Task";"S5-05";"Sprint 5";"Uji end-to-end dari booking sampai check-out";"QA";"";"Must";"";"";""
+"S5-06";"Story";"";"Sprint 5";"Perpanjangan kontrak (sisi staff)";"";"5";"Must";"S3-08";"FR-M5-11, T-14, Q-07";"- Tombol ""Perpanjang"" membuat kontrak lanjutan sesuai kebijakan (harga, deposit dibawa, dokumen).
+- Tidak ada jeda atau tumpang tindih periode, dan invoice berlanjut tanpa putus."
+"S5-06.1";"Task";"S5-06";"Sprint 5";"`POST /contracts/:id/renew` (`renewed_from_id`)";"BE";"";"Must";"";"";""
+"S5-06.2";"Task";"S5-06";"Sprint 5";"Dialog perpanjangan dari panel kontrak akan habis";"FE";"";"Must";"";"";""
+"S5-06.3";"Task";"S5-06";"Sprint 5";"Uji kesinambungan invoice setelah perpanjangan";"QA";"";"Must";"";"";""
+"S6-01";"Story";"";"Sprint 6";"Persetujuan lengkap";"";"5";"Must";"S1-07, S5-05";"FR-M10-01–07";"- Keenam jenis permintaan dieksekusi otomatis setelah disetujui.
+- Tab Menunggu / Riwayat, lampiran bukti terlihat, dan badge jumlah di menu diambil dari API."
+"S6-01.1";"Task";"S6-01";"Sprint 6";"Endpoint jumlah approval yang menunggu dan filter riwayat";"BE";"";"Must";"";"";""
+"S6-01.2";"Task";"S6-01";"Sprint 6";"Tab riwayat, lampiran, dan badge menu dinamis (menggantikan angka tetap di `roles.ts`)";"FE";"";"Must";"";"";""
+"S6-01.3";"Task";"S6-01";"Sprint 6";"Regresi eksekusi keenam jenis approval";"QA";"";"Must";"";"";""
+"S6-02";"Story";"";"Sprint 6";"Dashboard Owner / Super Admin";"";"5";"Must";"S4-04";"FR-M8-01–05, FR-M8-07, FR-M8-08";"- KPI okupansi, approval, tunggakan, dan kamar per status, grafik pendapatan 6 bulan dari invoice Paid, serta cincin target dari pengaturan properti.
+- Semua angka mengikuti filter properti."
+"S6-02.1";"Task";"S6-02";"Sprint 6";"`GET /dashboard?property=` (agregasi dengan query yang efisien)";"BE";"";"Must";"";"";""
+"S6-02.2";"Task";"S6-02";"Sprint 6";"Hubungkan halaman dashboard";"FE";"";"Must";"";"";""
+"S6-02.3";"Task";"S6-02";"Sprint 6";"Cocokkan angka dashboard dengan laporan";"QA";"";"Must";"";"";""
+"S6-03";"Story";"";"Sprint 6";"Dashboard Staff (tugas hari ini)";"";"3";"Must";"S5-01";"FR-M8-06";"- Agenda berasal dari jadwal check-in/out, bukti menunggu verifikasi, dan kamar yang perlu perhatian."
+"S6-03.1";"Task";"S6-03";"Sprint 6";"Endpoint agenda staff";"BE";"";"Must";"";"";""
+"S6-03.2";"Task";"S6-03";"Sprint 6";"Hubungkan tampilan ""Tugas hari ini""";"FE";"";"Must";"";"";""
+"S6-04";"Story";"";"Sprint 6";"Laporan dengan periode & filter properti";"";"8";"Must";"S4-04";"FR-M9-01–03, FR-M9-06, FR-M9-07, T-09";"- Laporan pendapatan per komponen, okupansi (termasuk historis per bulan), dan tunggakan dengan aging (1–7, 8–30, 31–60, > 60 hari).
+- Filter periode dan properti tersedia. Laporan pendapatan hanya untuk `report.revenue`."
+"S6-04.1";"Task";"S6-04";"Sprint 6";"`GET /reports/revenue|occupancy|aging`";"BE";"";"Must";"";"";""
+"S6-04.2";"Task";"S6-04";"Sprint 6";"Snapshot okupansi harian (untuk laporan historis)";"BE";"";"Must";"";"";""
+"S6-04.3";"Task";"S6-04";"Sprint 6";"Hubungkan halaman `/laporan` dan tambahkan pemilih periode";"FE";"";"Must";"";"";""
+"S6-04.4";"Task";"S6-04";"Sprint 6";"Rekonsiliasi angka laporan dengan data invoice";"QA";"";"Must";"";"";""
+"S6-05";"Story";"";"Sprint 6";"Ekspor CSV & PDF";"";"3";"Must";"S6-04";"FR-M9-04, FR-M9-05, NFR-14";"- CSV dengan pemisah `;` dan BOM UTF-8 terbuka benar di Excel. PDF laporan memakai kop Antasena."
+"S6-05.1";"Task";"S6-05";"Sprint 6";"`GET /reports/:type/export?format=csv|pdf`";"BE";"";"Must";"";"";""
+"S6-05.2";"Task";"S6-05";"Sprint 6";"Tombol ""Ekspor Excel"" dan ""Cetak / PDF"" memakai endpoint server";"FE";"";"Must";"";"";""
+"S6-06";"Story";"";"Sprint 6";"Pencarian global";"";"3";"Should";"S4-03";"T-17";"- Kolom cari di topbar menemukan kamar, tenant, dan invoice dalam cakupan pengguna."
+"S6-06.1";"Task";"S6-06";"Sprint 6";"`GET /search?q=`";"BE";"";"Should";"";"";""
+"S6-06.2";"Task";"S6-06";"Sprint 6";"Dropdown hasil pencarian dengan navigasi keyboard";"FE";"";"Should";"";"";""
+"S6-07";"Story";"";"Sprint 6";"UAT Fase 1 & perbaikan bug";"";"5";"Must";"S6-01–S6-05";"Analisis bagian 16";"- Skenario UAT dijalankan Owner dan 2 staff. Tidak ada bug kritis atau tinggi yang tersisa."
+"S6-07.1";"Task";"S6-07";"Sprint 6";"Susun skenario UAT per peran";"QA";"";"Must";"";"";""
+"S6-07.2";"Task";"S6-07";"Sprint 6";"Fasilitasi sesi UAT dan catat temuan";"BA";"";"Must";"";"";""
+"S6-07.3";"Task";"S6-07";"Sprint 6";"Perbaiki bug hasil UAT (backend)";"BE";"";"Must";"";"";""
+"S6-07.4";"Task";"S6-07";"Sprint 6";"Perbaiki bug hasil UAT (frontend)";"FE";"";"Must";"";"";""
+"S6-08";"Story";"";"Sprint 6";"Persiapan go-live: migrasi data & pelatihan";"";"5";"Must";"S6-07";"—";"- Data nyata (properti, kamar, tenant aktif, kontrak berjalan, saldo tunggakan) termigrasi dan diverifikasi.
+- Staff dan Owner sudah dilatih, panduan singkat tersedia, dan lingkungan produksi siap."
+"S6-08.1";"Task";"S6-08";"Sprint 6";"Template Excel pengumpulan data dari pengelola";"BA";"";"Must";"";"";""
+"S6-08.2";"Task";"S6-08";"Sprint 6";"Script impor dan validasi data";"BE";"";"Must";"";"";""
+"S6-08.3";"Task";"S6-08";"Sprint 6";"Siapkan produksi, monitoring, alert, dan rencana rollback";"DevOps";"";"Must";"";"";""
+"S6-08.4";"Task";"S6-08";"Sprint 6";"Pelatihan dan panduan pengguna (staff, Owner)";"BA";"";"Must";"";"";""
+"S7-01";"Story";"";"Sprint 7";"Login tenant dengan OTP WhatsApp";"";"5";"Must";"S7-02";"FR-M1-02, Q-10";"- OTP 6 digit berlaku 5 menit, maksimal 3 kali kirim ulang per jam, dan nomor harus milik tenant dengan kontrak aktif."
+"S7-01.1";"Task";"S7-01";"Sprint 7";"`POST /auth/otp/request`, `/auth/otp/verify` beserta rate limit";"BE";"";"Must";"";"";""
+"S7-01.2";"Task";"S7-01";"Sprint 7";"Alur login tenant di `/login`";"FE";"";"Must";"";"";""
+"S7-01.3";"Task";"S7-01";"Sprint 7";"Uji OTP kedaluwarsa, salah, dan spam";"QA";"";"Must";"";"";""
+"S7-02";"Story";"";"Sprint 7";"Integrasi WhatsApp gateway";"";"5";"Must";"S0-01";"Analisis bagian 12";"- Layanan notifikasi berbasis antrian dengan retry, template pesan disetujui, dan log pengiriman tersimpan."
+"S7-02.1";"Task";"S7-02";"Sprint 7";"Daftarkan template pesan WhatsApp (OTP, invoice, verifikasi, tiket)";"BA";"";"Must";"";"";""
+"S7-02.2";"Task";"S7-02";"Sprint 7";"Modul notifikasi (queue BullMQ/Redis) dan adapter penyedia WA";"BE";"";"Must";"";"";""
+"S7-02.3";"Task";"S7-02";"Sprint 7";"Redis dan secret penyedia WA";"DevOps";"";"Must";"";"";""
+"S7-03";"Story";"";"Sprint 7";"Portal: beranda & kontrak";"";"3";"Must";"S7-01";"FR-M13-01, FR-M13-04, FR-M13-07";"- Data di `/portal` dan `/portal/kontrak` milik tenant yang login, dan PDF kontrak bisa diunduh.
+- Tenant tidak bisa mengakses data tenant lain (diuji)."
+"S7-03.1";"Task";"S7-03";"Sprint 7";"`GET /portal/me`, `GET /portal/contract`";"BE";"";"Must";"";"";""
+"S7-03.2";"Task";"S7-03";"Sprint 7";"Hubungkan beranda portal dan halaman kontrak";"FE";"";"Must";"";"";""
+"S7-04";"Story";"";"Sprint 7";"Portal: tagihan & unggah bukti";"";"5";"Must";"S7-03, S4-04";"FR-M13-02, FR-M13-03, T-24";"- Instruksi transfer memakai rekening dari pengaturan properti.
+- Unggah bukti → Pending, dan staff mendapat notifikasi. Kuitansi bisa diunduh."
+"S7-04.1";"Task";"S7-04";"Sprint 7";"`GET /portal/invoices`, `POST /portal/invoices/:id/proof`";"BE";"";"Must";"";"";""
+"S7-04.2";"Task";"S7-04";"Sprint 7";"Hubungkan halaman `/portal/tagihan`";"FE";"";"Must";"";"";""
+"S7-04.3";"Task";"S7-04";"Sprint 7";"Uji alur tenant bayar sampai staff verifikasi";"QA";"";"Must";"";"";""
+"S7-05";"Story";"";"Sprint 7";"Portal: ajukan perpanjangan";"";"2";"Should";"S5-06, S7-03";"FR-M5-13";"- Pengajuan masuk ke staff properti dan tampil di panel kontrak akan habis."
+"S7-05.1";"Task";"S7-05";"Sprint 7";"`POST /portal/contract/renewal`";"BE";"";"Should";"";"";""
+"S7-05.2";"Task";"S7-05";"Sprint 7";"Tombol ""Ajukan perpanjangan"" dan statusnya";"FE";"";"Should";"";"";""
+"S7-06";"Story";"";"Sprint 7";"Web Push & notifikasi in-app";"";"8";"Should";"S7-02";"FR-PWA-04, T-17, Analisis bagian 12";"- Ikon lonceng menampilkan notifikasi nyata (jumlah belum dibaca, tandai sudah dibaca).
+- Push terkirim untuk peristiwa di matriks notifikasi (bukti masuk, approval baru, tiket baru).
+- Pengguna bisa mengizinkan atau menolak push di perangkatnya."
+"S7-06.1";"Task";"S7-06";"Sprint 7";"Kunci VAPID, `POST /push/subscribe`, dan pengiriman push";"BE";"";"Should";"";"";""
+"S7-06.2";"Task";"S7-06";"Sprint 7";"`GET /notifications`, `POST /notifications/:id/read`";"BE";"";"Should";"";"";""
+"S7-06.3";"Task";"S7-06";"Sprint 7";"Handler push di service worker dan panel notifikasi (lonceng)";"FE";"";"Should";"";"";""
+"S7-06.4";"Task";"S7-06";"Sprint 7";"Uji push di Android, desktop, dan iOS (PWA terpasang)";"QA";"";"Should";"";"";""
+"S7-07";"Story";"";"Sprint 7";"Notifikasi tagihan terjadwal";"";"3";"Must";"S7-02, S4-05";"Analisis bagian 12";"- WA terkirim ke tenant saat invoice terbit, H-1 jatuh tempo, saat Overdue, dan saat bukti disetujui atau ditolak."
+"S7-07.1";"Task";"S7-07";"Sprint 7";"Pemicu notifikasi di job invoice, denda, dan verifikasi";"BE";"";"Must";"";"";""
+"S7-07.2";"Task";"S7-07";"Sprint 7";"Uji isi pesan dan waktu kirim";"QA";"";"Must";"";"";""
+"S8-01";"Story";"";"Sprint 8";"Tiket: API & laporan dari portal";"";"5";"Must";"S7-03";"FR-M12-01–03";"- `localStorage` di `lib/tickets.ts` diganti API. Kategori, urgensi, kunjungan, izin masuk, dan foto/video tersimpan.
+- `sla_due_at` dihitung dari urgensi, dan staff dengan `ticket.handle` menerima notifikasi."
+"S8-01.1";"Task";"S8-01";"Sprint 8";"`POST/GET /portal/tickets`, entitas Ticket dan TicketUpdate";"BE";"";"Must";"";"";""
+"S8-01.2";"Task";"S8-01";"Sprint 8";"Hubungkan `/portal/laporan`";"FE";"";"Must";"";"";""
+"S8-01.3";"Task";"S8-01";"Sprint 8";"Uji laporan dengan lampiran video";"QA";"";"Must";"";"";""
+"S8-02";"Story";"";"Sprint 8";"Tiket: penanganan staff";"";"5";"Must";"S8-01";"FR-M12-04–07, FR-M12-09, BR-20";"- Penugasan hanya ke staff yang punya `ticket.handle` di properti tiket.
+- Catatan staff terlihat oleh tenant, dan timeline lengkap. KPI di halaman keluhan diambil dari API."
+"S8-02.1";"Task";"S8-02";"Sprint 8";"`GET /tickets`, `PATCH /tickets/:id`, `POST /tickets/:id/updates`";"BE";"";"Must";"";"";""
+"S8-02.2";"Task";"S8-02";"Sprint 8";"Hubungkan halaman `/keluhan` dan ringkasan di dashboard";"FE";"";"Must";"";"";""
+"S8-02.3";"Task";"S8-02";"Sprint 8";"Uji alur tenant → staff → tenant";"QA";"";"Must";"";"";""
+"S8-03";"Story";"";"Sprint 8";"Tiket: rating, buka kembali & tutup otomatis";"";"3";"Must";"S8-02";"FR-M12-08, BR-21, T-20, Q-15";"- Rating 1–5 menutup tiket, dan ""Masih bermasalah"" mengembalikan status ke Diproses.
+- Tiket Selesai tanpa respons tertutup otomatis setelah N hari."
+"S8-03.1";"Task";"S8-03";"Sprint 8";"`POST /tickets/:id/rating|reopen` dan job tutup otomatis";"BE";"";"Must";"";"";""
+"S8-03.2";"Task";"S8-03";"Sprint 8";"Hubungkan rating dan tombol buka kembali di portal";"FE";"";"Must";"";"";""
+"S8-04";"Story";"";"Sprint 8";"SLA, eskalasi & tautan ke status kamar";"";"5";"Should";"S8-02, S2-06";"FR-M12-10, FR-M12-11, T-19";"- Tiket yang melewati SLA diberi tanda merah, dan eskalasi push/WA dikirim ke PIC dan Owner.
+- Dari tiket, staff bisa langsung mengubah kamar ke Maintenance (dengan alasan otomatis berisi nomor tiket)."
+"S8-04.1";"Task";"S8-04";"Sprint 8";"Job pengecekan SLA dan notifikasi eskalasi";"BE";"";"Should";"";"";""
+"S8-04.2";"Task";"S8-04";"Sprint 8";"Aksi ""Jadikan Maintenance"" dari tiket";"BE";"";"Should";"";"";""
+"S8-04.3";"Task";"S8-04";"Sprint 8";"Penanda SLA dan tombol status kamar di detail tiket";"FE";"";"Should";"";"";""
+"S8-05";"Story";"";"Sprint 8";"Sinkronisasi offline check-in/out";"";"8";"Should";"S5-02, S5-04";"FR-M6-06, FR-PWA-03, NFR-09";"- Checklist dan foto disimpan di IndexedDB saat offline, lalu terkirim otomatis saat online, dengan indikator ""menunggu sinkron"".
+- Pengiriman idempoten: data yang terkirim ulang tidak membuat check-in ganda."
+"S8-05.1";"Task";"S8-05";"Sprint 8";"Antrian offline (IndexedDB) dan Background Sync di `sw.js`";"FE";"";"Should";"";"";""
+"S8-05.2";"Task";"S8-05";"Sprint 8";"Idempotency key di endpoint check-in/out";"BE";"";"Should";"";"";""
+"S8-05.3";"Task";"S8-05";"Sprint 8";"Uji mode pesawat, sinyal putus di tengah unggah, dan sinkron ulang";"QA";"";"Should";"";"";""
+"S8-06";"Story";"";"Sprint 8";"Riwayat tenant";"";"3";"Should";"S5-05";"FR-M4-07";"- Tombol ""Riwayat"" menampilkan kontrak, kamar, pembayaran, keluhan, dan check-in/out tenant."
+"S8-06.1";"Task";"S8-06";"Sprint 8";"`GET /tenants/:id/history`";"BE";"";"Should";"";"";""
+"S8-06.2";"Task";"S8-06";"Sprint 8";"Panel riwayat (timeline) di halaman tenant";"FE";"";"Should";"";"";""
+"S8-07";"Story";"";"Sprint 8";"Hardening keamanan & kinerja";"";"5";"Must";"";"NFR-03, NFR-07, NFR-08";"- Hasil pemeriksaan OWASP Top 10 sudah ditindaklanjuti.
+- Load test 50 pengguna bersamaan dengan respons p95 < 500 ms.
+- Uji restore backup berhasil."
+"S8-07.1";"Task";"S8-07";"Sprint 8";"Pemeriksaan keamanan (OWASP ZAP, uji IDOR lintas properti/tenant)";"QA";"";"Must";"";"";""
+"S8-07.2";"Task";"S8-07";"Sprint 8";"Load test (k6) dan optimasi query/indeks";"DevOps";"";"Must";"";"";""
+"S8-07.3";"Task";"S8-07";"Sprint 8";"Latihan restore backup dan dokumentasi prosedur";"DevOps";"";"Must";"";"";""
+"S8-08";"Story";"";"Sprint 8";"UAT Fase 2 & rilis";"";"3";"Must";"S8-01–S8-07";"—";"- UAT dengan beberapa penghuni nyata (pilot) lulus. Portal dibuka untuk semua penghuni beserta panduan memasang aplikasi."
+"S8-08.1";"Task";"S8-08";"Sprint 8";"UAT portal dan keluhan dengan penghuni pilot";"QA";"";"Must";"";"";""
+"S8-08.2";"Task";"S8-08";"Sprint 8";"Pengumuman ke penghuni dan panduan pasang PWA (Android/iPhone)";"BA";"";"Must";"";"";""
+"B-01";"Story";"";"Backlog";"Payment gateway (Virtual Account / QRIS) dengan rekonsiliasi otomatis";"";"13";"Could";"";"T-21, Q-09";""
+"B-02";"Story";"";"Backlog";"Tanda tangan elektronik tersertifikasi untuk kontrak";"";"8";"Could";"";"Q-11";""
+"B-03";"Story";"";"Backlog";"Sewa harian/mingguan (booking per malam, invoice harian)";"";"13";"Could";"";"T-07, Q-06";""
+"B-04";"Story";"";"Backlog";"Pencatatan pengeluaran operasional & laporan laba-rugi per properti";"";"13";"Could";"";"Analisis 2.2";""
+"B-05";"Story";"";"Backlog";"Staff mengajukan perubahan harga kamar yang sudah ada";"";"2";"Could";"";"T-18";""
+"B-06";"Story";"";"Backlog";"Tagihan tambahan (laundry, parkir mobil, tamu menginap)";"";"5";"Could";"";"Q-16";""
+"B-07";"Story";"";"Backlog";"Satu tenant menyewa beberapa kamar sekaligus";"";"5";"Could";"";"Q-13";""
