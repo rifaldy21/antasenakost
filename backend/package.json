@@ -26,6 +26,7 @@
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio",
     "openapi:export": "ts-node scripts/export-openapi.ts",
+    "data:import": "ts-node scripts/import-data.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

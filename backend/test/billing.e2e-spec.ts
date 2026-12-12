@@ -111,8 +111,13 @@ describe('Tagihan & Pembayaran (e2e)', () => {
       const counts = body(
         await budi.get('/api/v1/invoices/counts').expect(200),
       ).data;
-      expect(counts.ALL).toBe(items.length);
-      const overdue = items.filter((i: any) => i.status === 'OVERDUE').length;
+      // Seed berisi riwayat 6 bulan (S6), jadi daftar penuh dipaginasi: bandingkan dengan meta.total.
+      expect(counts.ALL).toBe(body(res).meta.total);
+      const overdue = body(
+        await budi
+          .get('/api/v1/invoices?status=OVERDUE&pageSize=100')
+          .expect(200),
+      ).data.length;
       expect(counts.OVERDUE).toBe(overdue);
       const tab = await budi
         .get('/api/v1/invoices?status=OVERDUE&pageSize=100')

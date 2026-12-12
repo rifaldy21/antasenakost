@@ -14,6 +14,7 @@ import { MailModule } from './mail/mail.service';
 import { PdfModule } from './pdf/pdf.service';
 import { PrismaModule } from './prisma/prisma.module';
 import { PropertiesModule } from './properties/properties.module';
+import { ReportsModule } from './reports/reports.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { TenantsModule } from './tenants/tenants.module';
 import { UsersModule } from './users/users.module';
@@ -40,6 +41,7 @@ import { UsersModule } from './users/users.module';
     ContractsModule,
     BillingModule,
     InspectionsModule,
+    ReportsModule,
   ],
   controllers: [HealthController],
 })

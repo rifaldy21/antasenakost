@@ -4,12 +4,21 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
 import { ListQueryDto } from '../common/http/pagination';
 
-const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
+/** `DONE` = semua yang sudah diputus/dibatalkan (tab Riwayat). */
+const STATUSES = [
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+  'DONE',
+] as const;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = [
   'DISCOUNT',
   'LATE_FEE_WAIVER',
@@ -30,6 +39,22 @@ export class ApprovalQueryDto extends ListQueryDto {
   @IsOptional()
   @IsIn(TYPES)
   type?: (typeof TYPES)[number];
+
+  @ApiPropertyOptional({
+    example: '2026-12-01',
+    description: 'Riwayat: diputus sejak tanggal ini (WIB)',
+  })
+  @IsOptional()
+  @Matches(DATE, { message: 'Format tanggal YYYY-MM-DD.' })
+  from?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-31',
+    description: 'Riwayat: diputus sampai tanggal ini (WIB)',
+  })
+  @IsOptional()
+  @Matches(DATE, { message: 'Format tanggal YYYY-MM-DD.' })
+  to?: string;
 }
 
 export class DecideDto {

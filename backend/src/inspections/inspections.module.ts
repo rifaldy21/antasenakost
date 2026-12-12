@@ -13,5 +13,6 @@ import { InspectionsService } from './inspections.service';
   imports: [BillingModule, ContractsModule, RoomsModule],
   controllers: [InspectionsController, ContractInspectionsController],
   providers: [InspectionsService],
+  exports: [InspectionsService],
 })
 export class InspectionsModule {}

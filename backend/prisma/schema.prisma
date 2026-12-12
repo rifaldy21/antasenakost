@@ -277,7 +277,7 @@ model Property {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  pic         User?             @relation("PropertyPic", fields: [picUserId], references: [id])
+  pic         User?               @relation("PropertyPic", fields: [picUserId], references: [id])
   setting     PropertySetting?
   roomTypes   RoomType[]
   rooms       Room[]
@@ -286,6 +286,7 @@ model Property {
   approvals   ApprovalRequest[]
   auditLogs   AuditLog[]
   tenants     Tenant[]
+  occupancy   OccupancySnapshot[]
 
   @@map("properties")
 }
@@ -785,4 +786,23 @@ model File {
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("files")
+}
+
+/// Jumlah kamar per status per properti di akhir hari (S6-04.2), untuk laporan okupansi historis.
+/// Diisi job 23.55 WIB; status kamar bisa berubah kapan saja sehingga histori tidak bisa dihitung ulang.
+model OccupancySnapshot {
+  date        DateTime @db.Date
+  propertyId  String   @map("property_id") @db.Uuid
+  total       Int
+  occupied    Int
+  reserved    Int
+  available   Int
+  maintenance Int
+  cleaning    Int
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([date, propertyId])
+  @@map("occupancy_snapshots")
 }

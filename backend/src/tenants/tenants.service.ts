@@ -437,6 +437,11 @@ export class TenantsService implements OnModuleInit {
   // ─── Bantuan ───
 
   /** Tenant terlihat bila didaftarkan di, atau punya kontrak di, properti dalam cakupan. */
+  /** Dipakai pencarian global (S6-06): cakupan pengguna + kata kunci yang sama dengan daftar tenant. */
+  searchScope(user: AuthUser, q: string): Prisma.TenantWhereInput {
+    return { AND: [this.scopeWhere(user), this.searchWhere(q)] };
+  }
+
   private scopeWhere(
     user: AuthUser,
     property?: string,

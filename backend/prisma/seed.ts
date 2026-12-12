@@ -26,6 +26,7 @@ import {
   invoiceNumber,
   issueDateOf,
   lateDays,
+  periodOf,
   lateFee,
   lateFeeLines,
   lateFeeRule,
@@ -567,6 +568,7 @@ async function reset() {
     prisma.roomStatusHistory.deleteMany(),
     prisma.room.deleteMany(),
     prisma.roomType.deleteMany(),
+    prisma.occupancySnapshot.deleteMany(),
     prisma.propertySetting.deleteMany(),
     prisma.staffAssignment.deleteMany(),
     prisma.refreshToken.deleteMany(),
@@ -965,6 +967,132 @@ async function main() {
       },
     });
     invoiceIds[inv.tenant] = row.id;
+  }
+
+  // Riwayat 6 bulan (S6): invoice bulanan yang sudah lunas dan snapshot okupansi akhir bulan,
+  // agar dashboard & laporan punya data historis. Dibuat dengan aturan tagihan yang sama.
+  const HISTORY_FROM = periodOf(addMonthsIso(today.slice(0, 8) + '01', -6));
+  const CURRENT = periodOf(today);
+  const pastContracts = await prisma.contract.findMany({
+    where: { status: { in: ['RUNNING', 'COMPLETED'] } },
+    include: {
+      room: { include: { property: { include: { setting: true } } } },
+    },
+  });
+  for (const c of pastContracts) {
+    const setting = c.room.property.setting!;
+    const seed = Number(c.room.number.replace(/\D/g, '')) || 1;
+    const staff = users[c.room.property.code === 'BGR' ? 'budi' : 'lia'].id;
+    const all = cycles({
+      startDate: c.startDate.toISOString().slice(0, 10),
+      months: c.months,
+      dueDay: c.dueDay,
+    });
+    for (const cycle of all) {
+      if (cycle.period < HISTORY_FROM || cycle.period >= CURRENT) continue;
+      if (cycle.dueDate >= today) continue;
+      const lines: LineInput[] =
+        cycle.index === 0
+          ? firstInvoiceLines(cycle, {
+              ...c,
+              bookingFeePaid: !!c.bookingFeePaidAt,
+            })
+          : [rentLine(cycle, c.monthlyRent)];
+      if (cycle.index > 0 && c.room.meterType === 'POSTPAID') {
+        const kwh = 30 + ((seed * 7 + Number(cycle.period)) % 60);
+        const startKwh = 1000 + seed * 3 + cycle.index * 80;
+        lines.push(
+          ...meterLines({
+            startKwh,
+            endKwh: startKwh + kwh,
+            tariff: setting.electricityTariff!,
+            amount: kwh * setting.electricityTariff!,
+            waterAmount: setting.waterFlatFee ?? 0,
+          }),
+        );
+      }
+      // Sebagian kecil dibayar terlambat 3–6 hari (ada denda), sisanya H-2 sebelum jatuh tempo.
+      const late = cycle.index > 0 && (seed + Number(cycle.period)) % 9 === 0;
+      const days = late ? 3 + (seed % 4) : 0;
+      if (late)
+        lines.push(
+          ...lateFeeLines(
+            days,
+            lateFee(days, lateFeeRule(c.lateFeePerDay, setting)),
+            0,
+            lateFeeRule(c.lateFeePerDay, setting),
+          ),
+        );
+      const paidAt = new Date(
+        `${addDays(cycle.dueDate, late ? days : -2)}T10:00:00+07:00`,
+      );
+      const total = sumLines(lines);
+      const number = invoiceNumber(
+        c.room.property.code,
+        cycle.period,
+        c.room.number,
+      );
+      const cash = seed % 3 === 0;
+      await prisma.invoice.create({
+        data: {
+          number,
+          contractId: c.id,
+          period: cycle.period,
+          issueDate: day(issueDateOf(cycle.dueDate, setting.invoiceLeadDays)),
+          dueDate: day(cycle.dueDate),
+          total,
+          status: 'PAID',
+          lateDays: days,
+          paidAt,
+          receiptNo: receiptNumber(number),
+          lines: { create: lines },
+          payments: {
+            create: {
+              method: cash ? 'CASH' : 'TRANSFER',
+              amount: total,
+              status: 'APPROVED',
+              verifiedById: staff,
+              verifiedAt: paidAt,
+              createdById: staff,
+              createdAt: paidAt,
+            },
+          },
+        },
+      });
+    }
+  }
+  // Snapshot akhir bulan: kamar terisi = ada kontrak berjalan/selesai yang mencakup tanggal itu.
+  const allRooms = await prisma.room.findMany({
+    select: { id: true, propertyId: true },
+  });
+  for (let k = 6; k >= 1; k--) {
+    const date = addDays(addMonthsIso(today.slice(0, 8) + '01', -k + 1), -1);
+    const covering = new Set(
+      pastContracts
+        .filter(
+          (c) =>
+            c.startDate.toISOString().slice(0, 10) <= date &&
+            c.endDate.toISOString().slice(0, 10) > date,
+        )
+        .map((c) => c.roomId),
+    );
+    for (const propertyId of Object.values(props)) {
+      const list = allRooms.filter((r) => r.propertyId === propertyId);
+      const occupied = list.filter((r) => covering.has(r.id)).length;
+      const maintenance = Math.min(1, list.length - occupied);
+      await prisma.occupancySnapshot.create({
+        data: {
+          date: day(date),
+          propertyId,
+          total: list.length,
+          occupied,
+          reserved: 0,
+          available: list.length - occupied - maintenance,
+          maintenance,
+          cleaning: 0,
+        },
+      });
+    }
   }
 
   // Permintaan persetujuan

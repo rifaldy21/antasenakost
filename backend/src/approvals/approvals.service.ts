@@ -91,6 +91,11 @@ export class ApprovalsService {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler]);
   }
 
+  /** Jenis yang punya eksekutor (regresi S6-01: semua jenis harus terdaftar). */
+  registeredTypes(): ApprovalType[] {
+    return [...this.handlers.keys()];
+  }
+
   /** Dipanggil modul domain, di dalam transaksinya sendiri bila perlu. */
   async create(actor: AuthUser, input: CreateApprovalInput, tx: Tx) {
     const number = await this.nextNumber(tx);
@@ -121,7 +126,25 @@ export class ApprovalsService {
   async list(user: AuthUser, q: ApprovalQueryDto) {
     const where: Prisma.ApprovalRequestWhereInput = {
       ...scopeWhere(user, q.property, 'approve'),
-      ...(q.status ? { status: q.status } : {}),
+      ...(q.status === 'DONE'
+        ? { status: { not: 'PENDING' as const } }
+        : q.status
+          ? { status: q.status }
+          : {}),
+      ...(q.from || q.to
+        ? {
+            [q.status === 'PENDING' ? 'createdAt' : 'decidedAt']: {
+              ...(q.from ? { gte: new Date(`${q.from}T00:00:00+07:00`) } : {}),
+              ...(q.to
+                ? {
+                    lt: new Date(
+                      Date.parse(`${q.to}T00:00:00+07:00`) + 86_400_000,
+                    ),
+                  }
+                : {}),
+            },
+          }
+        : {}),
       ...(q.type ? { type: q.type } : {}),
       ...(q.q
         ? {
@@ -137,13 +160,28 @@ export class ApprovalsService {
       this.prisma.approvalRequest.findMany({
         where,
         select: SELECT,
-        orderBy: [{ createdAt: 'desc' }],
+        orderBy:
+          q.status === 'DONE'
+            ? [{ decidedAt: 'desc' }, { createdAt: 'desc' }]
+            : [{ createdAt: 'desc' }],
         ...toSkipTake(q),
       }),
       this.prisma.approvalRequest.count({ where }),
     ]);
+    const fileIds = [...new Set(items.flatMap((a) => a.attachmentIds))];
+    const files = fileIds.length
+      ? await this.prisma.file.findMany({
+          where: { id: { in: fileIds }, uploadedAt: { not: null } },
+          select: { id: true, originalName: true, contentType: true },
+        })
+      : [];
+    const fileOf = new Map(files.map((f) => [f.id, f]));
     return paginate(
-      items.map((a) => ({ ...a, canDecide: this.canDecide(user, a) })),
+      items.map((a) => ({
+        ...a,
+        attachments: a.attachmentIds.flatMap((id) => fileOf.get(id) ?? []),
+        canDecide: this.canDecide(user, a),
+      })),
       total,
       q,
     );
