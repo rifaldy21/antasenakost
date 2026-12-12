@@ -71,6 +71,22 @@ Dicek keesokan harinya.
 | D2 | Hold booking | Booking tanpa booking fee melewati batas hold → kamar kembali Available. |
 | D3 | Snapshot okupansi | Laporan okupansi bulan lalu tetap sama walau status kamar hari ini berubah. |
 | D4 | Perpanjangan | Kontrak lama berakhir → perpanjangan langsung Running tanpa check-out/in. |
+| D5 | Pengingat WA | Penghuni menerima WhatsApp saat invoice terbit, H-1 jatuh tempo, dan saat Overdue (masing-masing sekali). |
+
+## E. Penghuni (portal, Fase 2)
+
+Dijalankan dengan 2–3 penghuni sungguhan di HP masing-masing.
+
+| No | Skenario | Langkah | Hasil yang diharapkan |
+|---|---|---|---|
+| E1 | Login OTP | Pilih Penghuni → nomor WA → kode. Coba kode salah, kode lewat 5 menit, dan minta kode 4 kali. | Kode masuk lewat WA. Kode salah menunjukkan sisa percobaan. Kode kedaluwarsa ditolak. Permintaan ke-4 dalam 1 jam ditolak dengan waktu tunggu. |
+| E2 | Nomor bukan penghuni | Masukkan nomor yang tidak terdaftar. | Pesan sama seperti nomor terdaftar, tetapi tidak ada WA yang masuk. |
+| E3 | Beranda | Buka beranda. | Kamar, status tagihan, tagihan berikutnya, kontrak, dan pemberitahuan sesuai data penghuni itu saja. |
+| E4 | Bayar | Tagihan → unggah bukti dari kamera HP. | Status Menunggu verifikasi. Staff properti menerima notifikasi (lonceng + push). |
+| E5 | Verifikasi | Staff menolak, penghuni unggah ulang, staff menyetujui. | WA penolakan berisi alasan; WA diterima setelah disetujui; kuitansi PDF bisa diunduh dari portal. |
+| E6 | Kontrak & perpanjangan | Unduh PDF kontrak, ajukan perpanjangan 6 bulan. | PDF sesuai kontrak. Staff menerima notifikasi dan panel kontrak menampilkan pengajuan. Pengajuan kedua ditolak. |
+| E7 | Push | Aktifkan push di lonceng (Android, desktop, iPhone yang sudah memasang aplikasi). Minta staff menyetujui bukti. | Notifikasi muncul walau aplikasi tertutup; klik membuka halaman tagihan. |
+| E8 | Batas akses | Coba buka `/dashboard` dari akun penghuni. Lakukan check-out penghuni lalu muat ulang portal. | Dialihkan ke portal. Setelah check-out, portal meminta login dan OTP tidak terkirim lagi. |
 
 ---
 

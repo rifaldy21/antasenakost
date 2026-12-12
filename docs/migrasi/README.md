@@ -13,7 +13,7 @@ Buka file di Excel lalu simpan sebagai **CSV UTF-8 (dipisah titik koma)**. Pemis
 |---|---|---|
 | `properti.csv` | Properti baru | `kode` 3 huruf (unik). `jumlah_lantai` 1–50. `target_bulanan` dipakai cincin target di dashboard. |
 | `kamar.csv` | Semua kamar | `nomor` 3–4 digit (boleh + 1 huruf). `lantai` ≤ jumlah lantai properti. `tipe` dibuat otomatis bila belum ada. `meter`: `TOKEN`, `POSTPAID`, atau `INCLUDED`. `status`: `AVAILABLE`, `MAINTENANCE`, atau `CLEANING`; kamar yang punya kontrak otomatis menjadi `OCCUPIED`. `fasilitas` dipisah koma. |
-| `tenant.csv` | Penghuni aktif | `nik` 16 digit, `no_hp` format 08… (10–14 digit), keduanya unik. NIK disimpan terenkripsi. |
+| `tenant.csv` | Penghuni aktif | `nik` 16 digit, `no_hp` format 08… (10–14 digit), keduanya unik. NIK disimpan terenkripsi. **`no_hp` harus nomor WhatsApp penghuni**: dipakai untuk login portal (OTP) dan pengingat tagihan. |
 | `kontrak.csv` | Kontrak yang sedang berjalan | `mulai` DD-MM-YYYY (juga DD/MM/YYYY atau YYYY-MM-DD). `durasi_bulan` 1–36. `tanggal_jatuh_tempo` 1–28. `deposit` = deposit yang sudah dipegang. `denda_per_hari` kosong = ikut pengaturan properti. |
 | `tunggakan.csv` | Saldo tunggakan per bulan | `periode` YYYY-MM, `jatuh_tempo` tanggal, `jumlah` rupiah tanpa titik. Satu baris per kontrak per periode. |
 

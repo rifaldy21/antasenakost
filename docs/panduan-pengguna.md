@@ -1,6 +1,6 @@
 # Panduan pengguna Antasena Smart Kost
 
-Panduan singkat untuk Staff dan Owner. Buka aplikasi di `app.antasena.id` dari laptop atau ponsel.
+Panduan singkat untuk Staff, Owner, dan Penghuni. Buka aplikasi di `app.antasena.id` dari laptop atau ponsel.
 
 ## Masuk
 
@@ -8,6 +8,12 @@ Panduan singkat untuk Staff dan Owner. Buka aplikasi di `app.antasena.id` dari l
 - Lupa password: klik **Lupa password** di halaman login. Tautan reset dikirim ke email.
 - Setelah beberapa kali salah password, akun dikunci sementara. Tunggu, atau hubungi Super Admin.
 - Kolom **Cari** di atas (tekan `/`) menemukan kamar, tenant, kontrak, dan invoice. Gunakan panah ↑↓ lalu Enter.
+
+### Lonceng notifikasi
+- Angka merah di ikon lonceng = notifikasi belum dibaca: bukti transfer masuk (staff), permintaan persetujuan baru (Owner), keputusan atas pengajuan Anda, dan pengajuan perpanjangan dari penghuni.
+- Klik notifikasi untuk membuka halamannya. **Tandai semua dibaca** mengosongkan angka.
+- **Aktifkan** di bagian bawah lonceng agar notifikasi muncul di HP/laptop walau aplikasi tidak dibuka (push). Lakukan di setiap perangkat. Di iPhone, pasang aplikasi ke layar utama dulu.
+- Saat **Keluar**, push di perangkat itu otomatis dimatikan.
 
 ---
 
@@ -48,6 +54,8 @@ Angka di samping menu (Booking, Check-in, Tagihan) menunjukkan pekerjaan yang me
 ### Perpanjangan
 Di panel **kontrak akan habis**, klik **Perpanjang**, pilih durasi, unduh kontrak baru, dan unggah setelah ditandatangani. Deposit tidak ditagih lagi dan tenant tidak perlu check-out.
 
+Penghuni juga bisa mengajukan perpanjangan dari portal. Anda akan menerima notifikasi, dan panel kontrak menampilkan durasi yang diminta beserta catatannya.
+
 ### Status kamar
 Setelah kamar dibersihkan atau diperbaiki, ubah statusnya ke **Available** di menu Kamar.
 
@@ -75,6 +83,30 @@ Setelah kamar dibersihkan atau diperbaiki, ubah statusnya ke **Available** di me
 
 ### Audit Log
 Semua perubahan data tercatat: siapa, kapan, dan nilai sebelum/sesudahnya.
+
+---
+
+## Penghuni (portal)
+
+Bagikan panduan singkat ini ke penghuni saat check-in.
+
+### Masuk
+1. Buka `app.antasena.id`, pilih **Penghuni**.
+2. Masukkan nomor WhatsApp yang tercatat di kontrak, lalu **Kirim kode**.
+3. Masukkan 6 angka kode dari WhatsApp (berlaku 5 menit). Kode bisa diminta ulang maksimal 3 kali per jam.
+
+Portal bisa dipakai selama kontrak aktif. Setelah check-out, akses berakhir.
+
+### Membayar tagihan
+1. **Tagihan** → pilih tagihan yang belum dibayar. Rinciannya terlihat per komponen (sewa, listrik, air, denda).
+2. Transfer sesuai **total** ke rekening yang tertera.
+3. Unggah foto atau PDF bukti transfer, lalu **Kirim bukti bayar**. Status menjadi *Menunggu verifikasi*; pengelola memeriksa paling lama 1×24 jam.
+4. Setelah disetujui, Anda menerima WhatsApp dan **kuitansi** bisa diunduh. Bila ditolak, alasannya tampil dan bukti bisa diunggah ulang.
+
+Pengingat dikirim lewat WhatsApp saat tagihan terbit, sehari sebelum jatuh tempo, dan bila terlambat.
+
+### Kontrak
+**Kontrak** menampilkan detail sewa, tata tertib, dan fasilitas kamar. **Unduh kontrak (PDF)** untuk salinan. **Ajukan perpanjangan**: pilih durasi dan kirim; pengelola akan menghubungi untuk kontrak baru.
 
 ---
 

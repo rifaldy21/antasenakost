@@ -65,6 +65,9 @@ Daftar kode bisnis yang sudah dipakai:
 | `ALREADY_CHECKED_IN`, `CONTRACT_RENEWED`, `PAYMENT_PENDING`, `NO_REFUND`, `REFUND_PAID`, `APPROVAL_PENDING`, `REFUND_REJECTED` (409), `PHOTOS_REQUIRED`, `CHECKIN_REQUIREMENTS`, `CHECKLIST_INCOMPLETE` (422) | Check-in / check-out (`CHECKIN_REQUIREMENTS` membawa `details.failed`, `CHECKLIST_INCOMPLETE` membawa `details.missing/unknown/duplicate`) |
 | `ALREADY_RENEWED`, `TENANT_BLACKLISTED` (409) | Perpanjangan kontrak |
 | `PERIOD_INVALID` (422) | Laporan: `from` > `to` atau rentang > 24 bulan |
+| `OTP_INVALID`, `OTP_EXPIRED` (401), `OTP_RATE_LIMITED` (429), `OTP_SEND_FAILED` (503) | Login penghuni (`OTP_INVALID` membawa `details.remaining`, `OTP_RATE_LIMITED` membawa `details.retryAfter` dalam detik) |
+| `RENEWAL_REQUESTED` (409) | Portal: pengajuan perpanjangan sudah dikirim |
+| `PUSH_DISABLED` (409) | Kunci VAPID belum diisi di server |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -173,6 +176,15 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
 - **Pencarian** `GET /search?q=` (min. 2 karakter): kamar (awalan nomor), tenant (nama, HP, 4 digit akhir atau NIK lengkap), kontrak, dan invoice/kuitansi, maks. 5 per kelompok, dalam cakupan properti pengguna. Tiap hasil membawa `href` halaman tujuan.
 - **Persetujuan:** `GET /approvals?status=DONE&from=&to=` untuk riwayat (filter `decidedAt`). Tiap item membawa `attachments` (dibuka lewat `/files/:id/url`).
 - **Migrasi data:** `npm run data:import -- --dir <folder> [--commit]`, lihat `docs/migrasi/README.md`.
+
+## 8g. Portal penghuni & notifikasi
+- **Dua jenis token.** Pengelola: JWT `typ: 'user'`. Penghuni: JWT `typ: 'tenant'` (`sub` = id tenant) dari `POST /auth/otp/verify`, cookie dan refresh sama. Endpoint default hanya untuk pengelola (token penghuni → 403). `@ForAudience('tenant')` untuk `/portal/*`, `@ForAudience('any')` untuk `/notifications`, `/push`, `/auth/me`. Di service, penghuni diwakili `TenantPrincipal`; audit mencatat `actorLabel` "Nama (Penghuni)" tanpa `userId`.
+- **Akses portal** berlaku selama tenant punya kontrak `ACTIVE`/`RUNNING` dan tidak di-blacklist, dicek ulang di setiap request (setelah check-out atau blacklist langsung 401 `ACCOUNT_INACTIVE`).
+- **OTP** (`backend/src/auth/otp-rules.ts`): 6 digit, berlaku 5 menit, maks. 3 kali kirim per nomor per jam (juga untuk nomor tidak terdaftar, agar tidak bisa dipakai menebak nomor) dan 20 per IP per jam, maks. 5 kali salah per kode. Respons `otp/request` selalu sama untuk nomor terdaftar maupun tidak. Kode hanya disimpan sebagai HMAC. Di luar production dengan `WA_PROVIDER=log`, respons membawa `devCode`.
+- **Portal:** `GET /portal/me`, `/portal/contract`, `/portal/contract/pdf`, `POST /portal/contract/renewal {months, note?}`, `GET /portal/invoices` (tanpa invoice `CANCELLED`), `/portal/invoices/:id/receipt`, `POST /portal/files/presign` → unggah → `POST /portal/files/:id/confirm` → `POST /portal/invoices/:id/proof {proofFileId}`. Id milik penghuni lain dijawab 404.
+- **Notifikasi** (`backend/src/notifications`): tabel `notifications` sekaligus outbox. `IN_APP` langsung terkirim; `WHATSAPP` dan `PUSH` dibuat di transaksi pemicunya dengan `nextAttemptAt = now`, lalu dikirim job `notification-dispatch` tiap menit. Gagal → dicoba lagi setelah 1, 5, 15, 60 menit, lalu berhenti (`error` tersimpan). `dedupeKey` mencegah notifikasi terjadwal ganda. OTP dikirim langsung, tidak lewat outbox, dan kodenya tidak disimpan.
+- **Pemicu:** invoice terbit, H-1 jatuh tempo (job 00.05), menjadi Overdue, bukti disetujui/ditolak (termasuk tunai) → penghuni (in-app + WA + push). Bukti transfer masuk → pemilik `payment.verify` di properti itu. Approval baru → pemilik `approve` (Owner; Super Admin bila `APPROVAL_ALLOW_SUPERADMIN`). Keputusan approval → pengaju. Pengajuan perpanjangan → pemilik `booking.create`. Pelaku sendiri tidak diberi notifikasi.
+- **Push:** `GET /push/key`, `POST /push/subscribe` (bentuk `PushSubscription.toJSON()`), `POST /push/unsubscribe`. Satu endpoint = satu perangkat; endpoint yang dijawab 404/410 dihapus. Frontend melepas langganan perangkat saat logout.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).

@@ -12,7 +12,7 @@ Panduan menyiapkan production, memindahkan data, memantau sistem, dan mundur bil
 | Object storage | S3-compatible, bucket privat | Foto KTP/selfie, bukti transfer, kontrak, foto inspeksi |
 | Email | SMTP transaksional | Undangan & reset password |
 
-**Backend dijalankan 1 instance.** Job terjadwal (tagihan 00.05, harga 00.05, perpanjangan 00.10, snapshot okupansi 23.55, hold booking tiap 5 menit, semua WIB) berjalan di dalam proses. Dua instance akan menjalankannya dua kali. Bila nanti perlu lebih dari satu instance, pindahkan job ke worker terpisah dulu.
+**Backend dijalankan 1 instance.** Job terjadwal (tagihan 00.05, harga 00.05, perpanjangan 00.10, snapshot okupansi 23.55, hold booking tiap 5 menit, pengiriman notifikasi tiap menit, semua WIB) berjalan di dalam proses. Dua instance akan menjalankannya dua kali. Bila nanti perlu lebih dari satu instance, pindahkan job ke worker terpisah dulu.
 
 ## 2. Konfigurasi (`backend/.env`)
 
@@ -22,6 +22,7 @@ Salin dari `backend/.env.example`, lalu ubah untuk production:
 - `PII_ENCRYPTION_KEY`, `PII_HASH_KEY`, dan `JWT_SECRET` **baru** (jangan pakai nilai lokal). `JWT_SECRET` harus sama dengan `.env.local` frontend.
 - **Simpan `PII_ENCRYPTION_KEY` dan `PII_HASH_KEY` di password manager perusahaan.** Kunci yang hilang berarti NIK tidak bisa dibaca lagi, dan backup database pun tidak menolong.
 - `APPROVAL_ALLOW_SUPERADMIN` sesuai keputusan Q-04.
+- WhatsApp & push (lihat [notifikasi.md](notifikasi.md)): `WA_PROVIDER=http` + `WA_API_URL`/`WA_API_TOKEN` setelah template disetujui, dan kunci VAPID baru. **Jangan pakai `WA_PROVIDER=log` di production**: penghuni tidak akan menerima kode OTP.
 
 ## 3. Urutan hari-H
 
@@ -45,6 +46,7 @@ Salin dari `backend/.env.example`, lalu ubah untuk production:
 | Uptime frontend | Uptime checker ke halaman `/login` | 3 kali gagal berturut-turut |
 | Error API | Log container, filter status 5xx | > 5 error dalam 5 menit |
 | Job malam | Log container: `Job tagihan: … invoice terbit` (00.05) dan `Snapshot okupansi N properti.` (23.55) | Salah satu tidak muncul di malam itu, atau ada error |
+| Notifikasi | Query pesan gagal permanen di [notifikasi.md](notifikasi.md) bagian 3 | Ada pesan WA gagal permanen dalam 1 jam terakhir |
 | Database | Dashboard penyedia: CPU, koneksi, disk | Disk > 80%, koneksi > 80% |
 | Backup | Laporan penyedia | Backup harian gagal |
 

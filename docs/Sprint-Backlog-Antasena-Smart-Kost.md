@@ -73,7 +73,7 @@
 | 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 22/22 |
 | 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 15/15 |
 | 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 19/24 |
-| 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push | 0/19 |
+| 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push | 16/19 |
 | 8 | 2 | Keluhan, offline, hardening | 3–14 Mei 2027 | 37 | Tiket kerusakan end-to-end, **rilis Fase 2** | 0/21 |
 | — | 3 | Backlog lanjutan (belum dijadwalkan) | — | 59 | — | |
 | | | **Total Fase 0–2** | | **306** | | |
@@ -704,18 +704,18 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
 - Kriteria penerimaan:
   - OTP 6 digit berlaku 5 menit, maksimal 3 kali kirim ulang per jam, dan nomor harus milik tenant dengan kontrak aktif.
 - Task:
-  - [ ] S7-01.1 [BE] `POST /auth/otp/request`, `/auth/otp/verify` beserta rate limit
-  - [ ] S7-01.2 [FE] Alur login tenant di `/login`
-  - [ ] S7-01.3 [QA] Uji OTP kedaluwarsa, salah, dan spam
+  - [x] S7-01.1 [BE] `POST /auth/otp/request`, `/auth/otp/verify` beserta rate limit _(OTP 6 digit, 5 menit, 3 kirim/jam per nomor + 20/jam per IP, 5 kali salah; respons sama untuk nomor tidak terdaftar; token `typ: 'tenant'`)_
+  - [x] S7-01.2 [FE] Alur login tenant di `/login` _(tab Penghuni di `/login`; demo cookie penghuni dihapus)_
+  - [x] S7-01.3 [QA] Uji OTP kedaluwarsa, salah, dan spam _(otomatis)_
 
 #### S7-02 · Integrasi WhatsApp gateway
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S0-01 · **Ref:** Analisis bagian 12
 - Kriteria penerimaan:
   - Layanan notifikasi berbasis antrian dengan retry, template pesan disetujui, dan log pengiriman tersimpan.
 - Task:
-  - [ ] S7-02.1 [BA] Daftarkan template pesan WhatsApp (OTP, invoice, verifikasi, tiket)
-  - [ ] S7-02.2 [BE] Modul notifikasi (queue BullMQ/Redis) dan adapter penyedia WA
-  - [ ] S7-02.3 [DevOps] Redis dan secret penyedia WA
+  - [ ] S7-02.1 [BA] Daftarkan template pesan WhatsApp (OTP, invoice, verifikasi, tiket) _(daftar template + parameter siap di `docs/notifikasi.md`; pendaftaran menunggu penyedia Q-10)_
+  - [x] S7-02.2 [BE] Modul notifikasi (queue BullMQ/Redis) dan adapter penyedia WA _(antrean memakai tabel `notifications` di PostgreSQL (outbox + job tiap menit, retry 1/5/15/60 menit), bukan BullMQ/Redis; adapter `log` dan `http` generik sampai Q-10)_
+  - [ ] S7-02.3 [DevOps] Redis dan secret penyedia WA _(Redis tidak diperlukan karena antrean memakai PostgreSQL; secret WA menunggu Q-10, kunci VAPID lihat `docs/notifikasi.md`)_
 
 #### S7-03 · Portal: beranda & kontrak
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S7-01 · **Ref:** FR-M13-01, FR-M13-04, FR-M13-07
@@ -723,8 +723,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Data di `/portal` dan `/portal/kontrak` milik tenant yang login, dan PDF kontrak bisa diunduh.
   - Tenant tidak bisa mengakses data tenant lain (diuji).
 - Task:
-  - [ ] S7-03.1 [BE] `GET /portal/me`, `GET /portal/contract`
-  - [ ] S7-03.2 [FE] Hubungkan beranda portal dan halaman kontrak
+  - [x] S7-03.1 [BE] `GET /portal/me`, `GET /portal/contract` _(juga `GET /portal/contract/pdf`)_
+  - [x] S7-03.2 [FE] Hubungkan beranda portal dan halaman kontrak
 
 #### S7-04 · Portal: tagihan & unggah bukti
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S7-03, S4-04 · **Ref:** FR-M13-02, FR-M13-03, T-24
@@ -732,17 +732,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Instruksi transfer memakai rekening dari pengaturan properti.
   - Unggah bukti → Pending, dan staff mendapat notifikasi. Kuitansi bisa diunduh.
 - Task:
-  - [ ] S7-04.1 [BE] `GET /portal/invoices`, `POST /portal/invoices/:id/proof`
-  - [ ] S7-04.2 [FE] Hubungkan halaman `/portal/tagihan`
-  - [ ] S7-04.3 [QA] Uji alur tenant bayar sampai staff verifikasi
+  - [x] S7-04.1 [BE] `GET /portal/invoices`, `POST /portal/invoices/:id/proof` _(juga presign/confirm khusus portal dan kuitansi PDF)_
+  - [x] S7-04.2 [FE] Hubungkan halaman `/portal/tagihan`
+  - [x] S7-04.3 [QA] Uji alur tenant bayar sampai staff verifikasi _(otomatis)_
 
 #### S7-05 · Portal: ajukan perpanjangan
 **SP:** 2 · **Prioritas:** Should · **Bergantung:** S5-06, S7-03 · **Ref:** FR-M5-13
 - Kriteria penerimaan:
   - Pengajuan masuk ke staff properti dan tampil di panel kontrak akan habis.
 - Task:
-  - [ ] S7-05.1 [BE] `POST /portal/contract/renewal`
-  - [ ] S7-05.2 [FE] Tombol "Ajukan perpanjangan" dan statusnya
+  - [x] S7-05.1 [BE] `POST /portal/contract/renewal`
+  - [x] S7-05.2 [FE] Tombol "Ajukan perpanjangan" dan statusnya _(staff melihat pengajuan di panel kontrak & daftar kontrak akan habis)_
 
 #### S7-06 · Web Push & notifikasi in-app
 **SP:** 8 · **Prioritas:** Should · **Bergantung:** S7-02 · **Ref:** FR-PWA-04, T-17, Analisis bagian 12
@@ -751,18 +751,18 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Push terkirim untuk peristiwa di matriks notifikasi (bukti masuk, approval baru, tiket baru).
   - Pengguna bisa mengizinkan atau menolak push di perangkatnya.
 - Task:
-  - [ ] S7-06.1 [BE] Kunci VAPID, `POST /push/subscribe`, dan pengiriman push
-  - [ ] S7-06.2 [BE] `GET /notifications`, `POST /notifications/:id/read`
-  - [ ] S7-06.3 [FE] Handler push di service worker dan panel notifikasi (lonceng)
-  - [ ] S7-06.4 [QA] Uji push di Android, desktop, dan iOS (PWA terpasang)
+  - [x] S7-06.1 [BE] Kunci VAPID, `POST /push/subscribe`, dan pengiriman push
+  - [x] S7-06.2 [BE] `GET /notifications`, `POST /notifications/:id/read` _(juga `GET /notifications/unread-count`, `POST /notifications/read-all`)_
+  - [x] S7-06.3 [FE] Handler push di service worker dan panel notifikasi (lonceng) _(push dilepas saat logout)_
+  - [ ] S7-06.4 [QA] Uji push di Android, desktop, dan iOS (PWA terpasang) _(pengiriman push diuji otomatis dengan layanan palsu; uji di perangkat nyata belum)_
 
 #### S7-07 · Notifikasi tagihan terjadwal
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S7-02, S4-05 · **Ref:** Analisis bagian 12
 - Kriteria penerimaan:
   - WA terkirim ke tenant saat invoice terbit, H-1 jatuh tempo, saat Overdue, dan saat bukti disetujui atau ditolak.
 - Task:
-  - [ ] S7-07.1 [BE] Pemicu notifikasi di job invoice, denda, dan verifikasi
-  - [ ] S7-07.2 [QA] Uji isi pesan dan waktu kirim
+  - [x] S7-07.1 [BE] Pemicu notifikasi di job invoice, denda, dan verifikasi _(invoice terbit, H-1, Overdue, bukti disetujui/ditolak, pembayaran tunai; sekali per invoice untuk yang terjadwal)_
+  - [x] S7-07.2 [QA] Uji isi pesan dan waktu kirim _(otomatis untuk isi template dan pemicu; uji di WhatsApp asli menunggu Q-10)_
 
 ---
 
