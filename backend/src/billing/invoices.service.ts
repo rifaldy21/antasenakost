@@ -17,9 +17,11 @@ import {
 } from '../auth/auth-user';
 import { AppException } from '../common/http/http-exception.filter';
 import { paginate, toSkipTake } from '../common/http/pagination';
-import { jakartaDate, JAKARTA_TZ } from '../common/time/jakarta';
+import type { TenantPrincipal } from '../auth/decorators';
+import { formatDmy, jakartaDate, JAKARTA_TZ } from '../common/time/jakarta';
 import { rp } from '../contracts/contract-pdf';
 import { FilesService } from '../files/files.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PdfService } from '../pdf/pdf.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -172,6 +174,7 @@ export class InvoicesService implements OnModuleInit {
     private readonly approvals: ApprovalsService,
     private readonly files: FilesService,
     private readonly pdf: PdfService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit() {
@@ -210,14 +213,28 @@ export class InvoicesService implements OnModuleInit {
   async dailyJob() {
     const r = await this.runDaily();
     this.logger.log(
-      `Job tagihan: ${r.issued} invoice terbit, ${r.refreshed} invoice terlambat dihitung ulang.`,
+      `Job tagihan: ${r.issued} invoice terbit, ${r.refreshed} invoice terlambat dihitung ulang, ${r.reminded} pengingat H-1.`,
     );
   }
 
   async runDaily(today = jakartaDate()) {
     const issued = await this.issueDue(today);
     const refreshed = await this.refreshOverdue(today);
-    return { issued, refreshed };
+    const reminded = await this.remindDue(today);
+    return { issued, refreshed, reminded };
+  }
+
+  /** S7-07: pengingat WA H-1 jatuh tempo untuk invoice yang belum dibayar (sekali per invoice). */
+  async remindDue(today = jakartaDate()) {
+    const due = await this.prisma.invoice.findMany({
+      where: {
+        status: 'UNPAID',
+        dueDate: new Date(addDays(today, 1)),
+      },
+      select: { id: true },
+    });
+    for (const { id } of due) await this.notifyInvoice(this.prisma, id, 'due');
+    return due.length;
   }
 
   /** Terbitkan invoice bulanan yang tanggal terbitnya sudah tiba (BR-12). */
@@ -446,6 +463,8 @@ export class InvoicesService implements OnModuleInit {
         },
         tx,
       );
+      if (cash) await this.notifyInvoice(tx, id, 'paid');
+      else await this.notifyProof(tx, inv, actor.id);
       return this.detail(tx, actor, id);
     });
   }
@@ -474,6 +493,7 @@ export class InvoicesService implements OnModuleInit {
         },
         tx,
       );
+      await this.notifyInvoice(tx, inv.id, 'paid');
       return this.detail(tx, actor, inv.id);
     });
   }
@@ -515,6 +535,7 @@ export class InvoicesService implements OnModuleInit {
         },
         tx,
       );
+      await this.notifyInvoice(tx, inv.id, 'rejected', dto.reason);
       return this.detail(tx, actor, inv.id);
     });
   }
@@ -833,6 +854,154 @@ export class InvoicesService implements OnModuleInit {
 
   async receiptFile(user: AuthUser, id: string) {
     await this.visibleInvoice(user, id);
+    return this.renderReceipt(id);
+  }
+
+  // ─── Portal penghuni (S7-04) ───
+
+  /** Penghuni mengunggah bukti transfer: invoice → Pending, staff `payment.verify` diberi tahu. */
+  async tenantProof(
+    tenant: TenantPrincipal,
+    id: string,
+    proofFileId: string,
+    ip?: string,
+  ) {
+    await this.files.assertAttachable([proofFileId], 'payment_proof');
+    return this.prisma.$transaction(async (tx) => {
+      let inv = await this.lockInvoice(tx, id);
+      if (inv.contract.tenant.id !== tenant.id) throw this.notFound();
+      this.assertOpen(inv, 'mengirim bukti transfer');
+      inv = await this.refresh(tx, inv, jakartaDate());
+      await tx.payment.create({
+        data: {
+          invoiceId: id,
+          method: 'TRANSFER',
+          amount: inv.total,
+          proofFileId,
+          status: 'PENDING',
+        },
+      });
+      await tx.invoice.update({ where: { id }, data: { status: 'PENDING' } });
+      await this.audit.record(
+        {
+          actor: { id: null, label: tenant.label },
+          action: 'Unggah bukti transfer',
+          entity: 'Invoice',
+          entityId: id,
+          summary: `${inv.number} · ${rp(inv.total)} → Pending (dari portal)`,
+          before: { status: inv.status },
+          after: { status: 'PENDING', method: 'TRANSFER' },
+          propertyId: inv.contract.room.propertyId,
+          ip,
+        },
+        tx,
+      );
+      await this.notifyProof(tx, inv, null);
+      return { id, status: 'PENDING' as const };
+    });
+  }
+
+  async receiptForTenant(tenant: TenantPrincipal, id: string) {
+    const inv = await this.prisma.invoice.findUnique({
+      where: { id },
+      select: { contract: { select: { tenantId: true } } },
+    });
+    if (!inv || inv.contract.tenantId !== tenant.id) throw this.notFound();
+    return this.renderReceipt(id);
+  }
+
+  // ─── Notifikasi (S7-07) ───
+
+  /** Bukti transfer masuk → staff yang bisa memverifikasi di properti itu (kecuali pengunggahnya). */
+  private notifyProof(tx: Tx, inv: CalcInvoice, exceptUserId: string | null) {
+    return this.notifications.notifyStaff(
+      tx,
+      'payment.verify',
+      inv.contract.room.propertyId,
+      {
+        title: `Bukti transfer kamar ${inv.contract.room.number}`,
+        body: `${inv.contract.tenant.fullName} · ${inv.number} · ${rp(inv.total)}. Mohon diverifikasi.`,
+        link: `/tagihan?i=${inv.id}`,
+      },
+      { exceptUserId },
+    );
+  }
+
+  /** Pesan ke penghuni (in-app + WA) tentang invoice-nya. */
+  private async notifyInvoice(
+    db: Db,
+    id: string,
+    event: 'issued' | 'due' | 'overdue' | 'paid' | 'rejected',
+    reason?: string,
+  ) {
+    const inv = await db.invoice.findUniqueOrThrow({
+      where: { id },
+      select: {
+        id: true,
+        number: true,
+        period: true,
+        kind: true,
+        total: true,
+        dueDate: true,
+        receiptNo: true,
+        contract: {
+          select: { tenantId: true, tenant: { select: { fullName: true } } },
+        },
+      },
+    });
+    const link = `/portal/tagihan?i=${inv.id}`;
+    const p = {
+      name: inv.contract.tenant.fullName,
+      number: inv.number,
+      total: rp(inv.total),
+      dueDate: formatDmy(dateOnly(inv.dueDate)),
+      link: this.notifications.url(link),
+    };
+    const msg = {
+      issued: {
+        title: `Tagihan ${periodLabel(inv.period)} terbit`,
+        body: `${inv.number} · ${p.total} · jatuh tempo ${p.dueDate}.`,
+        wa: {
+          template: 'invoice_issued' as const,
+          params: { ...p, period: periodLabel(inv.period) },
+        },
+      },
+      due: {
+        title: 'Tagihan jatuh tempo besok',
+        body: `${inv.number} · ${p.total} · jatuh tempo ${p.dueDate}.`,
+        wa: { template: 'invoice_due_tomorrow' as const, params: p },
+      },
+      overdue: {
+        title: 'Tagihan lewat jatuh tempo',
+        body: `${inv.number} · ${p.total}. Denda dihitung per hari sampai lunas.`,
+        wa: { template: 'invoice_overdue' as const, params: p },
+      },
+      paid: {
+        title: 'Pembayaran diterima',
+        body: `${inv.number} lunas${inv.receiptNo ? ` · kuitansi ${inv.receiptNo}` : ''}. Terima kasih.`,
+        wa: { template: 'payment_approved' as const, params: p },
+      },
+      rejected: {
+        title: 'Bukti transfer ditolak',
+        body: `${inv.number}: ${reason ?? '-'}. Silakan unggah ulang.`,
+        wa: {
+          template: 'payment_rejected' as const,
+          params: { ...p, reason: reason ?? '-' },
+        },
+      },
+    }[event];
+    await this.notifications.notifyTenant(
+      db,
+      inv.contract.tenantId,
+      { ...msg, link },
+      // Peristiwa terjadwal hanya sekali per invoice; keputusan bukti bisa berulang.
+      ['issued', 'due', 'overdue'].includes(event)
+        ? { dedupeKey: `inv-${event}:${inv.id}` }
+        : {},
+    );
+  }
+
+  private async renderReceipt(id: string) {
     const inv = await this.prisma.invoice.findUniqueOrThrow({
       where: { id },
       include: {
@@ -1018,7 +1187,7 @@ export class InvoicesService implements OnModuleInit {
         data: feeLines.map((l) => ({ ...l, invoiceId: inv.id })),
       });
     const others = inv.lines.filter((l) => !current.includes(l));
-    return tx.invoice.update({
+    const updated = await tx.invoice.update({
       where: { id: inv.id },
       data: {
         status,
@@ -1027,6 +1196,13 @@ export class InvoicesService implements OnModuleInit {
       },
       include: CALC_INCLUDE,
     });
+    if (
+      status === 'OVERDUE' &&
+      inv.status !== 'OVERDUE' &&
+      inv.kind === 'REGULAR'
+    )
+      await this.notifyInvoice(tx, inv.id, 'overdue');
+    return updated;
   }
 
   async recalcTotal(tx: Tx, id: string) {
@@ -1123,6 +1299,7 @@ export class InvoicesService implements OnModuleInit {
       },
       tx,
     );
+    await this.notifyInvoice(tx, inv.id, 'issued');
     return inv;
   }
 
@@ -1447,7 +1624,9 @@ const ADJUST_ACTION: Record<ApprovalType, string> = {
   BLACKLIST_BOOKING: '',
 };
 
-function sortLines<T extends { type: InvoiceLineType }>(lines: T[]): T[] {
+export function sortLines<T extends { type: InvoiceLineType }>(
+  lines: T[],
+): T[] {
   return [...lines].sort(
     (a, b) => LINE_ORDER.indexOf(a.type) - LINE_ORDER.indexOf(b.type),
   );

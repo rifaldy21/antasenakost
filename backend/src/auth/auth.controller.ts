@@ -10,14 +10,25 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthUser } from './auth-user';
-import { LoginDto, SetPasswordDto } from './auth.dto';
-import { AuthService, type Session } from './auth.service';
+import {
+  LoginDto,
+  OtpRequestDto,
+  OtpVerifyDto,
+  SetPasswordDto,
+} from './auth.dto';
+import { AuthService, type Session, type TenantSession } from './auth.service';
 import {
   clearSessionCookies,
   REFRESH_COOKIE,
   setSessionCookies,
 } from './cookies';
-import { CurrentUser, Public } from './decorators';
+import {
+  CurrentPrincipal,
+  ForAudience,
+  Public,
+  type Principal,
+  type TenantPrincipal,
+} from './decorators';
 
 /** Profil yang dikirim ke frontend (tanpa token). */
 const profile = (u: AuthUser) => ({
@@ -35,6 +46,15 @@ const profile = (u: AuthUser) => ({
   })),
 });
 
+/** Profil penghuni (portal). `role: 'TENANT'` membedakannya dari profil pengelola. */
+const tenantProfile = (t: TenantPrincipal) => ({
+  id: t.id,
+  name: t.name,
+  phone: t.phone,
+  role: 'TENANT' as const,
+  label: t.label,
+});
+
 const refreshCookie = (req: Request) =>
   (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
 
@@ -43,14 +63,32 @@ const refreshCookie = (req: Request) =>
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  private respond(res: Response, s: Session) {
+  private respond(res: Response, s: Session | TenantSession) {
     setSessionCookies(
       res,
       this.auth.cookieConfig,
       s.accessToken,
       s.refreshToken,
     );
-    return profile(s.user);
+    return 'tenant' in s ? tenantProfile(s.tenant) : profile(s.user);
+  }
+
+  /** S7-01: kirim kode OTP ke WhatsApp penghuni. */
+  @Public()
+  @Post('otp/request')
+  @HttpCode(200)
+  requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
+    return this.auth.requestOtp(dto.phone, req.ip ?? 'unknown');
+  }
+
+  @Public()
+  @Post('otp/verify')
+  @HttpCode(200)
+  async verifyOtp(
+    @Body() dto: OtpVerifyDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.respond(res, await this.auth.verifyOtp(dto.phone, dto.code));
   }
 
   @Public()
@@ -98,7 +136,8 @@ export class AuthController {
   }
 
   @Get('me')
-  me(@CurrentUser() user: AuthUser) {
-    return profile(user);
+  @ForAudience('any')
+  me(@CurrentPrincipal() p: Principal) {
+    return p.kind === 'user' ? profile(p.user) : tenantProfile(p.tenant);
   }
 }

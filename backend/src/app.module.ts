@@ -11,7 +11,9 @@ import { validateEnv } from './config/env';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
 import { MailModule } from './mail/mail.service';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PdfModule } from './pdf/pdf.service';
+import { PortalModule } from './portal/portal.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PropertiesModule } from './properties/properties.module';
 import { ReportsModule } from './reports/reports.module';
@@ -30,6 +32,7 @@ import { UsersModule } from './users/users.module';
     PrismaModule,
     AuditModule,
     MailModule,
+    NotificationsModule,
     AuthModule,
     ApprovalsModule,
     UsersModule,
@@ -42,6 +45,7 @@ import { UsersModule } from './users/users.module';
     BillingModule,
     InspectionsModule,
     ReportsModule,
+    PortalModule,
   ],
   controllers: [HealthController],
 })

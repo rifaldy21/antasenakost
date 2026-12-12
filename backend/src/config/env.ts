@@ -8,56 +8,89 @@ const base64Key = z
   );
 
 /** Skema environment. Aplikasi menolak start bila ada yang tidak valid (S0-02.3). */
-export const envSchema = z.object({
-  NODE_ENV: z
-    .enum(['development', 'test', 'production'])
-    .default('development'),
-  PORT: z.coerce.number().int().positive().default(4000),
-  CORS_ORIGINS: z
-    .string()
-    .default('http://localhost:3000')
-    .transform((v) =>
-      v
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
+export const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    PORT: z.coerce.number().int().positive().default(4000),
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:3000')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+
+    DATABASE_URL: z.string().url(),
+
+    PII_ENCRYPTION_KEY: base64Key,
+    PII_HASH_KEY: base64Key,
+
+    S3_ENDPOINT: z.string().url().optional(),
+    S3_REGION: z.string().default('ap-southeast-3'),
+    S3_BUCKET: z.string().min(3),
+    S3_ACCESS_KEY: z.string().min(1),
+    S3_SECRET_KEY: z.string().min(1),
+    S3_FORCE_PATH_STYLE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+
+    // Sesi (S1-01). JWT_SECRET juga dipakai middleware frontend untuk memverifikasi token.
+    JWT_SECRET: z.string().min(32, 'minimal 32 karakter'),
+    ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().positive().default(15),
+    SESSION_TTL_HOURS: z.coerce.number().int().positive().default(8),
+    /** Kosongkan di lokal. Produksi: ".antasena.id" agar cookie terbaca app. dan api. */
+    COOKIE_DOMAIN: z.string().optional(),
+    LOGIN_MAX_FAILURES: z.coerce.number().int().positive().default(5),
+
+    /** URL frontend, untuk tautan di email undangan/reset password. */
+    APP_URL: z.string().url().default('http://localhost:3000'),
+    SMTP_HOST: z.string().optional(),
+    SMTP_PORT: z.coerce.number().int().positive().default(1025),
+    SMTP_FROM: z.string().default('Antasena Smart Kost <no-reply@antasena.id>'),
+
+    /** Q-04 (menunggu keputusan Owner): apakah Super Admin boleh menyetujui permintaan. */
+    APPROVAL_ALLOW_SUPERADMIN: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+
+    /**
+     * WhatsApp (S7-02, Q-10 menunggu keputusan penyedia).
+     * `log`: pesan hanya ditulis ke log (development). Di luar production, kode OTP juga dikembalikan di respons.
+     * `http`: POST JSON {to, template, params, text} ke WA_API_URL dengan Bearer WA_API_TOKEN.
+     */
+    WA_PROVIDER: z.enum(['log', 'http']).default('log'),
+    WA_API_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().url().optional(),
     ),
+    WA_API_TOKEN: z.string().optional(),
 
-  DATABASE_URL: z.string().url(),
-
-  PII_ENCRYPTION_KEY: base64Key,
-  PII_HASH_KEY: base64Key,
-
-  S3_ENDPOINT: z.string().url().optional(),
-  S3_REGION: z.string().default('ap-southeast-3'),
-  S3_BUCKET: z.string().min(3),
-  S3_ACCESS_KEY: z.string().min(1),
-  S3_SECRET_KEY: z.string().min(1),
-  S3_FORCE_PATH_STYLE: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
-
-  // Sesi (S1-01). JWT_SECRET juga dipakai middleware frontend untuk memverifikasi token.
-  JWT_SECRET: z.string().min(32, 'minimal 32 karakter'),
-  ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().positive().default(15),
-  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(8),
-  /** Kosongkan di lokal. Produksi: ".antasena.id" agar cookie terbaca app. dan api. */
-  COOKIE_DOMAIN: z.string().optional(),
-  LOGIN_MAX_FAILURES: z.coerce.number().int().positive().default(5),
-
-  /** URL frontend, untuk tautan di email undangan/reset password. */
-  APP_URL: z.string().url().default('http://localhost:3000'),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().int().positive().default(1025),
-  SMTP_FROM: z.string().default('Antasena Smart Kost <no-reply@antasena.id>'),
-
-  /** Q-04 (menunggu keputusan Owner): apakah Super Admin boleh menyetujui permintaan. */
-  APPROVAL_ALLOW_SUPERADMIN: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
-});
+    /** Web Push (S7-06). Kosong = push nonaktif. Buat dengan `npx web-push generate-vapid-keys`. */
+    VAPID_PUBLIC_KEY: z.string().optional(),
+    VAPID_PRIVATE_KEY: z.string().optional(),
+    VAPID_SUBJECT: z.string().default('mailto:admin@antasena.id'),
+  })
+  .superRefine((e, ctx) => {
+    if (e.WA_PROVIDER === 'http' && (!e.WA_API_URL || !e.WA_API_TOKEN))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WA_API_URL'],
+        message: 'WA_API_URL dan WA_API_TOKEN wajib bila WA_PROVIDER=http',
+      });
+    if (!!e.VAPID_PUBLIC_KEY !== !!e.VAPID_PRIVATE_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VAPID_PRIVATE_KEY'],
+        message:
+          'VAPID_PUBLIC_KEY dan VAPID_PRIVATE_KEY harus diisi berpasangan',
+      });
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

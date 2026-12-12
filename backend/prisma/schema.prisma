@@ -183,6 +183,7 @@ model User {
   ticketsAssigned   Ticket[]            @relation("TicketAssignee")
   auditLogs         AuditLog[]
   notifications     Notification[]
+  pushSubscriptions PushSubscription[]
   roomStatusChanges RoomStatusHistory[]
   priceChanges      PriceChange[]       @relation("PriceChangeCreator")
   paymentsVerified  Payment[]           @relation("PaymentVerifier")
@@ -429,11 +430,12 @@ model Tenant {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  property      Property?      @relation(fields: [propertyId], references: [id], onDelete: SetNull)
-  contracts     Contract[]
-  tickets       Ticket[]
-  refreshTokens RefreshToken[]
-  notifications Notification[]
+  property          Property?          @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  contracts         Contract[]
+  tickets           Ticket[]
+  refreshTokens     RefreshToken[]
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
 
   @@index([status])
   @@index([propertyId])
@@ -443,31 +445,35 @@ model Tenant {
 // ─────────────────────── Kontrak & check-in/out ───────────────────────
 
 model Contract {
-  id                 String         @id @default(uuid()) @db.Uuid
-  number             String         @unique
-  tenantId           String         @map("tenant_id") @db.Uuid
-  roomId             String         @map("room_id") @db.Uuid
-  startDate          DateTime       @map("start_date") @db.Date
-  endDate            DateTime       @map("end_date") @db.Date
-  months             Int
-  monthlyRent        Int            @map("monthly_rent") // dikunci saat kontrak dibuat (BR-06)
-  deposit            Int
-  bookingFee         Int            @default(0) @map("booking_fee")
-  bookingFeePaidAt   DateTime?      @map("booking_fee_paid_at") @db.Timestamptz
-  bookingFeeMethod   PaymentMethod? @map("booking_fee_method")
-  bookingFeeProofId  String?        @map("booking_fee_proof_id") @db.Uuid
-  firstMonthDiscount Int            @default(0) @map("first_month_discount")
-  dueDay             Int            @map("due_day")
-  lateFeePerDay      Int            @map("late_fee_per_day")
-  status             ContractStatus @default(DRAFT)
-  holdUntil          DateTime?      @map("hold_until") @db.Timestamptz
-  signedFileId       String?        @map("signed_file_id") @db.Uuid
-  signedAt           DateTime?      @map("signed_at") @db.Timestamptz
-  renewedFromId      String?        @unique @map("renewed_from_id") @db.Uuid
-  cancelledReason    String?        @map("cancelled_reason")
-  createdById        String?        @map("created_by_id") @db.Uuid
-  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  id                   String         @id @default(uuid()) @db.Uuid
+  number               String         @unique
+  tenantId             String         @map("tenant_id") @db.Uuid
+  roomId               String         @map("room_id") @db.Uuid
+  startDate            DateTime       @map("start_date") @db.Date
+  endDate              DateTime       @map("end_date") @db.Date
+  months               Int
+  monthlyRent          Int            @map("monthly_rent") // dikunci saat kontrak dibuat (BR-06)
+  deposit              Int
+  bookingFee           Int            @default(0) @map("booking_fee")
+  bookingFeePaidAt     DateTime?      @map("booking_fee_paid_at") @db.Timestamptz
+  bookingFeeMethod     PaymentMethod? @map("booking_fee_method")
+  bookingFeeProofId    String?        @map("booking_fee_proof_id") @db.Uuid
+  firstMonthDiscount   Int            @default(0) @map("first_month_discount")
+  dueDay               Int            @map("due_day")
+  lateFeePerDay        Int            @map("late_fee_per_day")
+  status               ContractStatus @default(DRAFT)
+  holdUntil            DateTime?      @map("hold_until") @db.Timestamptz
+  signedFileId         String?        @map("signed_file_id") @db.Uuid
+  signedAt             DateTime?      @map("signed_at") @db.Timestamptz
+  renewedFromId        String?        @unique @map("renewed_from_id") @db.Uuid
+  cancelledReason      String?        @map("cancelled_reason")
+  /// Pengajuan perpanjangan dari portal penghuni (S7-05); dihapus saat staff membuat perpanjangan.
+  renewalRequestedAt   DateTime?      @map("renewal_requested_at") @db.Timestamptz
+  renewalRequestMonths Int?           @map("renewal_request_months")
+  renewalRequestNote   String?        @map("renewal_request_note")
+  createdById          String?        @map("created_by_id") @db.Uuid
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   room        Room               @relation(fields: [roomId], references: [id], onDelete: Restrict)
@@ -762,12 +768,45 @@ model Notification {
   error     String?
   createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz
 
+  // Outbox (S7-02): WHATSAPP & PUSH dikirim job dispatcher dengan retry. IN_APP langsung `sentAt`.
+  /// Nama template WhatsApp (lihat notifications/templates.ts) dan parameternya.
+  template      String?
+  params        Json?
+  /// Nomor WA tujuan / jumlah perangkat push, disimpan sebagai log pengiriman.
+  recipient     String?
+  attempts      Int       @default(0)
+  /// null = tidak dicoba lagi (terkirim, atau gagal permanen setelah batas percobaan).
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz
+  /// Mencegah notifikasi terjadwal yang sama terkirim dua kali (mis. "due1:<invoiceId>:WHATSAPP").
+  dedupeKey     String?   @unique @map("dedupe_key")
+
   user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
   @@index([tenantId, readAt])
+  @@index([nextAttemptAt])
   @@map("notifications")
+}
+
+/// Langganan Web Push per perangkat (S7-06). Endpoint yang ditolak layanan push (404/410) dihapus.
+model PushSubscription {
+  id         String    @id @default(uuid()) @db.Uuid
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userId     String?   @map("user_id") @db.Uuid
+  tenantId   String?   @map("tenant_id") @db.Uuid
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tenantId])
+  @@map("push_subscriptions")
 }
 
 // ─────────────────────────── File ───────────────────────────

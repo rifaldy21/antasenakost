@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildAuthUser, type AuthUser } from './auth-user';
+import type { TenantPrincipal } from './decorators';
+
+/** Kontrak yang memberi akses portal: sudah ditandatangani (menunggu check-in) atau berjalan. */
+export const PORTAL_CONTRACT_STATUSES = ['ACTIVE', 'RUNNING'] as const;
 
 @Injectable()
 export class AuthUserLoader {
@@ -31,5 +35,25 @@ export class AuthUserLoader {
       orderBy: { code: 'asc' },
     });
     return buildAuthUser(user, properties, user.assignments);
+  }
+
+  /** Penghuni dengan kontrak aktif dan tidak di-blacklist; selain itu null (akses portal berakhir). */
+  async loadTenant(tenantId: string): Promise<TenantPrincipal | null> {
+    const t = await this.prisma.tenant.findFirst({
+      where: {
+        id: tenantId,
+        status: { not: 'BLACKLISTED' },
+        contracts: { some: { status: { in: [...PORTAL_CONTRACT_STATUSES] } } },
+      },
+      select: { id: true, fullName: true, phone: true },
+    });
+    return t
+      ? {
+          id: t.id,
+          name: t.fullName,
+          phone: t.phone,
+          label: `${t.fullName} (Penghuni)`,
+        }
+      : null;
   }
 }

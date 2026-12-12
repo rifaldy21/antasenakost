@@ -19,7 +19,9 @@ import { PiiCipher } from '../common/crypto/pii';
 import { AppException } from '../common/http/http-exception.filter';
 import { paginate, toSkipTake } from '../common/http/pagination';
 import { daysBetween, jakartaDate, JAKARTA_TZ } from '../common/time/jakarta';
+import type { TenantPrincipal } from '../auth/decorators';
 import { FilesService } from '../files/files.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PdfService } from '../pdf/pdf.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PropertiesService } from '../properties/properties.service';
@@ -74,6 +76,9 @@ const LIST_SELECT = {
   tenant: { select: { id: true, fullName: true, phone: true } },
   room: { select: { id: true, number: true, property: PROPERTY } },
   renewal: { select: { id: true, number: true, status: true } },
+  renewalRequestedAt: true,
+  renewalRequestMonths: true,
+  renewalRequestNote: true,
 } satisfies Prisma.ContractSelect;
 
 const DETAIL_SELECT = {
@@ -149,6 +154,7 @@ export class ContractsService implements OnModuleInit {
     private readonly pdf: PdfService,
     private readonly pii: PiiCipher,
     private readonly invoices: InvoicesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit() {
@@ -609,6 +615,80 @@ export class ContractsService implements OnModuleInit {
   }
 
   /**
+   * S7-05: penghuni mengajukan perpanjangan dari portal. Hanya dicatat di kontrak dan diberitahukan
+   * ke staff properti (`booking.create`); staff yang membuat perpanjangan lewat `renew`.
+   */
+  async requestRenewal(
+    tenant: TenantPrincipal,
+    id: string,
+    dto: RenewContractDto,
+    ip?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockContract(tx, id);
+      const c = await tx.contract.findUnique({
+        where: { id },
+        include: {
+          room: { select: { number: true, propertyId: true } },
+          renewal: { select: { number: true, status: true } },
+        },
+      });
+      if (!c || c.tenantId !== tenant.id) throw this.notFound();
+      if (c.status !== 'RUNNING')
+        throw this.stateError(c.status, 'mengajukan perpanjangan');
+      if (c.renewal && c.renewal.status !== 'CANCELLED')
+        throw new AppException(
+          409,
+          'ALREADY_RENEWED',
+          `Kontrak sudah diperpanjang (${c.renewal.number}).`,
+        );
+      if (c.renewalRequestedAt && !c.renewal)
+        throw new AppException(
+          409,
+          'RENEWAL_REQUESTED',
+          'Pengajuan perpanjangan sudah dikirim dan sedang diproses pengelola.',
+        );
+      const now = new Date();
+      await tx.contract.update({
+        where: { id },
+        data: {
+          renewalRequestedAt: now,
+          renewalRequestMonths: dto.months,
+          renewalRequestNote: dto.note ?? null,
+        },
+      });
+      await this.audit.record(
+        {
+          actor: { id: null, label: tenant.label },
+          action: 'Ajukan perpanjangan',
+          entity: 'Contract',
+          entityId: id,
+          summary: `${c.number} · ${dto.months} bulan${dto.note ? ` — ${dto.note}` : ''}`,
+          after: { months: dto.months, note: dto.note ?? null },
+          propertyId: c.room.propertyId,
+          ip,
+        },
+        tx,
+      );
+      await this.notifications.notifyStaff(
+        tx,
+        'booking.create',
+        c.room.propertyId,
+        {
+          title: `Pengajuan perpanjangan kamar ${c.room.number}`,
+          body: `${tenant.name} ingin memperpanjang ${dto.months} bulan (${c.number}).${dto.note ? ` Catatan: ${dto.note}` : ''}`,
+          link: `/booking?k=${id}`,
+        },
+      );
+      return {
+        requestedAt: now,
+        months: dto.months,
+        note: dto.note ?? null,
+      };
+    });
+  }
+
+  /**
    * Job harian: kontrak lama yang sudah berakhir dan punya perpanjangan aktif diselesaikan,
    * perpanjangannya berjalan (tanpa check-out/check-in; kamar tetap Occupied).
    */
@@ -805,6 +885,30 @@ export class ContractsService implements OnModuleInit {
   async pdfFile(user: AuthUser, id: string, ip?: string) {
     const c = await this.prisma.contract.findUnique({
       where: { id },
+      select: { room: { select: { propertyId: true } } },
+    });
+    if (!c) throw this.notFound();
+    this.assertVisible(user, c.room.propertyId);
+    return this.renderPdf(id, user, ip);
+  }
+
+  /** S7-03: penghuni mengunduh kontraknya sendiri dari portal. */
+  async pdfForTenant(tenant: TenantPrincipal, id: string, ip?: string) {
+    const c = await this.prisma.contract.findUnique({
+      where: { id },
+      select: { tenantId: true },
+    });
+    if (!c || c.tenantId !== tenant.id) throw this.notFound();
+    return this.renderPdf(id, { id: null, label: tenant.label }, ip);
+  }
+
+  private async renderPdf(
+    id: string,
+    actor: AuthUser | { id: null; label: string },
+    ip?: string,
+  ) {
+    const c = await this.prisma.contract.findUnique({
+      where: { id },
       include: {
         tenant: true,
         room: {
@@ -816,7 +920,6 @@ export class ContractsService implements OnModuleInit {
       },
     });
     if (!c) throw this.notFound();
-    this.assertVisible(user, c.room.propertyId);
     if (
       c.status === 'PENDING_APPROVAL' ||
       c.status === 'CANCELLED' ||
@@ -873,7 +976,7 @@ export class ContractsService implements OnModuleInit {
       }),
     );
     await this.audit.record({
-      actor: user,
+      actor,
       action: 'Unduh PDF kontrak',
       entity: 'Contract',
       entityId: id,

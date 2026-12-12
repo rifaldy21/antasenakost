@@ -10,6 +10,7 @@ import { can, scopeWhere, type AuthUser } from '../auth/auth-user';
 import { AppException } from '../common/http/http-exception.filter';
 import { paginate, toSkipTake } from '../common/http/pagination';
 import type { Env } from '../config/env';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ApprovalQueryDto, DecideDto } from './approvals.dto';
 
@@ -76,6 +77,7 @@ export class ApprovalsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
     config: ConfigService<Env, true>,
   ) {
     this.allowSuperadmin = config.get('APPROVAL_ALLOW_SUPERADMIN', {
@@ -119,6 +121,18 @@ export class ApprovalsService {
         propertyId: input.propertyId,
       },
       tx,
+    );
+    // S7-06: Owner (dan Super Admin bila diizinkan) diberi tahu lewat in-app + push.
+    await this.notifications.notifyStaff(
+      tx,
+      'approve',
+      input.propertyId,
+      {
+        title: `Persetujuan baru ${number}`,
+        body: `${APPROVAL_TYPE_LABEL[input.type]} · ${input.subjectLabel} · diajukan ${actor.name}.`,
+        link: '/persetujuan',
+      },
+      { exceptUserId: actor.id },
     );
     return req;
   }
@@ -277,15 +291,10 @@ export class ApprovalsService {
         },
         tx,
       );
-      await tx.notification.create({
-        data: {
-          userId: req.requestedById,
-          channel: 'IN_APP',
-          title: `Permintaan ${req.number} ${verb}`,
-          body: `${APPROVAL_TYPE_LABEL[req.type]} · ${req.subjectLabel} ${verb} oleh ${actor.name}.${dto.note ? ` Catatan: ${dto.note}` : ''}`,
-          link: '/persetujuan',
-          sentAt: new Date(),
-        },
+      await this.notifications.notifyUsers(tx, [req.requestedById], {
+        title: `Permintaan ${req.number} ${verb}`,
+        body: `${APPROVAL_TYPE_LABEL[req.type]} · ${req.subjectLabel} ${verb} oleh ${actor.name}.${dto.note ? ` Catatan: ${dto.note}` : ''}`,
+        link: '/persetujuan',
       });
       return tx.approvalRequest.findUniqueOrThrow({
         where: { id },

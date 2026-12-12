@@ -553,6 +553,7 @@ async function reset() {
     prisma.ticketUpdate.deleteMany(),
     prisma.ticket.deleteMany(),
     prisma.notification.deleteMany(),
+    prisma.pushSubscription.deleteMany(),
     prisma.auditLog.deleteMany(),
     prisma.depositSettlement.deleteMany(),
     prisma.priceChange.deleteMany(),
@@ -1297,6 +1298,43 @@ async function main() {
       },
     });
   }
+
+  // S7: pemberitahuan contoh di portal John (login OTP 081200004410).
+  const john = await prisma.tenant.findUniqueOrThrow({
+    where: { phone: '081200004410' },
+    select: { id: true },
+  });
+  const johnPaid = await prisma.invoice.findFirst({
+    where: { contract: { tenantId: john.id }, status: 'PAID' },
+    orderBy: { paidAt: 'desc' },
+    select: { id: true, number: true, receiptNo: true, paidAt: true },
+  });
+  await prisma.notification.createMany({
+    data: [
+      {
+        tenantId: john.id,
+        channel: 'IN_APP',
+        title: 'Pemeliharaan pompa air',
+        body: 'Pompa air lantai 1 diperbaiki Sabtu pukul 09.00–11.00. Air mungkin mati sementara.',
+        sentAt: new Date(`${addDays(today, -2)}T08:00:00+07:00`),
+        createdAt: new Date(`${addDays(today, -2)}T08:00:00+07:00`),
+      },
+      ...(johnPaid
+        ? [
+            {
+              tenantId: john.id,
+              channel: 'IN_APP' as const,
+              title: 'Pembayaran diterima',
+              body: `${johnPaid.number} lunas · kuitansi ${johnPaid.receiptNo}. Terima kasih.`,
+              link: `/portal/tagihan?i=${johnPaid.id}`,
+              sentAt: johnPaid.paidAt,
+              createdAt: johnPaid.paidAt ?? undefined,
+              readAt: johnPaid.paidAt,
+            },
+          ]
+        : []),
+    ],
+  });
 
   const counts = await Promise.all([
     prisma.property.count(),

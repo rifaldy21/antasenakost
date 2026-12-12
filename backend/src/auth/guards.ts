@@ -6,12 +6,18 @@ import { AppException } from '../common/http/http-exception.filter';
 import { AuthUserLoader } from './auth-user.loader';
 import { can } from './auth-user';
 import { ACCESS_COOKIE } from './cookies';
-import { IS_PUBLIC, REQUIRED_PERMS } from './decorators';
+import {
+  AUDIENCE,
+  IS_PUBLIC,
+  REQUIRED_PERMS,
+  type Audience,
+} from './decorators';
 import type { Permission } from './permissions';
 
 export interface AccessTokenPayload {
   sub: string;
-  typ: 'user';
+  /** `user` = pengelola (id users), `tenant` = penghuni (id tenants). */
+  typ: 'user' | 'tenant';
 }
 
 /** Guard global: semua endpoint wajib login kecuali yang diberi @Public(). */
@@ -49,8 +55,32 @@ export class JwtAuthGuard implements CanActivate {
         'Sesi berakhir. Silakan masuk kembali.',
       );
     }
+    const audience =
+      this.reflector.getAllAndOverride<Audience | undefined>(AUDIENCE, [
+        ctx.getHandler(),
+        ctx.getClass(),
+      ]) ?? 'user';
+    if (payload.typ === 'tenant') {
+      if (audience === 'user')
+        throw new AppException(
+          403,
+          'FORBIDDEN',
+          'Halaman ini khusus pengelola.',
+        );
+      const tenant = await this.loader.loadTenant(payload.sub);
+      if (!tenant)
+        throw new AppException(
+          401,
+          'ACCOUNT_INACTIVE',
+          'Akses portal berakhir karena tidak ada kontrak aktif. Hubungi pengelola.',
+        );
+      req.tenant = tenant;
+      return true;
+    }
     if (payload.typ !== 'user')
       throw new AppException(401, 'UNAUTHENTICATED', 'Token tidak valid.');
+    if (audience === 'tenant')
+      throw new AppException(403, 'FORBIDDEN', 'Halaman ini khusus penghuni.');
     const user = await this.loader.load(payload.sub);
     if (!user)
       throw new AppException(
