@@ -221,9 +221,14 @@ export default function Tenant() {
 
   const list = useTenants({ q: q || undefined, status, property: propertyId, page, pageSize: PAGE_SIZE });
   const items = useMemo(() => list.data?.items ?? [], [list.data]);
+  // ?t= dari pencarian global: tenant itu tetap terpilih walau tidak ada di halaman daftar ini.
+  const pinned = params.get('t') ?? undefined;
   useEffect(() => {
-    if (items.length && !items.some((t) => t.id === selected)) setSelected(items[0].id);
-  }, [items, selected]);
+    if (pinned) setSelected(pinned);
+  }, [pinned]);
+  useEffect(() => {
+    if (items.length && !items.some((t) => t.id === selected) && selected !== pinned) setSelected(items[0].id);
+  }, [items, selected, pinned]);
 
   const options = (props.data ?? []).map((p) => ({ id: p.code, name: p.name }));
   const createProps = (props.data ?? []).filter((p) => can('tenant.create', p.code)).map((p) => ({ id: p.id, name: p.name }));

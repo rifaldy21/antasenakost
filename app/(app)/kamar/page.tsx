@@ -168,10 +168,10 @@ function RoomHistory({ id }: { id: string }) {
   );
 }
 
-function Floorplan({ property }: { property: PropertySummary }) {
+function Floorplan({ property, initial }: { property: PropertySummary; initial?: string }) {
   const { def, can } = useRole();
   const rooms = useRooms(property.id);
-  const [sel, setSel] = useState<string>();
+  const [sel, setSel] = useState<string | undefined>(initial);
   const [toast, setToast] = useState('');
   const list = useMemo(() => rooms.data ?? [], [rooms.data]);
   const floors = useMemo(() => [...new Set(list.map((r) => r.floor))].sort((a, b) => a - b), [list]);
@@ -241,6 +241,11 @@ export default function Kamar() {
   const params = useSearchParams();
   const props = useProperties();
   const [code, setCode] = useState(params.get('p') ?? '');
+  const urlCode = params.get('p');
+  // ?p=&r= dari pencarian global / dashboard: buka properti dan kamar itu.
+  useEffect(() => {
+    if (urlCode) setCode(urlCode);
+  }, [urlCode]);
   const property = props.data?.find((p) => p.code === code) ?? props.data?.[0];
 
   return (
@@ -258,7 +263,7 @@ export default function Kamar() {
                 <button key={p.id} role="tab" aria-selected={property?.id === p.id} className={'tab' + (property?.id === p.id ? ' on' : '')} onClick={() => setCode(p.code)}>{p.name}</button>
               ))}
             </div>
-            {property && <Floorplan key={property.id} property={property} />}
+            {property && <Floorplan key={`${property.id}-${params.get('r') ?? ''}`} property={property} initial={params.get('r') ?? undefined} />}
           </>
         )}
       </QueryState>

@@ -7,7 +7,9 @@ export type Perm =
   | 'report.revenue' | 'users.manage' | 'audit.view' | 'room.create' | 'ticket.handle';
 export type IconName = 'home' | 'bed' | 'user' | 'bill' | 'more' | 'check' | 'chart' | 'doc' | 'key' | 'tool';
 
-export interface NavItem { href: string; label: string; badge?: string; }
+/** Badge menu: angka diambil dari API (GET /dashboard/badges), bukan angka tetap. */
+export type NavBadge = 'approvals' | 'bookings' | 'inspections' | 'payments';
+export interface NavItem { href: string; label: string; badge?: NavBadge; }
 /** Penugasan per properti: izin staff bisa berbeda di tiap properti. */
 export interface Assignment { propertyId: string; perms: Perm[]; }
 export interface RoleDef {
@@ -34,11 +36,11 @@ export const ROLES: Record<RoleId, RoleDef> = {
     nav: [
       { name: 'Utama', items: [
         { href: '/dashboard', label: 'Dashboard' }, { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' },
-        { href: '/booking', label: 'Booking & Kontrak', badge: '4' }, { href: '/checkin', label: 'Check-in / Check-out', badge: '3' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: '2' },
+        { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' }, { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: 'payments' },
         { href: '/keluhan', label: 'Keluhan penghuni' },
       ] },
       { name: 'Kontrol & Sistem', items: [
-        { href: '/persetujuan', label: 'Persetujuan', badge: '4' }, { href: '/laporan', label: 'Laporan' }, { href: '/audit', label: 'Audit Log' }, { href: '/pengaturan', label: 'Pengguna & Akses' },
+        { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals' }, { href: '/laporan', label: 'Laporan' }, { href: '/audit', label: 'Audit Log' }, { href: '/pengaturan', label: 'Pengguna & Akses' },
       ] },
     ],
     mobile: [
@@ -51,7 +53,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     id: 'owner', label: 'Owner', user: 'Rina Susanti', initials: 'RS', title: 'Owner · semua properti', email: 'rina@antasena.id',
     scope: ['BGR', 'CLD'], home: '/dashboard', summary: 'Memantau kinerja bisnis dan menyetujui diskon, refund, blacklist, dan harga.',
     nav: [
-      { name: 'Ringkasan', items: [{ href: '/dashboard', label: 'Dashboard' }, { href: '/persetujuan', label: 'Persetujuan', badge: '4' }, { href: '/laporan', label: 'Laporan' }] },
+      { name: 'Ringkasan', items: [{ href: '/dashboard', label: 'Dashboard' }, { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals' }, { href: '/laporan', label: 'Laporan' }] },
       { name: 'Data properti', items: [
         { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Kontrak' }, { href: '/tagihan', label: 'Tagihan' },
       ] },
@@ -69,8 +71,8 @@ export const ROLES: Record<RoleId, RoleDef> = {
     nav: [
       { name: 'Hari ini', items: [{ href: '/dashboard', label: 'Tugas hari ini' }] },
       { name: 'Operasional', items: [
-        { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Booking & Kontrak', badge: '2' },
-        { href: '/checkin', label: 'Check-in / Check-out', badge: '3' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: '1' },
+        { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' },
+        { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: 'payments' },
         { href: '/keluhan', label: 'Keluhan penghuni' },
       ] },
       { name: 'Laporan', items: [{ href: '/laporan', label: 'Laporan operasional' }] },

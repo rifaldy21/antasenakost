@@ -36,6 +36,8 @@ export interface Approval {
   property: PropertyRef;
   requestedBy: { id: string; name: string; role: ApiRole };
   decidedBy: { id: string; name: string; role: ApiRole } | null;
+  /** Lampiran bukti; dibuka lewat GET /files/:id/url. */
+  attachments: { id: string; originalName: string; contentType: string }[];
   canDecide: boolean;
 }
 

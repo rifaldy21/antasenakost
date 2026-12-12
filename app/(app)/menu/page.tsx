@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getRoleDef } from '@/lib/session';
+import { NavCount } from '@/components/Sidebar';
 
 export const metadata = { title: 'Menu' };
 
@@ -16,7 +17,7 @@ export default function Menu() {
           <h2 style={{ fontSize: 14, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--muted)' }}>{g.name}</h2>
           {g.items.map((it) => (
             <Link key={it.href} href={it.href} className="card row between" style={{ textDecoration: 'none', color: 'var(--ink)' }}>
-              <b>{it.label}</b>{it.badge ? <span className="nav-badge">{it.badge}</span> : null}
+              <b>{it.label}</b><NavCount k={it.badge} />
             </Link>
           ))}
         </section>

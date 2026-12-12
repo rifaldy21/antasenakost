@@ -2,8 +2,19 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { properties } from '@/lib/data';
+import { useBadges } from '@/lib/api/report';
+import type { NavBadge } from '@/lib/roles';
+import GlobalSearch from './GlobalSearch';
 import { useRole } from './RoleProvider';
 import { Icon, icons } from './ui';
+
+/** Angka badge menu dari API; kosong bila 0 atau peran tenant (portal belum memakai API ini). */
+export function NavCount({ k }: { k?: NavBadge }) {
+  const { def } = useRole();
+  const q = useBadges(def.id !== 'tenant' && !!k);
+  const n = k ? q.data?.[k] : undefined;
+  return n ? <span className="nav-badge" aria-label={`${n} perlu ditindaklanjuti`}>{n > 99 ? '99+' : n}</span> : null;
+}
 
 const isActive = (path: string, href: string) => path === href || (href !== '/portal' && path.startsWith(href + '/'));
 
@@ -34,7 +45,7 @@ export function Sidebar() {
           <div className="nav-title">{g.name}</div>
           {g.items.map((it) => (
             <Link key={it.href} href={it.href} className={'nav-link' + (isActive(path, it.href) ? ' active' : '')} aria-current={isActive(path, it.href) ? 'page' : undefined}>
-              {it.label}{it.badge ? <span className="nav-badge">{it.badge}</span> : null}
+              {it.label}<NavCount k={it.badge} />
             </Link>
           ))}
         </div>
@@ -64,18 +75,26 @@ export function BottomNav() {
 
 export function Topbar() {
   const { def, can } = useRole();
+  const staffSide = def.id !== 'tenant';
+  const badges = useBadges(staffSide);
+  const notif = staffSide ? badges.data?.notifications ?? 0 : 0;
+  const approvals = badges.data?.approvals ?? 0;
   return (
     <div className="topbar no-print">
-      <label className="search">
-        <Icon d={icons.search} size={18} />
-        <input type="search" aria-label="Cari" placeholder={def.id === 'tenant' ? 'Cari tagihan atau dokumen…' : 'Cari kamar, tenant, invoice…'} />
-      </label>
-      <button className="btn" aria-label="Notifikasi" style={{ position: 'relative', width: 44, padding: 0 }}>
+      {staffSide ? (
+        <GlobalSearch placeholder="Cari kamar, tenant, kontrak, invoice…  ( / )" />
+      ) : (
+        <label className="search">
+          <Icon d={icons.search} size={18} />
+          <input type="search" aria-label="Cari" placeholder="Cari tagihan atau dokumen…" />
+        </label>
+      )}
+      <button className="btn" aria-label={notif ? `Notifikasi, ${notif} belum dibaca` : 'Notifikasi'} style={{ position: 'relative', width: 44, padding: 0 }}>
         <Icon d={icons.bell} />
-        <span style={{ position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, background: 'var(--red)', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{def.id === 'tenant' ? 2 : def.id === 'staff' ? 5 : 7}</span>
+        {notif > 0 && <span style={{ position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, background: 'var(--red)', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{notif > 99 ? '99+' : notif}</span>}
       </button>
       {can('booking.create') && <Link href="/booking" className="btn primary">+ Booking baru</Link>}
-      {def.id === 'owner' && <Link href="/persetujuan" className="btn primary">Persetujuan (4)</Link>}
+      {def.id === 'owner' && <Link href="/persetujuan" className="btn primary">Persetujuan{approvals ? ` (${approvals})` : ''}</Link>}
       {def.id === 'tenant' && <Link href="/portal/tagihan" className="btn primary">Bayar tagihan</Link>}
     </div>
   );

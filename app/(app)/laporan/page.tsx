@@ -1,72 +1,252 @@
 'use client';
-import { useState } from 'react';
-import { invoices, invoiceTotal, properties, revenueReport, rooms } from '@/lib/data';
-import { rupiah } from '@/lib/format';
-import { PageHead } from '@/components/ui';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useMutation } from '@tanstack/react-query';
+import { downloadFile, errorMessage } from '@/lib/api/client';
+import { INVOICE_BADGE } from '@/lib/api/billing';
+import { useProperties } from '@/lib/api/property';
+import {
+  REVENUE_COLUMNS,
+  useAgingReport,
+  useOccupancyReport,
+  useRevenueReport,
+  type ReportKind,
+} from '@/lib/api/report';
+import { dmy, todayWib } from '@/lib/api/tenant';
+import { pct, rupiah } from '@/lib/format';
+import { Badge, PageHead } from '@/components/ui';
+import { EmptyState, ErrorState, Loading } from '@/components/states';
+import PropertyFilter from '@/components/PropertyFilter';
 import { useRole } from '@/components/RoleProvider';
 
-type Kind = 'pendapatan' | 'okupansi' | 'aging';
-const kinds: { id: Kind; label: string; sub: string }[] = [
-  { id: 'pendapatan', label: 'Pendapatan', sub: 'per komponen' },
-  { id: 'okupansi', label: 'Okupansi', sub: 'per properti' },
-  { id: 'aging', label: 'Tunggakan', sub: 'aging & status' },
+const KINDS: { id: ReportKind; label: string; sub: string }[] = [
+  { id: 'revenue', label: 'Pendapatan', sub: 'per komponen per bulan' },
+  { id: 'occupancy', label: 'Okupansi', sub: 'historis per bulan & per properti' },
+  { id: 'aging', label: 'Tunggakan', sub: 'umur 1–7, 8–30, 31–60, > 60 hari' },
+];
+const addMonth = (m: string, n: number) => {
+  const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+};
+const PRESETS = [
+  { label: '3 bulan', n: 3 },
+  { label: '6 bulan', n: 6 },
+  { label: '12 bulan', n: 12 },
 ];
 
-function download(name: string, rows: (string | number)[][]) {
-  const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+function TableWrap({ children }: { children: React.ReactNode }) {
+  return <div className="table-wrap">{children}</div>;
+}
+
+function RevenueView({ q, enabled }: { q: { property?: string; from: string; to: string }; enabled: boolean }) {
+  const r = useRevenueReport(q, enabled);
+  if (r.isPending) return <Loading />;
+  if (r.error) return <ErrorState error={r.error} onRetry={() => void r.refetch()} />;
+  const d = r.data;
+  return (
+    <div className="stack">
+      <TableWrap>
+        <table>
+          <thead><tr><th>Bulan</th>{REVENUE_COLUMNS.map((c) => <th key={c.key} style={{ textAlign: 'right' }}>{c.label}</th>)}<th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+          <tbody>
+            {d.months.map((m) => (
+              <tr key={m.month}>
+                <td>{m.label}</td>
+                {REVENUE_COLUMNS.map((c) => <td key={c.key} style={{ textAlign: 'right' }}>{rupiah(m[c.key])}</td>)}
+                <td style={{ textAlign: 'right', fontWeight: 700 }}>{rupiah(m.total)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td style={{ fontWeight: 700 }}>Total</td>
+              {REVENUE_COLUMNS.map((c) => <td key={c.key} style={{ textAlign: 'right', fontWeight: 700 }}>{rupiah(d.total[c.key])}</td>)}
+              <td style={{ textAlign: 'right', fontWeight: 700 }}>{rupiah(d.total.total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </TableWrap>
+      {d.byProperty.length > 1 && (
+        <>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Per properti</h3>
+          <TableWrap>
+            <table>
+              <thead><tr><th>Properti</th>{REVENUE_COLUMNS.map((c) => <th key={c.key} style={{ textAlign: 'right' }}>{c.label}</th>)}<th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+              <tbody>
+                {d.byProperty.map((p) => (
+                  <tr key={p.property.id}>
+                    <td style={{ fontWeight: 600 }}>{p.property.name}</td>
+                    {REVENUE_COLUMNS.map((c) => <td key={c.key} style={{ textAlign: 'right' }}>{rupiah(p[c.key])}</td>)}
+                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{rupiah(p.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        </>
+      )}
+      <p className="small muted" style={{ margin: 0 }}>Pendapatan diakui saat invoice lunas. Deposit tidak dihitung (titipan); booking fee diakui saat dibayar; potongan kerusakan dari deposit masuk Lain-lain.</p>
+    </div>
+  );
+}
+
+function OccupancyView({ q, enabled }: { q: { property?: string; from: string; to: string }; enabled: boolean }) {
+  const r = useOccupancyReport(q, enabled);
+  if (r.isPending) return <Loading />;
+  if (r.error) return <ErrorState error={r.error} onRetry={() => void r.refetch()} />;
+  const d = r.data;
+  const cols = ['occupied', 'reserved', 'available', 'maintenance', 'cleaning'] as const;
+  const head = ['Occupied', 'Reserved', 'Available', 'Maintenance', 'Cleaning'];
+  return (
+    <div className="stack">
+      <TableWrap>
+        <table>
+          <thead><tr><th>Bulan</th><th>Kamar</th>{head.map((h) => <th key={h}>{h}</th>)}<th>Okupansi</th></tr></thead>
+          <tbody>
+            {d.months.map((m) => (
+              <tr key={m.month}>
+                <td>{m.label}{m.source === 'live' && <span className="small muted"> · saat ini</span>}</td>
+                {m.source ? (
+                  <>
+                    <td>{m.total}</td>
+                    {cols.map((c) => <td key={c}>{m[c]}</td>)}
+                    <td style={{ fontWeight: 700 }}>{pct(m.pct ?? 0)}</td>
+                  </>
+                ) : (
+                  <td colSpan={7} className="muted small">Tidak ada data (snapshot harian dimulai sejak sistem dipakai)</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Per properti · {dmy(d.date)}</h3>
+      <TableWrap>
+        <table>
+          <thead><tr><th>Properti</th><th>Kamar</th>{head.map((h) => <th key={h}>{h}</th>)}<th>Okupansi</th></tr></thead>
+          <tbody>
+            {d.byProperty.map((p) => (
+              <tr key={p.property.id}>
+                <td style={{ fontWeight: 600 }}>{p.property.name}</td>
+                <td>{p.total}</td>
+                {cols.map((c) => <td key={c}>{p[c]}</td>)}
+                <td style={{ fontWeight: 700 }}>{pct(p.pct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      <p className="small muted" style={{ margin: 0 }}>Okupansi = kamar Occupied dibagi semua kamar. Bulan lalu memakai posisi akhir bulan dari snapshot harian 23.55 WIB.</p>
+    </div>
+  );
+}
+
+function AgingView({ property, enabled }: { property?: string; enabled: boolean }) {
+  const r = useAgingReport({ property }, enabled);
+  if (r.isPending) return <Loading />;
+  if (r.error) return <ErrorState error={r.error} onRetry={() => void r.refetch()} />;
+  const d = r.data;
+  return (
+    <div className="stack">
+      <div className="grid g4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+        {d.buckets.map((b) => (
+          <div key={b.bucket} className="card" style={{ padding: 12 }}>
+            <div className="kpi-label">{b.label}</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: b.bucket === 'current' ? undefined : 'var(--red)' }}>{rupiah(b.amount)}</div>
+            <div className="small muted">{b.count} invoice</div>
+          </div>
+        ))}
+      </div>
+      {d.items.length === 0 ? (
+        <EmptyState title="Tidak ada invoice terbuka." />
+      ) : (
+        <TableWrap>
+          <table>
+            <thead><tr><th>Invoice</th><th>Tenant</th><th>Kamar</th><th>Jatuh tempo</th><th>Terlambat</th><th>Total</th><th>Status</th></tr></thead>
+            <tbody>
+              {d.items.map((i) => (
+                <tr key={i.id}>
+                  <td className="small"><Link href={`/tagihan?i=${i.id}`}>{i.number}</Link></td>
+                  <td style={{ fontWeight: 600 }}>{i.tenant.fullName}</td>
+                  <td>{i.room.number}{d.properties.length > 1 ? <span className="small muted"> · {i.property.code}</span> : null}</td>
+                  <td>{dmy(i.dueDate)}</td>
+                  <td style={{ color: i.daysLate ? 'var(--red)' : undefined }}>{i.daysLate ? `${i.daysLate} hari` : '—'}</td>
+                  <td style={{ fontWeight: 600 }}>{rupiah(i.total)}</td>
+                  <td><Badge s={INVOICE_BADGE[i.status]} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+      <p className="small muted" style={{ margin: 0 }}>Per {dmy(d.date)} · {d.total.count} invoice terbuka senilai {rupiah(d.total.amount)}, {d.total.overdueCount} lewat jatuh tempo ({rupiah(d.total.overdueAmount)}).</p>
+    </div>
+  );
 }
 
 export default function Laporan() {
   const { def, can } = useRole();
-  const myKinds = kinds.filter((k) => k.id !== 'pendapatan' || can('report.revenue'));
-  const [kind, setKind] = useState<Kind>(myKinds[0].id);
-  const rev = revenueReport.map((r) => ({ ...r, total: +(r.rent + r.electricity + r.water + r.lateFee + r.other).toFixed(1) }));
-  const occ = properties.filter((p) => def.scope.includes(p.id)).map((p) => { const rs = rooms.filter((r) => r.propertyId === p.id); const o = rs.filter((r) => r.status === 'Occupied').length; return { name: p.name, total: rs.length, o, pct: Math.round((o / rs.length) * 1000) / 10 }; });
-  const aging = invoices.filter((i) => def.scope.includes(i.propertyId) && (i.status === 'Overdue' || i.status === 'Unpaid'));
+  const router = useRouter();
+  const path = usePathname();
+  const params = useSearchParams();
+  const props = useProperties();
+  const code = params.get('p') ?? 'all';
+  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
+  const ready = sel === 'all' || !!propertyId;
+  const kinds = KINDS.filter((k) => k.id !== 'revenue' || can('report.revenue'));
+  const wanted = params.get('r') as ReportKind | null;
+  const kind = kinds.find((k) => k.id === wanted)?.id ?? kinds[0].id;
+  const thisMonth = todayWib().slice(0, 7);
+  const [to, setTo] = useState(thisMonth);
+  const [from, setFrom] = useState(addMonth(thisMonth, -5));
+  const [error, setError] = useState('');
+  useEffect(() => setError(''), [kind]);
 
-  const exportCsv = () => {
-    if (kind === 'pendapatan') download('laporan-pendapatan.csv', [['Bulan', 'Sewa (jt)', 'Listrik (jt)', 'Air (jt)', 'Denda (jt)', 'Lain (jt)', 'Total (jt)'], ...rev.map((r) => [r.month, r.rent, r.electricity, r.water, r.lateFee, r.other, r.total])]);
-    if (kind === 'okupansi') download('laporan-okupansi.csv', [['Properti', 'Kamar', 'Terisi', 'Okupansi (%)'], ...occ.map((o) => [o.name, o.total, o.o, o.pct])]);
-    if (kind === 'aging') download('laporan-tunggakan.csv', [['Invoice', 'Tenant', 'Kamar', 'Jatuh tempo', 'Total', 'Status'], ...aging.map((i) => [i.no, i.tenant, i.room, i.due, invoiceTotal(i), i.status])]);
+  const setKind = (k: ReportKind) => {
+    const next = new URLSearchParams(params.toString());
+    next.set('r', k);
+    router.replace(`${path}?${next.toString()}`, { scroll: false });
   };
+  const q = { property: propertyId, from, to };
+  const dl = useMutation({
+    mutationFn: (format: 'csv' | 'pdf') =>
+      downloadFile(`/reports/${kind}/export`, `laporan-${kind}.${format}`, { format, property: propertyId, ...(kind === 'aging' ? {} : { from, to }) }),
+    onSuccess: () => setError(''),
+    onError: (e) => setError(errorMessage(e)),
+  });
+  const options = (props.data ?? []).filter((p) => def.scope.includes(p.code)).map((p) => ({ id: p.code, name: p.name }));
 
   return (
     <>
-      <PageHead title={can('report.revenue') ? 'Laporan' : 'Laporan operasional'} sub={can('report.revenue') ? 'Pilih laporan, lalu ekspor ke Excel (CSV) atau cetak ke PDF' : 'Okupansi dan tunggakan properti Anda. Laporan pendapatan hanya untuk Owner dan Super Admin.'}>
-        <button className="btn" onClick={() => window.print()}>Cetak / PDF</button>
-        <button className="btn primary" onClick={exportCsv}>Ekspor Excel</button>
+      <PageHead title={can('report.revenue') ? 'Laporan' : 'Laporan operasional'} sub={can('report.revenue') ? 'Pilih laporan dan periode, lalu ekspor ke Excel (CSV) atau PDF berkop' : 'Okupansi dan tunggakan properti Anda. Laporan pendapatan hanya untuk Owner dan Super Admin.'}>
+        {options.length > 0 && <PropertyFilter options={options} value={sel} />}
+        <button className="btn" disabled={dl.isPending} onClick={() => dl.mutate('pdf')}>{dl.isPending && dl.variables === 'pdf' ? 'Membuat PDF…' : 'Cetak / PDF'}</button>
+        <button className="btn primary" disabled={dl.isPending} onClick={() => dl.mutate('csv')}>{dl.isPending && dl.variables === 'csv' ? 'Mengekspor…' : 'Ekspor Excel'}</button>
       </PageHead>
+      {error && <div className="alert red small" role="alert">{error}</div>}
       <div className="grid g3">
-        {myKinds.map((k) => (
+        {kinds.map((k) => (
           <button key={k.id} className="card" aria-pressed={kind === k.id} onClick={() => setKind(k.id)} style={{ textAlign: 'left', cursor: 'pointer', borderColor: kind === k.id ? 'var(--wood)' : undefined, borderWidth: kind === k.id ? 2 : 1, background: kind === k.id ? 'var(--cream-2)' : '#fff' }}>
             <b>{k.label}</b><div className="small muted">{k.sub}</div>
           </button>
         ))}
       </div>
-      <section className="card">
-        {kind === 'pendapatan' && (<>
-          <h2 style={{ marginBottom: 8 }}>Pendapatan Okt – Des 2026 (Rp juta)</h2>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Bulan</th><th>Sewa</th><th>Listrik</th><th>Air</th><th>Denda</th><th>Lain</th><th>Total</th></tr></thead>
-            <tbody>{rev.map((r) => <tr key={r.month}><td>{r.month}</td><td>{r.rent}</td><td>{r.electricity}</td><td>{r.water}</td><td>{r.lateFee}</td><td>{r.other}</td><td style={{ fontWeight: 700 }}>{r.total}</td></tr>)}</tbody>
-          </table></div>
-        </>)}
-        {kind === 'okupansi' && (<>
-          <h2 style={{ marginBottom: 8 }}>Okupansi per properti (saat ini)</h2>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Properti</th><th>Kamar</th><th>Terisi</th><th>Okupansi</th></tr></thead>
-            <tbody>{occ.map((o) => <tr key={o.name}><td style={{ fontWeight: 600 }}>{o.name}</td><td>{o.total}</td><td>{o.o}</td><td>{o.pct}%</td></tr>)}</tbody>
-          </table></div>
-        </>)}
-        {kind === 'aging' && (<>
-          <h2 style={{ marginBottom: 8 }}>Tunggakan & invoice belum dibayar</h2>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Invoice</th><th>Tenant</th><th>Kamar</th><th>Jatuh tempo</th><th>Total</th><th>Status</th></tr></thead>
-            <tbody>{aging.map((i) => <tr key={i.no}><td className="small">{i.no}</td><td style={{ fontWeight: 600 }}>{i.tenant}</td><td>{i.room}</td><td>{i.due}</td><td>{rupiah(invoiceTotal(i))}</td><td>{i.status}</td></tr>)}</tbody>
-          </table></div>
-        </>)}
+      <section className="card stack">
+        <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <h2 style={{ margin: 0 }}>{KINDS.find((k) => k.id === kind)!.label}</h2>
+          {kind !== 'aging' && (
+            <div className="row small" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              {PRESETS.map((p) => (
+                <button key={p.n} className="btn sm" aria-pressed={to === thisMonth && from === addMonth(thisMonth, -(p.n - 1))} onClick={() => { setTo(thisMonth); setFrom(addMonth(thisMonth, -(p.n - 1))); }}>{p.label}</button>
+              ))}
+              <label className="field" style={{ margin: 0 }}>Dari<input type="month" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
+              <label className="field" style={{ margin: 0 }}>Sampai<input type="month" value={to} min={from} max={thisMonth} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
+            </div>
+          )}
+        </div>
+        {kind === 'revenue' && <RevenueView q={q} enabled={ready} />}
+        {kind === 'occupancy' && <OccupancyView q={q} enabled={ready} />}
+        {kind === 'aging' && <AgingView property={propertyId} enabled={ready} />}
       </section>
     </>
   );

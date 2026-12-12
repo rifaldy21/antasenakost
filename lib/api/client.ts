@@ -120,8 +120,8 @@ export function errorMessage(e: unknown): string {
 }
 
 /** Unduh file biner dari API (mis. PDF kontrak) dengan sesi cookie, lalu simpan di perangkat. */
-export async function downloadFile(path: string, fileName: string): Promise<void> {
-  const get = () => fetch(buildUrl(path), { credentials: 'include' });
+export async function downloadFile(path: string, fileName: string, query?: Query): Promise<void> {
+  const get = () => fetch(buildUrl(path, query), { credentials: 'include' });
   let res = await get().catch(() => null);
   if (res?.status === 401 && (await refreshSession())) res = await get().catch(() => null);
   if (!res) throw new ApiError(0, 'NETWORK_ERROR', 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
