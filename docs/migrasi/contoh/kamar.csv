@@ -1,0 +1,5 @@
+﻿"kode_properti";"nomor";"lantai";"tipe";"luas_m2";"harga_bulanan";"harga_harian";"fasilitas";"meter";"status"
+"DPK";"101";"1";"Standard";"12";"1.500.000";"150.000";"AC, Kasur, Lemari, WiFi";"POSTPAID";"AVAILABLE"
+"DPK";"102";"1";"Standard";"12";"1.500.000";"150.000";"AC, Kasur, Lemari, WiFi";"POSTPAID";"AVAILABLE"
+"DPK";"201";"2";"Deluxe";"16";"2.000.000";"200.000";"AC, Kasur, Lemari, WiFi, Kamar mandi dalam";"TOKEN";"AVAILABLE"
+"DPK";"202";"2";"Deluxe";"16";"2.000.000";"200.000";"AC, Kasur, Lemari, WiFi, Kamar mandi dalam";"TOKEN";"MAINTENANCE"

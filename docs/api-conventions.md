@@ -64,6 +64,7 @@ Daftar kode bisnis yang sudah dipakai:
 | `METER_LOCKED`, `INVOICE_LOCKED` (409), `METER_BACKWARDS`, `METER_NOT_BILLED`, `TARIFF_NOT_SET`, `START_REQUIRED`, `PERIOD_OUT_OF_RANGE` (422) | Pencatatan meter (`METER_BACKWARDS` membawa `details.startKwh`) |
 | `ALREADY_CHECKED_IN`, `CONTRACT_RENEWED`, `PAYMENT_PENDING`, `NO_REFUND`, `REFUND_PAID`, `APPROVAL_PENDING`, `REFUND_REJECTED` (409), `PHOTOS_REQUIRED`, `CHECKIN_REQUIREMENTS`, `CHECKLIST_INCOMPLETE` (422) | Check-in / check-out (`CHECKIN_REQUIREMENTS` membawa `details.failed`, `CHECKLIST_INCOMPLETE` membawa `details.missing/unknown/duplicate`) |
 | `ALREADY_RENEWED`, `TENANT_BLACKLISTED` (409) | Perpanjangan kontrak |
+| `PERIOD_INVALID` (422) | Laporan: `from` > `to` atau rentang > 24 bulan |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -159,6 +160,19 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
   - Hasil: kontrak `COMPLETED`, kamar `CLEANING`, tenant `CHECKED_OUT` (bila tidak punya kontrak lain). Perpanjangan yang belum ditandatangani ikut dibatalkan.
 - **Berita acara** `GET /inspections/:id/pdf`: checklist, foto JPEG/PNG (maks. 12), dan ringkasan deposit untuk check-out.
 - **Perpanjangan** (sementara sampai Q-07) `GET /contracts/:id/renewal` → `POST /contracts/:id/renew {months}`: kontrak baru `AWAITING_SIGNATURE` mulai di tanggal berakhir kontrak lama, harga kamar yang berlaku di tanggal itu, deposit dibawa (tidak ditagih lagi), booking fee 0, `dueDay` dan denda sama, `renewedFromId` menunjuk kontrak lama. Unggah kontrak bertanda tangan → `ACTIVE` + invoice pertama (sewa saja). Job 00.10 WIB (`rollRenewals`): kontrak lama yang berakhir → `COMPLETED`, perpanjangan → `RUNNING`, tanpa check-out/check-in.
+
+## 8f. Dashboard, laporan & pencarian
+- **Aturan murni** ada di `backend/src/reports/report-rules.ts` (bulan WIB, komponen pendapatan, aging, CSV).
+- **Pendapatan** (`GET /reports/revenue?property=&from=YYYY-MM&to=YYYY-MM`, izin `report.revenue`): diakui di bulan `paidAt` invoice `PAID` (WIB). Baris invoice dipetakan ke komponen: sewa (termasuk diskon, credit note, dan potongan booking fee), listrik, air, denda, lainnya (termasuk invoice kekurangan). Deposit **tidak** dihitung. Booking fee diakui di bulan `bookingFeePaidAt`. Kerusakan yang dipotong dari deposit (tanpa invoice kekurangan) masuk "lainnya" di bulan check-out. Default 6 bulan terakhir, maksimum 24 bulan.
+- **Okupansi** (`/reports/occupancy`): okupansi = `OCCUPIED / total`. Bulan lalu memakai snapshot terakhir di bulan itu (`occupancy_snapshots`, job 23.55 WIB, idempoten per tanggal+properti). Bulan berjalan memakai hitungan langsung. `source: live | snapshot | null` (null = belum ada data).
+- **Tunggakan** (`/reports/aging`): invoice `UNPAID`/`OVERDUE`/`PENDING` dengan umur dari jatuh tempo: `current`, `d1_7`, `d8_30`, `d31_60`, `d60`.
+- **Ekspor** `GET /reports/:type/export?format=csv|pdf` (type = `revenue|occupancy|aging`, filter sama): CSV UTF-8 dengan BOM, pemisah `;`, CRLF. PDF memakai kop Antasena. Setiap ekspor dicatat di audit ("Ekspor laporan").
+- **Dashboard** `GET /dashboard?property=`: angka okupansi dan pendapatan memakai fungsi yang sama dengan laporan, sehingga selalu cocok. `approvals` dan `revenue` bernilai `null` bila pengguna tidak punya izinnya.
+- **Agenda staff** `GET /dashboard/agenda?property=`: jadwal check-in/out hari ini (termasuk yang terlewat), bukti transfer `PENDING` (izin `payment.verify`), booking terbuka (izin `booking.create`), dan kamar `CLEANING`/`MAINTENANCE`.
+- **Badge menu** `GET /dashboard/badges`: `approvals`, `bookings`, `payments`, `inspections`, dan `notifications` (in-app belum dibaca). Frontend memuat ulang tiap 60 detik dan setelah setiap mutasi.
+- **Pencarian** `GET /search?q=` (min. 2 karakter): kamar (awalan nomor), tenant (nama, HP, 4 digit akhir atau NIK lengkap), kontrak, dan invoice/kuitansi, maks. 5 per kelompok, dalam cakupan properti pengguna. Tiap hasil membawa `href` halaman tujuan.
+- **Persetujuan:** `GET /approvals?status=DONE&from=&to=` untuk riwayat (filter `decidedAt`). Tiap item membawa `attachments` (dibuka lewat `/files/:id/url`).
+- **Migrasi data:** `npm run data:import -- --dir <folder> [--commit]`, lihat `docs/migrasi/README.md`.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).

@@ -72,7 +72,7 @@
 | 3 | 1 | Tenant, booking & kontrak | 15–26 Feb 2027 | 36 | Daftar tenant, booking tanpa bentrok, hold, PDF kontrak | 24/25 |
 | 4 | 1 | Tagihan & pembayaran | 1–19 Mar 2027 (3 minggu, ada libur Idulfitri) | 36 | Invoice otomatis, meter, verifikasi bayar, denda | 22/22 |
 | 5 | 1 | Check-in / check-out & perpanjangan | 22 Mar–2 Apr 2027 | 31 | Check-in berfoto, check-out + refund deposit | 15/15 |
-| 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 0/24 |
+| 6 | 1 | Approval, dashboard, laporan, go-live | 5–16 Apr 2027 | 37 | **Go-live Fase 1** untuk pengelola | 19/24 |
 | 7 | 2 | Portal penghuni & notifikasi | 19–30 Apr 2027 | 31 | Login OTP WA, bayar dari portal, Web Push | 0/19 |
 | 8 | 2 | Keluhan, offline, hardening | 3–14 Mei 2027 | 37 | Tiket kerusakan end-to-end, **rilis Fase 2** | 0/21 |
 | — | 3 | Backlog lanjutan (belum dijadwalkan) | — | 59 | — | |
@@ -625,9 +625,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Keenam jenis permintaan dieksekusi otomatis setelah disetujui.
   - Tab Menunggu / Riwayat, lampiran bukti terlihat, dan badge jumlah di menu diambil dari API.
 - Task:
-  - [ ] S6-01.1 [BE] Endpoint jumlah approval yang menunggu dan filter riwayat
-  - [ ] S6-01.2 [FE] Tab riwayat, lampiran, dan badge menu dinamis (menggantikan angka tetap di `roles.ts`)
-  - [ ] S6-01.3 [QA] Regresi eksekusi keenam jenis approval
+  - [x] S6-01.1 [BE] Endpoint jumlah approval yang menunggu dan filter riwayat _(`GET /dashboard/badges`; `GET /approvals?status=DONE&from=&to=` untuk riwayat)_
+  - [x] S6-01.2 [FE] Tab riwayat, lampiran, dan badge menu dinamis (menggantikan angka tetap di `roles.ts`)
+  - [x] S6-01.3 [QA] Regresi eksekusi keenam jenis approval _(otomatis; eksekusi tiap jenis diuji di suite modulnya, ditambah uji bahwa semua `ApprovalType` punya handler)_
 
 #### S6-02 · Dashboard Owner / Super Admin
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S4-04 · **Ref:** FR-M8-01–05, FR-M8-07, FR-M8-08
@@ -635,17 +635,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - KPI okupansi, approval, tunggakan, dan kamar per status, grafik pendapatan 6 bulan dari invoice Paid, serta cincin target dari pengaturan properti.
   - Semua angka mengikuti filter properti.
 - Task:
-  - [ ] S6-02.1 [BE] `GET /dashboard?property=` (agregasi dengan query yang efisien)
-  - [ ] S6-02.2 [FE] Hubungkan halaman dashboard
-  - [ ] S6-02.3 [QA] Cocokkan angka dashboard dengan laporan
+  - [x] S6-02.1 [BE] `GET /dashboard?property=` (agregasi dengan query yang efisien)
+  - [x] S6-02.2 [FE] Hubungkan halaman dashboard _(ringkasan keluhan masih contoh sampai modul tiket di Sprint 8)_
+  - [x] S6-02.3 [QA] Cocokkan angka dashboard dengan laporan _(otomatis)_
 
 #### S6-03 · Dashboard Staff (tugas hari ini)
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S5-01 · **Ref:** FR-M8-06
 - Kriteria penerimaan:
   - Agenda berasal dari jadwal check-in/out, bukti menunggu verifikasi, dan kamar yang perlu perhatian.
 - Task:
-  - [ ] S6-03.1 [BE] Endpoint agenda staff
-  - [ ] S6-03.2 [FE] Hubungkan tampilan "Tugas hari ini"
+  - [x] S6-03.1 [BE] Endpoint agenda staff _(`GET /dashboard/agenda`)_
+  - [x] S6-03.2 [FE] Hubungkan tampilan "Tugas hari ini"
 
 #### S6-04 · Laporan dengan periode & filter properti
 **SP:** 8 · **Prioritas:** Must · **Bergantung:** S4-04 · **Ref:** FR-M9-01–03, FR-M9-06, FR-M9-07, T-09
@@ -653,33 +653,33 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Laporan pendapatan per komponen, okupansi (termasuk historis per bulan), dan tunggakan dengan aging (1–7, 8–30, 31–60, > 60 hari).
   - Filter periode dan properti tersedia. Laporan pendapatan hanya untuk `report.revenue`.
 - Task:
-  - [ ] S6-04.1 [BE] `GET /reports/revenue|occupancy|aging`
-  - [ ] S6-04.2 [BE] Snapshot okupansi harian (untuk laporan historis)
-  - [ ] S6-04.3 [FE] Hubungkan halaman `/laporan` dan tambahkan pemilih periode
-  - [ ] S6-04.4 [QA] Rekonsiliasi angka laporan dengan data invoice
+  - [x] S6-04.1 [BE] `GET /reports/revenue|occupancy|aging` _(pendapatan diakui di bulan pembayaran; deposit tidak dihitung)_
+  - [x] S6-04.2 [BE] Snapshot okupansi harian (untuk laporan historis) _(job 23.55 WIB, tabel `occupancy_snapshots`)_
+  - [x] S6-04.3 [FE] Hubungkan halaman `/laporan` dan tambahkan pemilih periode
+  - [x] S6-04.4 [QA] Rekonsiliasi angka laporan dengan data invoice _(otomatis)_
 
 #### S6-05 · Ekspor CSV & PDF
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S6-04 · **Ref:** FR-M9-04, FR-M9-05, NFR-14
 - Kriteria penerimaan:
   - CSV dengan pemisah `;` dan BOM UTF-8 terbuka benar di Excel. PDF laporan memakai kop Antasena.
 - Task:
-  - [ ] S6-05.1 [BE] `GET /reports/:type/export?format=csv|pdf`
-  - [ ] S6-05.2 [FE] Tombol "Ekspor Excel" dan "Cetak / PDF" memakai endpoint server
+  - [x] S6-05.1 [BE] `GET /reports/:type/export?format=csv|pdf`
+  - [x] S6-05.2 [FE] Tombol "Ekspor Excel" dan "Cetak / PDF" memakai endpoint server
 
 #### S6-06 · Pencarian global
 **SP:** 3 · **Prioritas:** Should · **Bergantung:** S4-03 · **Ref:** T-17
 - Kriteria penerimaan:
   - Kolom cari di topbar menemukan kamar, tenant, dan invoice dalam cakupan pengguna.
 - Task:
-  - [ ] S6-06.1 [BE] `GET /search?q=`
-  - [ ] S6-06.2 [FE] Dropdown hasil pencarian dengan navigasi keyboard
+  - [x] S6-06.1 [BE] `GET /search?q=`
+  - [x] S6-06.2 [FE] Dropdown hasil pencarian dengan navigasi keyboard _(juga pintasan `/`)_
 
 #### S6-07 · UAT Fase 1 & perbaikan bug
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S6-01–S6-05 · **Ref:** Analisis bagian 16
 - Kriteria penerimaan:
   - Skenario UAT dijalankan Owner dan 2 staff. Tidak ada bug kritis atau tinggi yang tersisa.
 - Task:
-  - [ ] S6-07.1 [QA] Susun skenario UAT per peran
+  - [x] S6-07.1 [QA] Susun skenario UAT per peran _(`docs/uat-fase-1.md`)_
   - [ ] S6-07.2 [BA] Fasilitasi sesi UAT dan catat temuan
   - [ ] S6-07.3 [BE] Perbaiki bug hasil UAT (backend)
   - [ ] S6-07.4 [FE] Perbaiki bug hasil UAT (frontend)
@@ -690,11 +690,10 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Data nyata (properti, kamar, tenant aktif, kontrak berjalan, saldo tunggakan) termigrasi dan diverifikasi.
   - Staff dan Owner sudah dilatih, panduan singkat tersedia, dan lingkungan produksi siap.
 - Task:
-  - [ ] S6-08.1 [BA] Template Excel pengumpulan data dari pengelola
-  - [ ] S6-08.2 [BE] Script impor dan validasi data
-  - [ ] S6-08.3 [DevOps] Siapkan produksi, monitoring, alert, dan rencana rollback
-  - [ ] S6-08.4 [BA] Pelatihan dan panduan pengguna (staff, Owner)
-
+  - [x] S6-08.1 [BA] Template Excel pengumpulan data dari pengelola _(CSV yang dibuka di Excel, tanpa dependensi baru: `docs/migrasi/template/`)_
+  - [x] S6-08.2 [BE] Script impor dan validasi data _(`npm run data:import`, dry-run lalu `--commit`; lihat `docs/migrasi/README.md`)_
+  - [ ] S6-08.3 [DevOps] Siapkan produksi, monitoring, alert, dan rencana rollback _(runbook tersedia di `docs/go-live-runbook.md`; production belum disiapkan)_
+  - [ ] S6-08.4 [BA] Pelatihan dan panduan pengguna (staff, Owner) _(panduan tersedia di `docs/panduan-pengguna.md`; sesi pelatihan belum dilakukan)_
 ---
 
 ### Sprint 7 — Portal Penghuni & Notifikasi
