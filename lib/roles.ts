@@ -84,8 +84,8 @@ export const ROLES: Record<RoleId, RoleDef> = {
     perms: STAFF_FULL,
   },
   tenant: {
-    id: 'tenant', label: 'Tenant', user: 'John', initials: 'J', title: 'Penghuni · Kamar 101 Bogor', email: '0812-xxxx-4410',
-    scope: ['BGR'], home: '/portal', summary: 'Melihat tagihan, mengunggah bukti bayar, dan melaporkan kerusakan kamar.',
+    id: 'tenant', label: 'Tenant', user: 'Penghuni', initials: 'P', title: 'Penghuni', email: '',
+    scope: [], home: '/portal', summary: 'Melihat tagihan, mengunggah bukti bayar, dan melaporkan kerusakan kamar.',
     nav: [{ name: 'Portal penghuni', items: [{ href: '/portal', label: 'Beranda' }, { href: '/portal/tagihan', label: 'Tagihan' }, { href: '/portal/laporan', label: 'Lapor kerusakan' }, { href: '/portal/kontrak', label: 'Kontrak & aturan' }] }],
     mobile: [{ href: '/portal', label: 'Beranda', icon: 'home' }, { href: '/portal/tagihan', label: 'Tagihan', icon: 'bill' }, { href: '/portal/laporan', label: 'Lapor', icon: 'tool' }, { href: '/portal/kontrak', label: 'Kontrak', icon: 'doc' }],
     perms: [],
@@ -131,7 +131,7 @@ const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 
 /** Definisi peran untuk pengguna yang login: menu dari peran, cakupan & izin dari penugasan. */
 export function defFromSession(s: SessionInfo): RoleDef {
   const base = ROLES[s.role];
-  if (s.role === 'tenant') return { ...base, assign: base.scope.map((p) => ({ propertyId: p, perms: [] })) };
+  if (s.role === 'tenant') return { ...base, uid: s.uid, user: s.name, initials: initialsOf(s.name), title: 'Penghuni', email: s.email ?? '', assign: [] };
   const title = s.role === 'staff'
     ? `Staff · ${s.assign.map((a) => PROPERTY_SHORT[a.propertyId] ?? a.propertyId).join(' & ') || 'belum ditugaskan'}`
     : base.title;

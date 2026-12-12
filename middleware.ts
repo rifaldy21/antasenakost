@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ACCESS_COOKIE, SESSION_FLAG_COOKIE, TENANT_DEMO_COOKIE, tenantDemoDef, verifyAccessToken } from '@/lib/auth-session';
+import { ACCESS_COOKIE, SESSION_FLAG_COOKIE, verifyAccessToken } from '@/lib/auth-session';
 import { allowed, defFromSession } from '@/lib/roles';
 
 const PUBLIC = ['/login', '/logout', '/offline', '/set-password', '/refresh'];
@@ -9,7 +9,7 @@ export async function middleware(req: NextRequest) {
   if (PUBLIC.includes(pathname)) return NextResponse.next();
 
   const session = await verifyAccessToken(req.cookies.get(ACCESS_COOKIE)?.value);
-  const def = session ? defFromSession(session) : req.cookies.get(TENANT_DEMO_COOKIE)?.value === 'tenant' ? tenantDemoDef() : null;
+  const def = session ? defFromSession(session) : null;
 
   if (!def) {
     // Token akses habis tapi sesi masih ada → perbarui dulu, lalu kembali ke halaman yang sama.

@@ -51,9 +51,14 @@ export function ContractSummaryBox({ s }: { s: ContractDetail['summary'] }) {
  */
 function RenewBox({ c, onDone }: { c: ContractDetail; onDone: (r: ContractDetail) => void }) {
   const [open, setOpen] = useState(false);
-  const [months, setMonths] = useState(12);
+  const [months, setMonths] = useState(c.renewalRequestMonths ?? 12);
   const [note, setNote] = useState('');
   const terms = useRenewalTerms(open ? c.id : undefined);
+  const request = c.renewalRequestedAt && !c.renewal ? (
+    <div className="alert small" role="status">
+      Penghuni mengajukan perpanjangan <b>{c.renewalRequestMonths} bulan</b> dari portal ({dateTimeWib(c.renewalRequestedAt)}){c.renewalRequestNote ? `: “${c.renewalRequestNote}”` : ''}.
+    </div>
+  ) : null;
   const renew = useMutation({
     mutationFn: () => api<ContractDetail>(`/contracts/${c.id}/renew`, { method: 'POST', body: { months, ...(note.trim() ? { note: note.trim() } : {}) } }),
     onSuccess: (r) => {
@@ -61,12 +66,13 @@ function RenewBox({ c, onDone }: { c: ContractDetail; onDone: (r: ContractDetail
       onDone(r);
     },
   });
-  if (!open) return <div><button className="btn sm" onClick={() => setOpen(true)}>Perpanjang kontrak</button></div>;
+  if (!open) return <div className="stack" style={{ gap: 8 }}>{request}<div><button className="btn sm" onClick={() => setOpen(true)}>Perpanjang kontrak</button></div></div>;
   const t = terms.data;
   const pick = t?.previews.find((x) => x.months === months);
   return (
     <div className="stack" role="dialog" aria-label="Perpanjang kontrak">
       <h3 style={{ margin: 0, fontSize: 15 }}>Perpanjang kontrak</h3>
+      {request}
       {terms.isPending ? <Loading rows={2} /> : terms.error ? <ErrorState error={terms.error} /> : t && (
         <>
           <label className="field">Durasi

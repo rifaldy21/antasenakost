@@ -66,7 +66,7 @@ export function refreshSession(): Promise<boolean> {
 }
 
 /** Endpoint yang 401-nya bukan karena token akses habis. */
-const NO_REFRESH = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/password'];
+const NO_REFRESH = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/password', '/auth/otp/request', '/auth/otp/verify'];
 
 async function request<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<{ data: T; meta?: PageMeta }> {
   let res: Response;

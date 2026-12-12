@@ -46,7 +46,7 @@ function ExpiringPanel({ propertyId }: { propertyId?: string }) {
               <br />
               <span className="muted">
                 Kamar {e.room.number} · {short(e.property.name)} · {dmy(e.endDate)}
-                {e.renewal ? ` · diperpanjang (${CONTRACT_STATUS_LABEL[e.renewal.status]})` : ''}
+                {e.renewal ? ` · diperpanjang (${CONTRACT_STATUS_LABEL[e.renewal.status]})` : e.renewalRequestedAt ? ` · penghuni mengajukan perpanjangan ${e.renewalRequestMonths} bulan` : ''}
               </span>
             </span>
             <span className="chip" style={{ background: e.daysLeft <= 7 ? '#fee2e2' : 'var(--sand)', color: e.daysLeft <= 7 ? '#991b1b' : 'var(--wood-dark)' }}>{e.daysLeft} hari</span>

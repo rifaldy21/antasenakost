@@ -1,5 +1,5 @@
 /* Service worker Antasena: cache kerangka aplikasi, network-first untuk halaman, cache-first untuk aset. */
-const VERSION = 'antasena-v1';
+const VERSION = 'antasena-v2';
 const SHELL = ['/', '/offline', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/emblem.png', '/logo.jpg'];
 
 self.addEventListener('install', (e) => {
@@ -33,12 +33,24 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
+// Web Push (S7-06). Payload dari API: { title, body, url, tag }.
 self.addEventListener('push', (e) => {
-  const data = e.data ? e.data.json() : { title: 'Antasena', body: 'Ada pembaruan baru.' };
-  e.waitUntil(self.registration.showNotification(data.title, { body: data.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: data.url || '/dashboard' }));
+  let data = { title: 'Antasena', body: 'Ada pemberitahuan baru.', url: '/' };
+  try { data = { ...data, ...(e.data ? e.data.json() : {}) }; } catch (_) { /* payload bukan JSON */ }
+  e.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body, tag: data.tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: data.url },
+  }));
 });
 
+// Klik notifikasi: pakai jendela aplikasi yang sudah terbuka bila ada, lalu buka halaman tujuannya.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.openWindow(e.notification.data || '/dashboard'));
+  const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const win = list.find((c) => new URL(c.url).origin === self.location.origin);
+      if (win) return win.focus().then((w) => (w && 'navigate' in w ? w.navigate(url) : self.clients.openWindow(url)));
+      return self.clients.openWindow(url);
+    })
+  );
 });

@@ -73,3 +73,15 @@ export async function uploadFile(file: File, purpose: FilePurpose, onProgress?: 
 
 /** URL unduh sementara (5 menit) untuk menampilkan file privat. */
 export const fileUrl = (fileId: string) => api<Schemas['FileUrlResponse']>(`/files/${fileId}/url`);
+
+/** S7-04: penghuni mengunggah bukti transfer lewat endpoint portal (peruntukan selalu payment_proof). */
+export async function uploadProof(file: File, onProgress?: (pct: number) => void): Promise<UploadedFile> {
+  const ready = await compressImage(file);
+  const presign = await api<Schemas['PresignUploadResponse']>('/portal/files/presign', {
+    method: 'POST',
+    body: { fileName: ready.name, contentType: ready.type, size: ready.size },
+  });
+  await postToStorage(presign.url, presign.fields, ready, onProgress);
+  await api(`/portal/files/${presign.fileId}/confirm`, { method: 'POST' });
+  return { fileId: presign.fileId, name: ready.name, size: ready.size };
+}

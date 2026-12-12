@@ -1,12 +1,17 @@
 'use client';
-import { Suspense, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { api, errorMessage } from '@/lib/api/client';
+import { ApiError, api, errorMessage } from '@/lib/api/client';
 import { DEMO_LOGINS, safeNext } from '@/lib/roles';
 
 const IS_DEV = process.env.NODE_ENV !== 'production';
+/** Nomor penghuni contoh di data seed (John, kamar 101 Bogor). */
+const DEMO_TENANT_PHONE = '081200004410';
+const RESEND_SECONDS = 60;
 
-function LoginForm() {
+type Mode = 'staff' | 'tenant';
+
+function StaffForm() {
   const params = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState(IS_DEV ? 'demo1234' : '');
@@ -19,7 +24,6 @@ function LoginForm() {
     setLoading(true);
     try {
       await api('/auth/login', { method: 'POST', body: { email, password } });
-      document.cookie = 'role=; path=/; max-age=0'; // bersihkan sesi demo penghuni
       window.location.assign(safeNext(params.get('next')));
     } catch (err) {
       setError(errorMessage(err));
@@ -27,16 +31,8 @@ function LoginForm() {
     }
   };
 
-  const tenantDemo = () => {
-    document.cookie = `role=tenant; path=/; max-age=${60 * 60 * 8}; samesite=lax`;
-    window.location.assign('/portal');
-  };
-
   return (
-    <form className="card stack" style={{ width: '100%', maxWidth: 440, padding: 28, borderRadius: 18 }} onSubmit={submit} noValidate>
-      <img src="/emblem.png" alt="" width={60} height={60} style={{ borderRadius: '50%' }} />
-      <h1 style={{ fontSize: 36 }}>Selamat datang</h1>
-      <p className="muted" style={{ margin: 0 }}>Masuk dengan akun pengelola Anda.</p>
+    <form className="stack" onSubmit={submit} noValidate>
       <label className="field">Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
       <label className="field">Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       {error && <div className="alert red" role="alert">{error}</div>}
@@ -49,11 +45,125 @@ function LoginForm() {
             {DEMO_LOGINS.map((a) => (
               <button type="button" key={a.email} className={'btn' + (email === a.email ? ' primary' : '')} style={{ fontSize: 12 }} onClick={() => { setEmail(a.email); setPassword('demo1234'); }}>{a.label}</button>
             ))}
-            <button type="button" className="btn" style={{ fontSize: 12 }} onClick={tenantDemo}>Penghuni (demo, OTP di S7)</button>
           </div>
         </fieldset>
       )}
     </form>
+  );
+}
+
+interface OtpSent { sent: boolean; expiresIn: number; devCode?: string }
+
+/** S7-01: penghuni masuk dengan nomor WhatsApp + kode OTP 6 digit. */
+function TenantForm() {
+  const [phone, setPhone] = useState(IS_DEV ? DEMO_TENANT_PHONE : '');
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState<'phone' | 'code'>('phone');
+  const [devCode, setDevCode] = useState('');
+  const [wait, setWait] = useState(0);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const r = await api<OtpSent>('/auth/otp/request', { method: 'POST', body: { phone } });
+      setDevCode(r.devCode ?? '');
+      setStep('code');
+      setCode('');
+      setWait(RESEND_SECONDS);
+    } catch (err) {
+      setError(errorMessage(err));
+      if (err instanceof ApiError && err.code === 'OTP_RATE_LIMITED') {
+        const retry = (err.details as { retryAfter?: number } | undefined)?.retryAfter;
+        if (retry) setWait(retry);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await api('/auth/otp/verify', { method: 'POST', body: { phone, code } });
+      window.location.assign('/portal');
+    } catch (err) {
+      setError(errorMessage(err));
+      setLoading(false);
+    }
+  };
+
+  if (step === 'phone')
+    return (
+      <form className="stack" onSubmit={send} noValidate>
+        <label className="field">
+          Nomor WhatsApp
+          <input type="tel" inputMode="tel" autoComplete="tel" placeholder="08…" required value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus />
+        </label>
+        <p className="small muted" style={{ margin: 0 }}>Gunakan nomor yang terdaftar di kontrak sewa. Kode masuk dikirim lewat WhatsApp.</p>
+        {error && <div className="alert red" role="alert">{error}</div>}
+        <button className="btn primary" type="submit" disabled={loading || phone.replace(/\D/g, '').length < 10 || wait > 0}>
+          {loading ? 'Mengirim…' : wait > 0 ? `Coba lagi dalam ${Math.ceil(wait / 60)} menit` : 'Kirim kode'}
+        </button>
+      </form>
+    );
+
+  return (
+    <form className="stack" onSubmit={verify} noValidate>
+      <p className="small" style={{ margin: 0 }} role="status">
+        Bila <b>{phone}</b> terdaftar sebagai penghuni aktif, kode 6 angka sudah dikirim lewat WhatsApp. Kode berlaku 5 menit.
+      </p>
+      {devCode && <div className="alert small">Development: kode Anda <b style={{ letterSpacing: '.2em' }}>{devCode}</b></div>}
+      <label className="field">
+        Kode masuk
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="\d{6}"
+          maxLength={6}
+          required
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          style={{ fontSize: 22, letterSpacing: '.4em', textAlign: 'center' }}
+          autoFocus
+        />
+      </label>
+      {error && <div className="alert red" role="alert">{error}</div>}
+      <button className="btn primary" type="submit" disabled={loading || code.length !== 6}>{loading ? 'Memeriksa…' : 'Masuk'}</button>
+      <div className="row between small">
+        <button type="button" className="btn" style={{ fontSize: 12 }} onClick={() => { setStep('phone'); setError(''); }}>Ganti nomor</button>
+        <button type="button" className="btn" style={{ fontSize: 12 }} disabled={wait > 0 || loading} onClick={() => void send()}>
+          {wait > 0 ? `Kirim ulang (${wait} dtk)` : 'Kirim ulang kode'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function LoginCard() {
+  const params = useSearchParams();
+  const [mode, setMode] = useState<Mode>(params.get('as') === 'penghuni' || params.get('next')?.startsWith('/portal') ? 'tenant' : 'staff');
+  return (
+    <div className="card stack" style={{ width: '100%', maxWidth: 440, padding: 28, borderRadius: 18 }}>
+      <img src="/emblem.png" alt="" width={60} height={60} style={{ borderRadius: '50%' }} />
+      <h1 style={{ fontSize: 36 }}>Selamat datang</h1>
+      <div className="tabs" role="tablist" aria-label="Masuk sebagai">
+        <button type="button" role="tab" aria-selected={mode === 'staff'} className={'tab' + (mode === 'staff' ? ' on' : '')} onClick={() => setMode('staff')}>Pengelola</button>
+        <button type="button" role="tab" aria-selected={mode === 'tenant'} className={'tab' + (mode === 'tenant' ? ' on' : '')} onClick={() => setMode('tenant')}>Penghuni</button>
+      </div>
+      <div role="tabpanel">{mode === 'staff' ? <StaffForm /> : <TenantForm />}</div>
+    </div>
   );
 }
 
@@ -75,7 +185,7 @@ export default function Login() {
       </section>
       <section style={{ flex: '1 1 420px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 20px' }}>
         <Suspense>
-          <LoginForm />
+          <LoginCard />
         </Suspense>
       </section>
     </main>

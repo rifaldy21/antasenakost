@@ -112,6 +112,10 @@ export interface ContractItem {
   pendingApproval: { id: string; number: string; type: string } | null;
   /** Kontrak lanjutan (S5-06), bila ada. */
   renewal: { id: string; number: string; status: ContractStatus } | null;
+  /** Pengajuan perpanjangan dari portal penghuni (S7-05). */
+  renewalRequestedAt: string | null;
+  renewalRequestMonths: number | null;
+  renewalRequestNote: string | null;
   canManage: boolean;
 }
 

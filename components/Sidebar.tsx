@@ -5,6 +5,7 @@ import { properties } from '@/lib/data';
 import { useBadges } from '@/lib/api/report';
 import type { NavBadge } from '@/lib/roles';
 import GlobalSearch from './GlobalSearch';
+import NotificationBell from './NotificationBell';
 import { useRole } from './RoleProvider';
 import { Icon, icons } from './ui';
 
@@ -77,22 +78,15 @@ export function Topbar() {
   const { def, can } = useRole();
   const staffSide = def.id !== 'tenant';
   const badges = useBadges(staffSide);
-  const notif = staffSide ? badges.data?.notifications ?? 0 : 0;
   const approvals = badges.data?.approvals ?? 0;
   return (
     <div className="topbar no-print">
       {staffSide ? (
         <GlobalSearch placeholder="Cari kamar, tenant, kontrak, invoice…  ( / )" />
       ) : (
-        <label className="search">
-          <Icon d={icons.search} size={18} />
-          <input type="search" aria-label="Cari" placeholder="Cari tagihan atau dokumen…" />
-        </label>
+        <div style={{ flex: '1 1 200px' }} className="small muted">Halo, {def.user}</div>
       )}
-      <button className="btn" aria-label={notif ? `Notifikasi, ${notif} belum dibaca` : 'Notifikasi'} style={{ position: 'relative', width: 44, padding: 0 }}>
-        <Icon d={icons.bell} />
-        {notif > 0 && <span style={{ position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, background: 'var(--red)', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{notif > 99 ? '99+' : notif}</span>}
-      </button>
+      <NotificationBell />
       {can('booking.create') && <Link href="/booking" className="btn primary">+ Booking baru</Link>}
       {def.id === 'owner' && <Link href="/persetujuan" className="btn primary">Persetujuan{approvals ? ` (${approvals})` : ''}</Link>}
       {def.id === 'tenant' && <Link href="/portal/tagihan" className="btn primary">Bayar tagihan</Link>}

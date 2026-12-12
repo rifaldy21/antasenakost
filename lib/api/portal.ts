@@ -1,0 +1,94 @@
+// Portal penghuni (S7-03 – S7-05). Semua data milik penghuni yang login (token OTP).
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from './client';
+import type { NotificationItem } from './notification';
+
+export type InvoiceStatus = 'UNPAID' | 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED';
+
+export interface PortalBank { name: string; accountNo: string; accountName: string }
+
+export interface PortalInvoice {
+  id: string;
+  number: string;
+  period: string;
+  periodLabel: string;
+  kind: 'REGULAR' | 'SHORTFALL';
+  issueDate: string;
+  dueDate: string;
+  total: number;
+  status: InvoiceStatus;
+  statusLabel: string;
+  lateDays: number;
+  paidAt: string | null;
+  receiptNo: string | null;
+  room: string;
+  property: string;
+  lines: { type: string; label: string; description: string; amount: number }[];
+  lastPayment: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; method: string; rejectReason: string | null; createdAt: string; verifiedAt: string | null } | null;
+  canPay: boolean;
+}
+
+export interface PortalContract {
+  id: string;
+  number: string;
+  status: 'ACTIVE' | 'RUNNING';
+  statusLabel: string;
+  startDate: string;
+  endDate: string;
+  daysLeft: number;
+  months: number;
+  monthlyRent: number;
+  deposit: number;
+  dueDay: number;
+  lateFeePerDay: number;
+  room: { number: string; floor: number; type: string; area: number; facilities: string[]; meterType: 'TOKEN' | 'POSTPAID' | 'INCLUDED' };
+  property: { code: string; name: string; address: string; city: string; phone: string | null; mapsUrl: string | null; checkInTime: string; checkOutTime: string };
+  bank: PortalBank | null;
+  renewal: { number: string; status: string; statusLabel: string; startDate: string; endDate: string; monthlyRent: number } | null;
+  renewalRequest: { requestedAt: string; months: number | null; note: string | null } | null;
+  canRequestRenewal: boolean;
+  renewalMonths: number[];
+}
+
+export interface PortalMe {
+  tenant: { id: string; name: string; phone: string };
+  contract: PortalContract | null;
+  billing: {
+    openCount: number;
+    openTotal: number;
+    overdueCount: number;
+    pendingCount: number;
+    next: PortalInvoice | null;
+    last: PortalInvoice | null;
+    estimate: { rent: number; meterType: string; waterFlatFee: number | null } | null;
+  };
+  notifications: { items: NotificationItem[]; unread: number };
+}
+
+export const usePortalMe = () => useQuery({ queryKey: ['portal', 'me'], queryFn: () => api<PortalMe>('/portal/me') });
+export const usePortalContract = () => useQuery({ queryKey: ['portal', 'contract'], queryFn: () => api<PortalContract>('/portal/contract') });
+export const usePortalInvoices = () =>
+  useQuery({ queryKey: ['portal', 'invoices'], queryFn: () => api<{ items: PortalInvoice[]; bank: PortalBank | null }>('/portal/invoices') });
+
+export function useSubmitProof() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, proofFileId }: { id: string; proofFileId: string }) =>
+      api<{ items: PortalInvoice[]; bank: PortalBank | null }>(`/portal/invoices/${id}/proof`, { method: 'POST', body: { proofFileId } }),
+    onSuccess: (data) => {
+      qc.setQueryData(['portal', 'invoices'], data);
+      void qc.invalidateQueries({ queryKey: ['portal', 'me'] });
+    },
+  });
+}
+
+export function useRequestRenewal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { months: number; note?: string }) => api<PortalContract>('/portal/contract/renewal', { method: 'POST', body }),
+    onSuccess: (data) => {
+      qc.setQueryData(['portal', 'contract'], data);
+      void qc.invalidateQueries({ queryKey: ['portal', 'me'] });
+    },
+  });
+}

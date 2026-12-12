@@ -19,6 +19,7 @@ export default function QueryProvider({ children }: { children: ReactNode }) {
           void qc.invalidateQueries({ queryKey: ['badges'] });
           void qc.invalidateQueries({ queryKey: ['dashboard'] });
           void qc.invalidateQueries({ queryKey: ['agenda'] });
+          void qc.invalidateQueries({ queryKey: ['notifications'] });
         },
       }),
       defaultOptions: {
