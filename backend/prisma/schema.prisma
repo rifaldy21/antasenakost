@@ -669,6 +669,8 @@ model Ticket {
   status      TicketStatus   @default(NEW)
   assigneeId  String?        @map("assignee_id") @db.Uuid
   slaDueAt    DateTime       @map("sla_due_at") @db.Timestamptz
+  /// Eskalasi SLA terlewat sudah dikirim ke PIC & Owner (S8-04); dikosongkan saat tiket dibuka kembali.
+  slaEscalatedAt DateTime?   @map("sla_escalated_at") @db.Timestamptz
   rating      Int?
   resolvedAt  DateTime?      @map("resolved_at") @db.Timestamptz
   closedAt    DateTime?      @map("closed_at") @db.Timestamptz
@@ -682,6 +684,9 @@ model Ticket {
   updates  TicketUpdate[]
 
   @@index([propertyId, status])
+  @@index([tenantId, createdAt])
+  @@index([status, slaDueAt])
+  @@index([status, resolvedAt])
   @@map("tickets")
 }
 

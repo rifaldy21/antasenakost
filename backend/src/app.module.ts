@@ -19,6 +19,7 @@ import { PropertiesModule } from './properties/properties.module';
 import { ReportsModule } from './reports/reports.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { TenantsModule } from './tenants/tenants.module';
+import { TicketsModule } from './tickets/tickets.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -45,6 +46,7 @@ import { UsersModule } from './users/users.module';
     BillingModule,
     InspectionsModule,
     ReportsModule,
+    TicketsModule,
     PortalModule,
   ],
   controllers: [HealthController],

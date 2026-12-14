@@ -524,13 +524,14 @@ const TICKETS: {
     detail: 'Lampu kamar mandi berkedip lalu mati.',
     visit: 'Sabtu pagi',
     allowEnter: true,
-    status: 'RESOLVED',
+    status: 'CLOSED',
     assignee: 'andi',
     createdAt: '02-12-2026 19.20',
     rating: 5,
     updates: [
       ['02-12-2026 19.20', 'John', 'Laporan dibuat.'],
-      ['03-12-2026 10.15', 'Andi', 'Lampu LED diganti. Selesai.'],
+      ['03-12-2026 10.15', 'Andi', 'Lampu LED diganti. Status → Selesai.'],
+      ['03-12-2026 19.02', 'John', 'Dikonfirmasi selesai, nilai 5/5.'],
     ],
   },
 ];
@@ -1283,15 +1284,31 @@ async function main() {
           created.getTime() + SLA_HOURS[t.priority] * 3_600_000,
         ),
         rating: t.rating,
+        // Ditutup lewat rating: selesai di entri sebelum konfirmasi penghuni.
         resolvedAt:
-          t.status === 'RESOLVED'
+          t.status === 'RESOLVED' || t.status === 'CLOSED'
+            ? wib(
+                t.updates[
+                  t.updates.length - (t.status === 'CLOSED' ? 2 : 1)
+                ][0],
+              )
+            : undefined,
+        closedAt:
+          t.status === 'CLOSED'
             ? wib(t.updates[t.updates.length - 1][0])
             : undefined,
         createdAt: created,
         updates: {
+          // Entri dari penghuni/staff ditautkan ke pelakunya agar timeline bisa membedakan asal pesan.
           create: t.updates.map(([at, by, text]) => ({
             at: wib(at),
             byName: by,
+            byTenantId:
+              by === tenants[t.tenant].name ? tenants[t.tenant].id : undefined,
+            byUserId:
+              by !== tenants[t.tenant].name
+                ? Object.values(users).find((u) => u.label.startsWith(by))?.id
+                : undefined,
             text,
           })),
         },

@@ -10,6 +10,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import { propertyScope, type AuthUser } from '../auth/auth-user';
 import type { Env } from '../config/env';
 import { AppException } from '../common/http/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
@@ -137,17 +138,32 @@ export class FilesService implements OnModuleInit {
   }
 
   /**
-   * @param requesterId diisi oleh endpoint umum GET /files/:id/url. Foto KTP/selfie hanya boleh
+   * @param requester diisi oleh endpoint umum GET /files/:id/url. Foto KTP/selfie hanya boleh
    *   dibuka pengunggahnya di sini; selebihnya lewat GET /tenants/:id/documents/:kind yang dicatat di audit.
+   *   File PRIVATE lain hanya untuk pengunggahnya, peran global, atau staff properti pemilik data (S8-07).
+   *   Endpoint modul (tagihan, kontrak, tiket) memanggil tanpa requester karena sudah memeriksa cakupan.
    */
-  async downloadUrl(id: string, requesterId?: string) {
+  async downloadUrl(id: string, requester?: AuthUser) {
     const file = await this.prisma.file.findUnique({ where: { id } });
     if (!file?.uploadedAt)
       throw new AppException(404, 'NOT_FOUND', 'File tidak ditemukan.');
     if (
-      requesterId &&
+      requester &&
+      file.visibility === 'PRIVATE' &&
+      !requester.isGlobal &&
+      file.uploadedById !== requester.id &&
+      !RESTRICTED_PURPOSES.has(file.purpose)
+    ) {
+      const scope = propertyScope(requester) ?? [];
+      const owners = await this.ownerProperties(file.id, file.purpose);
+      // 404, bukan 403: jangan bocorkan keberadaan file milik properti lain (IDOR).
+      if (!owners.some((p) => scope.includes(p)))
+        throw new AppException(404, 'NOT_FOUND', 'File tidak ditemukan.');
+    }
+    if (
+      requester &&
       RESTRICTED_PURPOSES.has(file.purpose) &&
-      file.uploadedById !== requesterId
+      file.uploadedById !== requester.id
     )
       throw new AppException(
         403,
@@ -195,6 +211,55 @@ export class FilesService implements OnModuleInit {
       return null;
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /** Properti pemilik data yang melampirkan file PRIVATE (untuk pemeriksaan cakupan). */
+  private async ownerProperties(
+    id: string,
+    purpose: string,
+  ): Promise<string[]> {
+    const room = { select: { propertyId: true } } as const;
+    switch (purpose) {
+      case 'payment_proof': {
+        const [payments, bookings] = await Promise.all([
+          this.prisma.payment.findMany({
+            where: { proofFileId: id },
+            select: { invoice: { select: { contract: { select: { room } } } } },
+          }),
+          this.prisma.contract.findMany({
+            where: { bookingFeeProofId: id },
+            select: { room },
+          }),
+        ]);
+        return [
+          ...payments.map((p) => p.invoice.contract.room.propertyId),
+          ...bookings.map((c) => c.room.propertyId),
+        ];
+      }
+      case 'contract_signed':
+        return (
+          await this.prisma.contract.findMany({
+            where: { signedFileId: id },
+            select: { room },
+          })
+        ).map((c) => c.room.propertyId);
+      case 'approval_attachment':
+        return (
+          await this.prisma.approvalRequest.findMany({
+            where: { attachmentIds: { has: id } },
+            select: { propertyId: true },
+          })
+        ).map((a) => a.propertyId);
+      case 'ticket_attachment':
+        return (
+          await this.prisma.ticket.findMany({
+            where: { photoIds: { has: id } },
+            select: { propertyId: true },
+          })
+        ).map((t) => t.propertyId);
+      default:
+        return [];
     }
   }
 

@@ -367,12 +367,22 @@ describe('Portal penghuni & notifikasi (e2e)', () => {
           keys: { p256dh: 'p'.repeat(20), auth: 'a'.repeat(16) },
         })
         .expect(200);
-      // Presign khusus bukti transfer.
+      // Presign portal tanpa `purpose` = bukti transfer; video hanya untuk lampiran laporan (S8-01).
       const pre = await t
         .post('/api/v1/portal/files/presign')
         .send({ fileName: 'ktp.jpg', contentType: 'video/mp4', size: 1000 })
         .expect(422);
-      expect(body(pre).error?.code).toBe('VALIDATION_FAILED');
+      expect(body(pre).error?.code).toBe('FILE_REJECTED');
+      const ktp = await t
+        .post('/api/v1/portal/files/presign')
+        .send({
+          purpose: 'ktp',
+          fileName: 'ktp.jpg',
+          contentType: 'image/jpeg',
+          size: 1000,
+        })
+        .expect(422);
+      expect(body(ktp).error?.code).toBe('VALIDATION_FAILED');
 
       const res = await t
         .post(`/api/v1/portal/invoices/${invoiceId}/proof`)

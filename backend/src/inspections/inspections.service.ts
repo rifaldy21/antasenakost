@@ -202,13 +202,8 @@ export class InspectionsService implements OnModuleInit {
     dto: CheckinDto,
     ip?: string,
   ) {
-    if (dto.idempotencyKey) {
-      const done = await this.prisma.inspection.findUnique({
-        where: { idempotencyKey: dto.idempotencyKey },
-      });
-      if (done && done.contractId === contractId)
-        return this.checkinForm(actor, contractId);
-    }
+    if (await this.alreadyDone(dto.idempotencyKey, contractId, 'CHECKIN'))
+      return this.checkinForm(actor, contractId);
     if (dto.photoIds.length < MIN_CHECKIN_PHOTOS)
       throw new AppException(
         422,
@@ -217,96 +212,100 @@ export class InspectionsService implements OnModuleInit {
         { min: MIN_CHECKIN_PHOTOS, given: dto.photoIds.length },
       );
     await this.files.assertAttachable(dto.photoIds, 'inspection_photo');
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockContract(tx, contractId);
-      const c = await this.load(tx, actor, contractId);
-      this.assertCan(actor, c);
-      if (
-        c.status === 'RUNNING' ||
-        c.inspections.some((i) => i.type === 'CHECKIN')
-      )
-        throw new AppException(
-          409,
-          'ALREADY_CHECKED_IN',
-          'Tenant sudah check-in.',
+    const run = () =>
+      this.prisma.$transaction(async (tx) => {
+        await this.lockContract(tx, contractId);
+        const c = await this.load(tx, actor, contractId);
+        this.assertCan(actor, c);
+        if (
+          c.status === 'RUNNING' ||
+          c.inspections.some((i) => i.type === 'CHECKIN')
+        )
+          throw new AppException(
+            409,
+            'ALREADY_CHECKED_IN',
+            'Tenant sudah check-in.',
+          );
+        const reqs = await this.requirements(tx, c);
+        const failed = reqs.filter((r) => !r.ok);
+        if (failed.length)
+          throw new AppException(
+            422,
+            'CHECKIN_REQUIREMENTS',
+            `Syarat check-in belum terpenuhi: ${failed.map((r) => r.detail).join('; ')}.`,
+            { failed },
+          );
+        const template = checklistItems(c.room.facilities);
+        this.assertChecklist(
+          template,
+          dto.items.map((i) => i.name),
         );
-      const reqs = await this.requirements(tx, c);
-      const failed = reqs.filter((r) => !r.ok);
-      if (failed.length)
-        throw new AppException(
-          422,
-          'CHECKIN_REQUIREMENTS',
-          `Syarat check-in belum terpenuhi: ${failed.map((r) => r.detail).join('; ')}.`,
-          { failed },
-        );
-      const template = checklistItems(c.room.facilities);
-      this.assertChecklist(
-        template,
-        dto.items.map((i) => i.name),
-      );
 
-      const now = new Date();
-      const inspection = await tx.inspection.create({
-        data: {
-          contractId: c.id,
-          type: 'CHECKIN',
-          photoIds: dto.photoIds,
-          doneById: actor.id,
-          doneAt: now,
-          note: dto.note ?? null,
-          idempotencyKey: dto.idempotencyKey ?? null,
-          items: {
-            create: dto.items.map((i) => ({
-              name: i.name,
-              condition: i.condition,
-              note: i.note ?? null,
-            })),
+        const now = new Date();
+        const inspection = await tx.inspection.create({
+          data: {
+            contractId: c.id,
+            type: 'CHECKIN',
+            photoIds: dto.photoIds,
+            doneById: actor.id,
+            doneAt: now,
+            note: dto.note ?? null,
+            idempotencyKey: dto.idempotencyKey ?? null,
+            items: {
+              create: dto.items.map((i) => ({
+                name: i.name,
+                condition: i.condition,
+                note: i.note ?? null,
+              })),
+            },
           },
-        },
-      });
-      await tx.contract.update({
-        where: { id: c.id },
-        data: { status: 'RUNNING' },
-      });
-      await this.lockRoom(tx, c.room.id);
-      await this.rooms.applyStatus(
-        tx,
-        c.room,
-        'OCCUPIED',
-        `Check-in ${c.number}`,
-        actor,
-        ip,
-      );
-      if (c.tenant.status !== 'BLACKLISTED' && c.tenant.status !== 'ACTIVE')
-        await tx.tenant.update({
-          where: { id: c.tenant.id },
-          data: { status: 'ACTIVE' },
         });
-      const damaged = dto.items.filter((i) => i.condition !== 'GOOD').length;
-      await this.audit.record(
-        {
+        await tx.contract.update({
+          where: { id: c.id },
+          data: { status: 'RUNNING' },
+        });
+        await this.lockRoom(tx, c.room.id);
+        await this.rooms.applyStatus(
+          tx,
+          c.room,
+          'OCCUPIED',
+          `Check-in ${c.number}`,
           actor,
-          action: 'Check-in',
-          entity: 'Contract',
-          entityId: c.id,
-          summary: `${c.number} · ${c.tenant.fullName} · Kamar ${c.room.number} · ${dto.photoIds.length} foto${damaged ? ` · ${damaged} item tidak baik` : ''}`,
-          before: { status: c.status, room: c.room.status },
-          after: {
-            status: 'RUNNING',
-            room: 'OCCUPIED',
-            inspectionId: inspection.id,
-          },
-          propertyId: c.room.propertyId,
           ip,
-        },
-        tx,
-      );
-      return this.presentCheckin(
-        tx,
-        actor,
-        await this.load(tx, actor, contractId),
-      );
-    });
+        );
+        if (c.tenant.status !== 'BLACKLISTED' && c.tenant.status !== 'ACTIVE')
+          await tx.tenant.update({
+            where: { id: c.tenant.id },
+            data: { status: 'ACTIVE' },
+          });
+        const damaged = dto.items.filter((i) => i.condition !== 'GOOD').length;
+        await this.audit.record(
+          {
+            actor,
+            action: 'Check-in',
+            entity: 'Contract',
+            entityId: c.id,
+            summary: `${c.number} · ${c.tenant.fullName} · Kamar ${c.room.number} · ${dto.photoIds.length} foto${damaged ? ` · ${damaged} item tidak baik` : ''}`,
+            before: { status: c.status, room: c.room.status },
+            after: {
+              status: 'RUNNING',
+              room: 'OCCUPIED',
+              inspectionId: inspection.id,
+            },
+            propertyId: c.room.propertyId,
+            ip,
+          },
+          tx,
+        );
+        return this.presentCheckin(
+          tx,
+          actor,
+          await this.load(tx, actor, contractId),
+        );
+      });
+    return this.idempotent(run, dto.idempotencyKey, contractId, 'CHECKIN', () =>
+      this.checkinForm(actor, contractId),
+    );
   }
 
   // ─── Check-out (S5-04, S5-05) ───
@@ -360,222 +359,275 @@ export class InspectionsService implements OnModuleInit {
     dto: CheckoutDto,
     ip?: string,
   ) {
-    if (dto.idempotencyKey) {
-      const done = await this.prisma.inspection.findUnique({
-        where: { idempotencyKey: dto.idempotencyKey },
-      });
-      if (done && done.contractId === contractId)
-        return this.checkoutForm(actor, contractId);
-    }
+    if (await this.alreadyDone(dto.idempotencyKey, contractId, 'CHECKOUT'))
+      return this.checkoutForm(actor, contractId);
     if (dto.photoIds?.length)
       await this.files.assertAttachable(dto.photoIds, 'inspection_photo');
-    return this.prisma.$transaction(
-      async (tx) => {
-        await this.lockContract(tx, contractId);
-        const c = await this.load(tx, actor, contractId);
-        this.assertCan(actor, c);
-        if (c.status !== 'RUNNING') throw this.stateError(c.status);
-        if (c.renewal?.status === 'ACTIVE' || c.renewal?.status === 'RUNNING')
-          throw new AppException(
-            409,
-            'CONTRACT_RENEWED',
-            `Kontrak sudah diperpanjang (${c.renewal.number}); tidak perlu check-out.`,
+    const run = () =>
+      this.prisma.$transaction(
+        async (tx) => {
+          await this.lockContract(tx, contractId);
+          const c = await this.load(tx, actor, contractId);
+          this.assertCan(actor, c);
+          if (c.status !== 'RUNNING') throw this.stateError(c.status);
+          if (c.renewal?.status === 'ACTIVE' || c.renewal?.status === 'RUNNING')
+            throw new AppException(
+              409,
+              'CONTRACT_RENEWED',
+              `Kontrak sudah diperpanjang (${c.renewal.number}); tidak perlu check-out.`,
+            );
+          const template = this.checkoutTemplate(c);
+          this.assertChecklist(
+            template.map((t) => t.name),
+            dto.items.map((i) => i.name),
           );
-        const template = this.checkoutTemplate(c);
-        this.assertChecklist(
-          template.map((t) => t.name),
-          dto.items.map((i) => i.name),
-        );
-        const calc = await this.calculate(
-          tx,
-          c,
-          dto.items.map((i) => i.damageCost),
-          true,
-        );
-        const { result } = calc;
-
-        if (c.renewal)
-          await this.contracts.cancelRenewalInTx(
+          const calc = await this.calculate(
             tx,
-            c.renewal.id,
-            'Tenant check-out sebelum perpanjangan ditandatangani',
-            actor,
+            c,
+            dto.items.map((i) => i.damageCost),
+            true,
           );
-        const inspection = await tx.inspection.create({
-          data: {
-            contractId: c.id,
-            type: 'CHECKOUT',
-            photoIds: dto.photoIds ?? [],
-            doneById: actor.id,
-            doneAt: new Date(),
-            note: dto.note ?? null,
-            idempotencyKey: dto.idempotencyKey ?? null,
-            items: {
-              create: dto.items.map((i) => ({
-                name: i.name,
-                condition: i.condition,
-                damageCost: i.damageCost,
-                note: i.note ?? null,
-              })),
-            },
-          },
-        });
+          const { result } = calc;
 
-        // Tunggakan: lunas dari deposit bila cukup; bila tidak, semua dialihkan ke invoice kekurangan.
-        let shortfallId: string | null = null;
-        if (result.refund >= 0) {
-          for (const inv of calc.open)
-            await this.invoices.payWithDeposit(tx, inv, actor);
-        } else {
-          const lines: LineInput[] = [
-            ...calc.open.map((inv) => ({
-              type: 'SHORTFALL' as const,
-              description: `Tunggakan ${inv.number}`,
-              amount: inv.total,
-            })),
-            ...dto.items
-              .filter((i) => i.damageCost > 0)
-              .map((i) => ({
-                type: 'SHORTFALL' as const,
-                description: `Kerusakan: ${i.name}`,
-                amount: i.damageCost,
-              })),
-            ...(result.creditTotal
-              ? [
-                  {
-                    type: 'CREDIT_NOTE' as const,
-                    description: 'Credit note yang belum terpakai',
-                    amount: -result.creditTotal,
-                  },
-                ]
-              : []),
-            {
-              type: 'DEPOSIT',
-              description: 'Deposit dipotong',
-              amount: -result.deposit,
-            },
-          ];
-          const shortfall = await this.invoices.createShortfall(
-            tx,
-            c.id,
-            lines,
-            actor,
-          );
-          shortfallId = shortfall.id;
-          for (const inv of calc.open)
-            await this.invoices.cancelInTx(
+          if (c.renewal)
+            await this.contracts.cancelRenewalInTx(
               tx,
-              inv,
-              `Dialihkan ke invoice kekurangan ${shortfall.number} saat check-out`,
+              c.renewal.id,
+              'Tenant check-out sebelum perpanjangan ditandatangani',
               actor,
             );
-        }
-        if (calc.credits.length)
-          await tx.creditNote.updateMany({
-            where: { id: { in: calc.credits.map((x) => x.id) } },
-            data: { appliedAt: new Date() },
+          const inspection = await tx.inspection.create({
+            data: {
+              contractId: c.id,
+              type: 'CHECKOUT',
+              photoIds: dto.photoIds ?? [],
+              doneById: actor.id,
+              doneAt: new Date(),
+              note: dto.note ?? null,
+              idempotencyKey: dto.idempotencyKey ?? null,
+              items: {
+                create: dto.items.map((i) => ({
+                  name: i.name,
+                  condition: i.condition,
+                  damageCost: i.damageCost,
+                  note: i.note ?? null,
+                })),
+              },
+            },
           });
 
-        const setting = c.room.property.setting;
-        const needsApproval = refundNeedsApproval(
-          result.refund,
-          setting?.refundApprovalCap ?? null,
-        );
-        let approvalId: string | null = null;
-        if (needsApproval) {
-          const ap = await this.approvals.create(
+          // Tunggakan: lunas dari deposit bila cukup; bila tidak, semua dialihkan ke invoice kekurangan.
+          let shortfallId: string | null = null;
+          if (result.refund >= 0) {
+            for (const inv of calc.open)
+              await this.invoices.payWithDeposit(tx, inv, actor);
+          } else {
+            const lines: LineInput[] = [
+              ...calc.open.map((inv) => ({
+                type: 'SHORTFALL' as const,
+                description: `Tunggakan ${inv.number}`,
+                amount: inv.total,
+              })),
+              ...dto.items
+                .filter((i) => i.damageCost > 0)
+                .map((i) => ({
+                  type: 'SHORTFALL' as const,
+                  description: `Kerusakan: ${i.name}`,
+                  amount: i.damageCost,
+                })),
+              ...(result.creditTotal
+                ? [
+                    {
+                      type: 'CREDIT_NOTE' as const,
+                      description: 'Credit note yang belum terpakai',
+                      amount: -result.creditTotal,
+                    },
+                  ]
+                : []),
+              {
+                type: 'DEPOSIT',
+                description: 'Deposit dipotong',
+                amount: -result.deposit,
+              },
+            ];
+            const shortfall = await this.invoices.createShortfall(
+              tx,
+              c.id,
+              lines,
+              actor,
+            );
+            shortfallId = shortfall.id;
+            for (const inv of calc.open)
+              await this.invoices.cancelInTx(
+                tx,
+                inv,
+                `Dialihkan ke invoice kekurangan ${shortfall.number} saat check-out`,
+                actor,
+              );
+          }
+          if (calc.credits.length)
+            await tx.creditNote.updateMany({
+              where: { id: { in: calc.credits.map((x) => x.id) } },
+              data: { appliedAt: new Date() },
+            });
+
+          const setting = c.room.property.setting;
+          const needsApproval = refundNeedsApproval(
+            result.refund,
+            setting?.refundApprovalCap ?? null,
+          );
+          let approvalId: string | null = null;
+          if (needsApproval) {
+            const ap = await this.approvals.create(
+              actor,
+              {
+                type: 'DEPOSIT_REFUND',
+                subjectType: 'DepositSettlement',
+                subjectId: c.id,
+                subjectLabel: `${c.tenant.fullName} · Kamar ${c.room.number}`,
+                payload: { contractId: c.id, refund: result.refund },
+                amount: result.refund,
+                reason: `Refund deposit ${c.number}: deposit ${rp(result.deposit)} − kerusakan ${rp(result.damageTotal)} − tunggakan ${rp(result.arrearsTotal)}${result.creditTotal ? ` + credit note ${rp(result.creditTotal)}` : ''}.`,
+                propertyId: c.room.propertyId,
+              },
+              tx,
+            );
+            approvalId = ap.id;
+          }
+          await tx.depositSettlement.create({
+            data: {
+              contractId: c.id,
+              deposit: result.deposit,
+              damageTotal: result.damageTotal,
+              arrearsTotal: result.arrearsTotal,
+              creditTotal: result.creditTotal,
+              refundAmount: result.refund,
+              shortfallInvoiceId: shortfallId,
+              approvalId,
+              createdById: actor.id,
+              // Tidak ada uang yang perlu dikembalikan: langsung selesai.
+              paidAt: result.refund <= 0 ? new Date() : null,
+            },
+          });
+
+          await tx.contract.update({
+            where: { id: c.id },
+            data: { status: 'COMPLETED' },
+          });
+          await this.lockRoom(tx, c.room.id);
+          await this.rooms.applyStatus(
+            tx,
+            c.room,
+            'CLEANING',
+            `Check-out ${c.number}`,
             actor,
+            ip,
+          );
+          const others = await tx.contract.count({
+            where: {
+              tenantId: c.tenant.id,
+              id: { not: c.id },
+              status: {
+                in: [
+                  'HOLD',
+                  'AWAITING_SIGNATURE',
+                  'PENDING_APPROVAL',
+                  'ACTIVE',
+                  'RUNNING',
+                ],
+              },
+            },
+          });
+          if (!others && c.tenant.status !== 'BLACKLISTED')
+            await tx.tenant.update({
+              where: { id: c.tenant.id },
+              data: { status: 'CHECKED_OUT' },
+            });
+          await this.audit.record(
             {
-              type: 'DEPOSIT_REFUND',
-              subjectType: 'DepositSettlement',
-              subjectId: c.id,
-              subjectLabel: `${c.tenant.fullName} · Kamar ${c.room.number}`,
-              payload: { contractId: c.id, refund: result.refund },
-              amount: result.refund,
-              reason: `Refund deposit ${c.number}: deposit ${rp(result.deposit)} − kerusakan ${rp(result.damageTotal)} − tunggakan ${rp(result.arrearsTotal)}${result.creditTotal ? ` + credit note ${rp(result.creditTotal)}` : ''}.`,
+              actor,
+              action: 'Check-out',
+              entity: 'Contract',
+              entityId: c.id,
+              summary: `${c.number} · ${c.tenant.fullName} · Kamar ${c.room.number} · ${result.refund >= 0 ? `refund ${rp(result.refund)}` : `kekurangan ${rp(-result.refund)}`}${needsApproval ? ' · menunggu approval Owner' : ''}`,
+              before: { status: c.status, room: c.room.status },
+              after: {
+                status: 'COMPLETED',
+                room: 'CLEANING',
+                inspectionId: inspection.id,
+                ...result,
+              },
               propertyId: c.room.propertyId,
+              ip,
             },
             tx,
           );
-          approvalId = ap.id;
-        }
-        await tx.depositSettlement.create({
-          data: {
-            contractId: c.id,
-            deposit: result.deposit,
-            damageTotal: result.damageTotal,
-            arrearsTotal: result.arrearsTotal,
-            creditTotal: result.creditTotal,
-            refundAmount: result.refund,
-            shortfallInvoiceId: shortfallId,
-            approvalId,
-            createdById: actor.id,
-            // Tidak ada uang yang perlu dikembalikan: langsung selesai.
-            paidAt: result.refund <= 0 ? new Date() : null,
-          },
-        });
-
-        await tx.contract.update({
-          where: { id: c.id },
-          data: { status: 'COMPLETED' },
-        });
-        await this.lockRoom(tx, c.room.id);
-        await this.rooms.applyStatus(
-          tx,
-          c.room,
-          'CLEANING',
-          `Check-out ${c.number}`,
-          actor,
-          ip,
-        );
-        const others = await tx.contract.count({
-          where: {
-            tenantId: c.tenant.id,
-            id: { not: c.id },
-            status: {
-              in: [
-                'HOLD',
-                'AWAITING_SIGNATURE',
-                'PENDING_APPROVAL',
-                'ACTIVE',
-                'RUNNING',
-              ],
-            },
-          },
-        });
-        if (!others && c.tenant.status !== 'BLACKLISTED')
-          await tx.tenant.update({
-            where: { id: c.tenant.id },
-            data: { status: 'CHECKED_OUT' },
-          });
-        await this.audit.record(
-          {
+          return this.presentCheckout(
+            tx,
             actor,
-            action: 'Check-out',
-            entity: 'Contract',
-            entityId: c.id,
-            summary: `${c.number} · ${c.tenant.fullName} · Kamar ${c.room.number} · ${result.refund >= 0 ? `refund ${rp(result.refund)}` : `kekurangan ${rp(-result.refund)}`}${needsApproval ? ' · menunggu approval Owner' : ''}`,
-            before: { status: c.status, room: c.room.status },
-            after: {
-              status: 'COMPLETED',
-              room: 'CLEANING',
-              inspectionId: inspection.id,
-              ...result,
-            },
-            propertyId: c.room.propertyId,
-            ip,
-          },
-          tx,
-        );
-        return this.presentCheckout(
-          tx,
-          actor,
-          await this.load(tx, actor, contractId),
-          null,
-        );
-      },
-      { timeout: 20_000 },
+            await this.load(tx, actor, contractId),
+            null,
+          );
+        },
+        { timeout: 20_000 },
+      );
+    return this.idempotent(
+      run,
+      dto.idempotencyKey,
+      contractId,
+      'CHECKOUT',
+      () => this.checkoutForm(actor, contractId),
     );
+  }
+
+  // ─── Sinkron offline (S8-05.2) ───
+
+  /**
+   * Kiriman ulang dari antrian offline: kunci yang sama untuk kontrak & jenis yang sama = sudah
+   * tersimpan → kembalikan hasilnya tanpa membuat inspeksi baru. Kunci yang dipakai untuk kontrak
+   * lain ditolak agar tidak menutupi kiriman yang salah.
+   */
+  private async alreadyDone(
+    key: string | undefined,
+    contractId: string,
+    type: InspectionType,
+  ) {
+    if (!key) return false;
+    const done = await this.prisma.inspection.findUnique({
+      where: { idempotencyKey: key },
+      select: { contractId: true, type: true },
+    });
+    if (!done) return false;
+    if (done.contractId === contractId && done.type === type) return true;
+    throw new AppException(
+      409,
+      'IDEMPOTENCY_KEY_REUSED',
+      'Kunci kiriman sudah dipakai untuk data lain. Muat ulang halaman lalu kirim ulang.',
+    );
+  }
+
+  /**
+   * Dua kiriman dengan kunci sama yang tiba bersamaan (mis. sinkron otomatis + tombol manual):
+   * yang kalah menunggu kunci baris kontrak lalu gagal ALREADY_CHECKED_IN / status, atau bentrok
+   * unik `idempotency_key`. Keduanya dijawab dengan hasil kiriman yang menang.
+   */
+  private async idempotent<T>(
+    run: () => Promise<T>,
+    key: string | undefined,
+    contractId: string,
+    type: InspectionType,
+    result: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await run();
+    } catch (e) {
+      if (
+        key &&
+        (await this.alreadyDone(key, contractId, type).catch(() => false))
+      )
+        return result();
+      throw e;
+    }
   }
 
   /** Refund dibayarkan ke tenant (setelah approval bila diperlukan). */

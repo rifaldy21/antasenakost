@@ -17,6 +17,7 @@ import {
 } from '../contracts/contract-rules';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PORTAL_PURPOSES } from '../tickets/tickets.dto';
 import type { PortalPresignDto } from './portal.dto';
 
 const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
@@ -212,7 +213,7 @@ export class PortalService {
   }
 
   presign(dto: PortalPresignDto) {
-    return this.files.presignUpload({ ...dto, purpose: 'payment_proof' });
+    return this.files.presignUpload(dto);
   }
 
   async confirm(id: string) {
@@ -220,8 +221,12 @@ export class PortalService {
       where: { id },
       select: { purpose: true, uploadedById: true },
     });
-    // Penghuni hanya boleh mengonfirmasi bukti transfer yang diunggah lewat portal.
-    if (!f || f.purpose !== 'payment_proof' || f.uploadedById)
+    // Penghuni hanya boleh mengonfirmasi file yang diunggah lewat portal (bukti transfer / lampiran laporan).
+    if (
+      !f ||
+      !(PORTAL_PURPOSES as readonly string[]).includes(f.purpose) ||
+      f.uploadedById
+    )
       throw new AppException(404, 'NOT_FOUND', 'File tidak ditemukan.');
     const file = await this.files.confirm(id);
     return { id: file.id, uploadedAt: file.uploadedAt };

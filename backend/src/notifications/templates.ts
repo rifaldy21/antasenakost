@@ -40,10 +40,16 @@ export const WA_TEMPLATES = {
       `Halo ${p.name}, bukti transfer untuk ${p.number} belum bisa kami terima: ${p.reason}. Silakan unggah ulang di ${p.link}`,
   },
   ticket_update: {
-    label: 'Status keluhan (Sprint 8)',
+    label: 'Status laporan kerusakan',
     params: ['name', 'number', 'status', 'link'],
     text: (p: Params) =>
       `Halo ${p.name}, keluhan ${p.number} sekarang berstatus ${p.status}. ${p.link}`,
+  },
+  ticket_sla_breached: {
+    label: 'Eskalasi SLA keluhan (ke PIC & Owner)',
+    params: ['number', 'priority', 'room', 'status', 'link'],
+    text: (p: Params) =>
+      `Eskalasi: keluhan ${p.number} (${p.priority}) di kamar ${p.room} melewati batas waktu respons dan masih berstatus ${p.status}. Mohon segera ditindaklanjuti: ${p.link}`,
   },
 } as const;
 

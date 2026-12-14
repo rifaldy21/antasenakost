@@ -45,6 +45,15 @@ export class TenantsController {
     return this.tenants.get(user, id);
   }
 
+  /** S8-06: riwayat kontrak, kamar, pembayaran, keluhan, dan check-in/out (FR-M4-07). */
+  @Get(':id/history')
+  history(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.tenants.history(user, id);
+  }
+
   @Get(':id/documents/:kind')
   document(
     @CurrentUser() user: AuthUser,

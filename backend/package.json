@@ -27,6 +27,7 @@
     "db:studio": "prisma studio",
     "openapi:export": "ts-node scripts/export-openapi.ts",
     "data:import": "ts-node scripts/import-data.ts",
+    "load:test": "ts-node scripts/load-test.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

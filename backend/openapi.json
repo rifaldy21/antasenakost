@@ -1358,6 +1358,29 @@
         ]
       }
     },
+    "/api/v1/tenants/{id}/history": {
+      "get": {
+        "operationId": "TenantsController_history_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tenants"
+        ]
+      }
+    },
     "/api/v1/tenants/{id}/documents/{kind}": {
       "get": {
         "operationId": "TenantsController_document_v1",
@@ -2837,6 +2860,262 @@
         ]
       }
     },
+    "/api/v1/tickets": {
+      "get": {
+        "operationId": "TicketsController_list_v1",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Kata kunci pencarian",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "property",
+            "required": false,
+            "in": "query",
+            "description": "Filter satu properti (id). Kosong = semua properti dalam cakupan pengguna.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "ACTIVE = Baru, Diproses, Menunggu suku cadang",
+            "schema": {
+              "default": "ACTIVE",
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "ALL",
+                "NEW",
+                "IN_PROGRESS",
+                "WAITING_PARTS",
+                "RESOLVED",
+                "CLOSED"
+              ]
+            }
+          },
+          {
+            "name": "mine",
+            "required": false,
+            "in": "query",
+            "description": "Hanya tiket yang ditugaskan ke saya",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/summary": {
+      "get": {
+        "operationId": "TicketsController_summary_v1",
+        "parameters": [
+          {
+            "name": "property",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}": {
+      "get": {
+        "operationId": "TicketsController_get_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      },
+      "patch": {
+        "operationId": "TicketsController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/updates": {
+      "post": {
+        "operationId": "TicketsController_note_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/maintenance": {
+      "post": {
+        "operationId": "TicketsController_maintenance_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketMaintenanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/attachments/{fileId}/url": {
+      "get": {
+        "operationId": "TicketsController_attachment_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
     "/api/v1/portal/me": {
       "get": {
         "operationId": "PortalController_me_v1",
@@ -2963,6 +3242,162 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      }
+    },
+    "/api/v1/portal/tickets": {
+      "get": {
+        "operationId": "PortalController_ticketList_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "PortalController_createTicket_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      }
+    },
+    "/api/v1/portal/tickets/{id}": {
+      "get": {
+        "operationId": "PortalController_ticket_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      }
+    },
+    "/api/v1/portal/tickets/{id}/rating": {
+      "post": {
+        "operationId": "PortalController_rate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      }
+    },
+    "/api/v1/portal/tickets/{id}/reopen": {
+      "post": {
+        "operationId": "PortalController_reopen_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      }
+    },
+    "/api/v1/portal/tickets/{id}/attachments/{fileId}/url": {
+      "get": {
+        "operationId": "PortalController_ticketAttachment_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -4308,6 +4743,61 @@
           "method"
         ]
       },
+      "UpdateTicketDto": {
+        "type": "object",
+        "properties": {
+          "assigneeId": {
+            "type": "object",
+            "description": "Id staff (null = lepas penugasan)",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEW",
+              "IN_PROGRESS",
+              "WAITING_PARTS",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "EMERGENCY"
+            ],
+            "description": "Ubah urgensi; batas SLA dihitung ulang dari waktu laporan"
+          },
+          "note": {
+            "type": "string",
+            "description": "Catatan untuk penghuni"
+          }
+        }
+      },
+      "TicketNoteDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Catatan staff, terlihat oleh penghuni"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "TicketMaintenanceDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "Keterangan tambahan"
+          }
+        }
+      },
       "PortalProofDto": {
         "type": "object",
         "properties": {
@@ -4320,9 +4810,104 @@
           "proofFileId"
         ]
       },
+      "CreateTicketDto": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "WATER",
+              "AC",
+              "ELECTRICITY",
+              "INTERNET",
+              "FURNITURE",
+              "CLEANLINESS",
+              "SECURITY",
+              "OTHER"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "EMERGENCY"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "example": "AC tidak dingin"
+          },
+          "detail": {
+            "type": "string",
+            "example": "Sejak kemarin malam AC hanya keluar angin."
+          },
+          "visitWindow": {
+            "type": "string",
+            "example": "Hari ini 16.00–18.00"
+          },
+          "allowEnter": {
+            "type": "boolean",
+            "description": "Teknisi boleh masuk saat penghuni tidak ada"
+          },
+          "attachmentIds": {
+            "description": "Foto/video (file purpose \"ticket_attachment\"), maks. 5",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "category",
+          "priority",
+          "title",
+          "detail",
+          "visitWindow",
+          "allowEnter"
+        ]
+      },
+      "RateTicketDto": {
+        "type": "object",
+        "properties": {
+          "rating": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "comment": {
+            "type": "string",
+            "description": "Komentar penghuni"
+          }
+        },
+        "required": [
+          "rating"
+        ]
+      },
+      "ReopenTicketDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Apa yang masih bermasalah"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "PortalPresignDto": {
         "type": "object",
         "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "payment_proof",
+              "ticket_attachment"
+            ],
+            "default": "payment_proof"
+          },
           "fileName": {
             "type": "string",
             "example": "bukti-transfer.jpg"
@@ -4334,7 +4919,9 @@
               "image/png",
               "image/webp",
               "image/heic",
-              "application/pdf"
+              "application/pdf",
+              "video/mp4",
+              "video/quicktime"
             ]
           },
           "size": {

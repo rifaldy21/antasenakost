@@ -113,26 +113,55 @@ export class NotificationsService {
     return this.notifyUsers(db, ids, msg, opt);
   }
 
+  /**
+   * Notifikasi ke pengelola: in-app + push. Dengan `msg.wa`, juga WhatsApp ke pengguna yang
+   * punya no. HP (dipakai untuk eskalasi, S8-04).
+   */
   async notifyUsers(
     db: Db,
     userIds: string[],
-    msg: NotifyMessage,
+    msg: NotifyMessage & {
+      wa?: { template: WaTemplate; params: Record<string, string> };
+    },
     opt: NotifyOptions = {},
   ) {
     if (!userIds.length) return;
     const now = new Date();
     const key = (ch: string, id: string) =>
       opt.dedupeKey ? `${opt.dedupeKey}:${ch}:${id}` : null;
+    const { wa, ...base } = msg;
     await db.notification.createMany({
       data: userIds.map((userId) => ({
         userId,
         channel: 'IN_APP' as const,
-        ...msg,
+        ...base,
         sentAt: now,
         dedupeKey: key('IN_APP', userId),
       })),
       skipDuplicates: true,
     });
+    if (wa) {
+      const phones = await db.user.findMany({
+        where: { id: { in: userIds }, phone: { not: null } },
+        select: { id: true, phone: true },
+      });
+      const body = renderWa(wa.template, wa.params);
+      await db.notification.createMany({
+        data: phones.map((u) => ({
+          userId: u.id,
+          channel: 'WHATSAPP' as const,
+          title: base.title,
+          body,
+          link: base.link,
+          template: wa.template,
+          params: wa.params,
+          recipient: u.phone,
+          nextAttemptAt: now,
+          dedupeKey: key('WHATSAPP', u.id),
+        })),
+        skipDuplicates: true,
+      });
+    }
     if (opt.push === false || !this.push.enabled) return;
     const subs = await db.pushSubscription.groupBy({
       by: ['userId'],
@@ -143,7 +172,7 @@ export class NotificationsService {
       data: subs.map((s) => ({
         userId: s.userId,
         channel: 'PUSH' as const,
-        ...msg,
+        ...base,
         recipient: `${s._count} perangkat`,
         nextAttemptAt: now,
         dedupeKey: key('PUSH', s.userId!),

@@ -14,6 +14,11 @@ export const envSchema = z
       .enum(['development', 'test', 'production'])
       .default('development'),
     PORT: z.coerce.number().int().positive().default(4000),
+    /**
+     * Jumlah reverse proxy di depan API (load balancer, Nginx). Wajib diisi di produksi agar
+     * `req.ip` = IP klien asli: dipakai batas login per IP dan kolom IP audit log (S8-07).
+     */
+    TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
     CORS_ORIGINS: z
       .string()
       .default('http://localhost:3000')
@@ -75,6 +80,9 @@ export const envSchema = z
     VAPID_PUBLIC_KEY: z.string().optional(),
     VAPID_PRIVATE_KEY: z.string().optional(),
     VAPID_SUBJECT: z.string().default('mailto:admin@antasena.id'),
+
+    /** Q-15 menunggu Owner: tiket Selesai tanpa respons penghuni ditutup otomatis setelah N hari (BR-21). */
+    TICKET_AUTO_CLOSE_DAYS: z.coerce.number().int().min(1).max(60).default(3),
   })
   .superRefine((e, ctx) => {
     if (e.WA_PROVIDER === 'http' && (!e.WA_API_URL || !e.WA_API_TOKEN))

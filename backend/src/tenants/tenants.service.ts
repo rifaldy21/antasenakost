@@ -9,6 +9,7 @@ import { paginate, toSkipTake } from '../common/http/pagination';
 import { BLOCKING_STATUSES } from '../contracts/contract-rules';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { TICKET_STATUS_LABEL } from '../tickets/ticket-rules';
 import type {
   BlacklistDto,
   CreateTenantDto,
@@ -167,6 +168,240 @@ export class TenantsService implements OnModuleInit {
             : props.some((p) => can(user, 'tenant.blacklist.request', p))
               ? 'REQUEST'
               : null,
+    };
+  }
+
+  /**
+   * Riwayat tenant (S8-06, FR-M4-07) sebagai satu timeline, terbaru dulu. Pengguna non-global
+   * hanya melihat kejadian di properti dalam cakupannya.
+   */
+  async history(user: AuthUser, id: string) {
+    const t = await this.loadWithProps(id);
+    this.assertVisible(user, t.props);
+    const scope = propertyScope(user);
+    const inScope = (pid: string) => scope === null || scope.includes(pid);
+    const ROOM = {
+      select: { number: true, propertyId: true, property: PROPERTY },
+    } as const;
+    const [contracts, payments, tickets] = await Promise.all([
+      this.prisma.contract.findMany({
+        where: { tenantId: id },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          startDate: true,
+          endDate: true,
+          months: true,
+          monthlyRent: true,
+          signedAt: true,
+          cancelledReason: true,
+          renewedFromId: true,
+          createdAt: true,
+          updatedAt: true,
+          room: ROOM,
+          inspections: {
+            select: {
+              id: true,
+              type: true,
+              doneAt: true,
+              photoIds: true,
+              doneBy: { select: { name: true } },
+              items: { select: { condition: true, damageCost: true } },
+            },
+          },
+          settlement: {
+            select: {
+              refundAmount: true,
+              damageTotal: true,
+              arrearsTotal: true,
+              paidAt: true,
+              createdAt: true,
+            },
+          },
+        },
+      }),
+      this.prisma.payment.findMany({
+        where: {
+          invoice: { contract: { tenantId: id } },
+          status: { in: ['APPROVED', 'REJECTED'] },
+        },
+        select: {
+          id: true,
+          amount: true,
+          method: true,
+          status: true,
+          rejectReason: true,
+          verifiedAt: true,
+          createdAt: true,
+          invoice: {
+            select: {
+              id: true,
+              number: true,
+              period: true,
+              contract: { select: { room: ROOM } },
+            },
+          },
+        },
+      }),
+      this.prisma.ticket.findMany({
+        where: { tenantId: id },
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          status: true,
+          priority: true,
+          rating: true,
+          createdAt: true,
+          closedAt: true,
+          room: ROOM,
+        },
+      }),
+    ]);
+
+    type Event = {
+      at: Date;
+      type:
+        | 'CONTRACT'
+        | 'SIGNED'
+        | 'CANCELLED'
+        | 'CHECKIN'
+        | 'CHECKOUT'
+        | 'DEPOSIT'
+        | 'PAYMENT'
+        | 'PAYMENT_REJECTED'
+        | 'TICKET';
+      title: string;
+      detail: string;
+      link: string | null;
+      room: string;
+      property: { id: string; code: string; name: string };
+    };
+    const events: Event[] = [];
+    const METHOD: Record<string, string> = {
+      TRANSFER: 'transfer',
+      CASH: 'tunai',
+      DEPOSIT: 'potong deposit',
+    };
+    const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
+    for (const c of contracts) {
+      if (!inScope(c.room.propertyId)) continue;
+      const base = { room: c.room.number, property: c.room.property };
+      const link = `/booking?k=${c.id}`;
+      events.push({
+        ...base,
+        at: c.createdAt,
+        type: 'CONTRACT',
+        title: `${c.renewedFromId ? 'Perpanjangan' : 'Booking'} ${c.number}`,
+        detail: `Kamar ${c.room.number} · ${dateOnly(c.startDate)} s.d. ${dateOnly(c.endDate)} (${c.months} bln) · ${rp(c.monthlyRent)}/bln`,
+        link,
+      });
+      if (c.signedAt)
+        events.push({
+          ...base,
+          at: c.signedAt,
+          type: 'SIGNED',
+          title: `Kontrak ${c.number} ditandatangani`,
+          detail: `Kamar ${c.room.number}`,
+          link,
+        });
+      if (c.status === 'CANCELLED')
+        events.push({
+          ...base,
+          at: c.updatedAt,
+          type: 'CANCELLED',
+          title: `Kontrak ${c.number} dibatalkan`,
+          detail: c.cancelledReason ?? '-',
+          link,
+        });
+      for (const i of c.inspections) {
+        const bad = i.items.filter((x) => x.condition !== 'GOOD').length;
+        const cost = i.items.reduce((s, x) => s + x.damageCost, 0);
+        events.push({
+          ...base,
+          at: i.doneAt,
+          type: i.type,
+          title: `${i.type === 'CHECKIN' ? 'Check-in' : 'Check-out'} kamar ${c.room.number}`,
+          detail: [
+            `oleh ${i.doneBy.name}`,
+            `${i.photoIds.length} foto`,
+            bad ? `${bad} item tidak baik` : 'semua item baik',
+            cost ? `kerusakan ${rp(cost)}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          link: `/checkin?c=${c.id}&k=${i.type === 'CHECKIN' ? 'in' : 'out'}`,
+        });
+      }
+      if (c.settlement)
+        events.push({
+          ...base,
+          at: c.settlement.paidAt ?? c.settlement.createdAt,
+          type: 'DEPOSIT',
+          title:
+            c.settlement.refundAmount >= 0
+              ? `Refund deposit ${rp(c.settlement.refundAmount)}${c.settlement.paidAt ? ' dibayarkan' : ''}`
+              : `Kekurangan deposit ${rp(-c.settlement.refundAmount)}`,
+          detail: `Kerusakan ${rp(c.settlement.damageTotal)} · tunggakan ${rp(c.settlement.arrearsTotal)}`,
+          link: `/checkin?c=${c.id}&k=out`,
+        });
+    }
+    for (const p of payments) {
+      const room = p.invoice.contract.room;
+      if (!inScope(room.propertyId)) continue;
+      events.push({
+        at: p.verifiedAt ?? p.createdAt,
+        type: p.status === 'APPROVED' ? 'PAYMENT' : 'PAYMENT_REJECTED',
+        title:
+          p.status === 'APPROVED'
+            ? `Pembayaran ${rp(p.amount)} diterima`
+            : `Bukti bayar ${rp(p.amount)} ditolak`,
+        detail: `${p.invoice.number} · ${METHOD[p.method] ?? p.method}${p.rejectReason ? ` · ${p.rejectReason}` : ''}`,
+        link: `/tagihan?i=${p.invoice.id}`,
+        room: room.number,
+        property: room.property,
+      });
+    }
+    for (const k of tickets) {
+      if (!inScope(k.room.propertyId)) continue;
+      events.push({
+        at: k.createdAt,
+        type: 'TICKET',
+        title: `Keluhan ${k.number}: ${k.title}`,
+        detail: `${TICKET_STATUS_LABEL[k.status]}${k.rating ? ` · nilai ${k.rating}/5` : ''}`,
+        link: `/keluhan?t=${k.id}`,
+        room: k.room.number,
+        property: k.room.property,
+      });
+    }
+    events.sort((a, b) => b.at.getTime() - a.at.getTime());
+    const visibleContracts = contracts.filter((c) =>
+      inScope(c.room.propertyId),
+    );
+    return {
+      tenant: { id: t.id, fullName: t.fullName, status: t.status },
+      summary: {
+        contracts: visibleContracts.filter((c) => c.status !== 'CANCELLED')
+          .length,
+        rooms: [
+          ...new Set(
+            visibleContracts
+              .filter((c) => c.status !== 'CANCELLED')
+              .map((c) => `${c.room.property.code}-${c.room.number}`),
+          ),
+        ],
+        paidTotal: payments
+          .filter(
+            (p) =>
+              p.status === 'APPROVED' &&
+              p.method !== 'DEPOSIT' &&
+              inScope(p.invoice.contract.room.propertyId),
+          )
+          .reduce((s, p) => s + p.amount, 0),
+        tickets: tickets.filter((k) => inScope(k.room.propertyId)).length,
+      },
+      events,
     };
   }
 

@@ -22,6 +22,12 @@ import { RenewContractDto } from '../contracts/contracts.dto';
 import { ContractsService } from '../contracts/contracts.service';
 import { PresignUploadResponse } from '../files/dto/presign.dto';
 import { PortalPresignDto, PortalProofDto } from './portal.dto';
+import {
+  CreateTicketDto,
+  RateTicketDto,
+  ReopenTicketDto,
+} from '../tickets/tickets.dto';
+import { TicketsService } from '../tickets/tickets.service';
 import { PortalService } from './portal.service';
 
 const pdf = (res: Response, f: { buffer: Buffer; fileName: string }) => {
@@ -32,7 +38,7 @@ const pdf = (res: Response, f: { buffer: Buffer; fileName: string }) => {
   return new StreamableFile(f.buffer);
 };
 
-/** Portal penghuni (S7-03 – S7-05). Hanya untuk token penghuni (login OTP). */
+/** Portal penghuni (S7-03 – S7-05, S8-01, S8-03). Hanya untuk token penghuni (login OTP). */
 @ApiTags('portal')
 @ForAudience('tenant')
 @Controller('portal')
@@ -41,6 +47,7 @@ export class PortalController {
     private readonly portal: PortalService,
     private readonly contracts: ContractsService,
     private readonly invoices: InvoicesService,
+    private readonly tickets: TicketsService,
   ) {}
 
   @Get('me')
@@ -99,6 +106,63 @@ export class PortalController {
   ) {
     await this.invoices.tenantProof(t, id, dto.proofFileId, req.ip);
     return this.portal.invoices(t);
+  }
+
+  // ─── Laporan kerusakan (S8-01, S8-03) ───
+
+  @Get('tickets')
+  ticketList(@CurrentTenant() t: TenantPrincipal) {
+    return this.tickets.listForTenant(t);
+  }
+
+  @Post('tickets')
+  createTicket(
+    @CurrentTenant() t: TenantPrincipal,
+    @Body() dto: CreateTicketDto,
+    @Req() req: Request,
+  ) {
+    return this.tickets.createForTenant(t, dto, req.ip);
+  }
+
+  @Get('tickets/:id')
+  ticket(
+    @CurrentTenant() t: TenantPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.tickets.tenantTicket(t, id);
+  }
+
+  /** Nilai 1–5 menutup laporan yang sudah Selesai. */
+  @Post('tickets/:id/rating')
+  @HttpCode(200)
+  rate(
+    @CurrentTenant() t: TenantPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RateTicketDto,
+    @Req() req: Request,
+  ) {
+    return this.tickets.rate(t, id, dto, req.ip);
+  }
+
+  /** "Masih bermasalah": laporan Selesai kembali Diproses. */
+  @Post('tickets/:id/reopen')
+  @HttpCode(200)
+  reopen(
+    @CurrentTenant() t: TenantPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenTicketDto,
+    @Req() req: Request,
+  ) {
+    return this.tickets.reopen(t, id, dto, req.ip);
+  }
+
+  @Get('tickets/:id/attachments/:fileId/url')
+  ticketAttachment(
+    @CurrentTenant() t: TenantPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('fileId', ParseUUIDPipe) fileId: string,
+  ) {
+    return this.tickets.attachmentUrlForTenant(t, id, fileId);
   }
 
   @Post('files/presign')

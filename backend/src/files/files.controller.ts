@@ -39,6 +39,6 @@ export class FilesController {
   @Get(':id/url')
   @ApiOkResponse({ type: FileUrlResponse })
   url(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.files.downloadUrl(id, user.id);
+    return this.files.downloadUrl(id, user);
   }
 }

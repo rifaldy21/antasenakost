@@ -200,7 +200,7 @@ export class DashboardService {
   async badges(user: AuthUser) {
     const today = jakartaDate();
     const approveIn = propertiesWith(user, 'approve');
-    const [approvals, bookings, payments, schedule, notifications] =
+    const [approvals, bookings, payments, schedule, notifications, tickets] =
       await Promise.all([
         approveIn !== null && !approveIn.length
           ? 0
@@ -230,6 +230,15 @@ export class DashboardService {
         this.prisma.notification.count({
           where: { userId: user.id, readAt: null, channel: 'IN_APP' },
         }),
+        // S8-02: laporan Baru yang belum ditangani di properti tempat pengguna menangani keluhan.
+        can(user, 'ticket.handle')
+          ? this.prisma.ticket.count({
+              where: {
+                ...scopeWhere(user, undefined, 'ticket.handle'),
+                status: 'NEW',
+              },
+            })
+          : 0,
       ]);
     return {
       date: today,
@@ -240,6 +249,7 @@ export class DashboardService {
         ? schedule.counts.checkinToday + schedule.counts.checkoutToday
         : 0,
       notifications,
+      tickets,
     };
   }
 

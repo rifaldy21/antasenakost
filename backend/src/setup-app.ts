@@ -15,6 +15,13 @@ import type { Env } from './config/env';
 export function setupApp(app: INestApplication) {
   const config = app.get(ConfigService<Env, true>);
 
+  const proxies = config.get('TRUST_PROXY', { infer: true });
+  if (proxies)
+    (
+      app.getHttpAdapter().getInstance() as {
+        set: (k: string, v: number) => void;
+      }
+    ).set('trust proxy', proxies);
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({
