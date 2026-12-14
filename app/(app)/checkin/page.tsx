@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, downloadFile, errorMessage } from '@/lib/api/client';
@@ -23,7 +23,8 @@ import { dateTimeWib, rupiah } from '@/lib/format';
 import { Badge, PageHead } from '@/components/ui';
 import { EmptyState, ErrorState, Loading } from '@/components/states';
 import PropertyFilter from '@/components/PropertyFilter';
-import FileUpload from '@/components/FileUpload';
+import PhotoPicker from '@/components/PhotoPicker';
+import { removeJob, submitInspection, useOfflineJobs, useOnline, type InspectionKind, type SyncResult } from '@/lib/offline-queue';
 import { useRole } from '@/components/RoleProvider';
 
 const short = (name: string) => name.replace('Kost Living ', '');
@@ -35,6 +36,35 @@ const WHEN_STYLE = {
 } as const;
 const selectStyle = { padding: '8px 10px', borderRadius: 8, border: '1px solid var(--line-2)' } as const;
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
+
+/** Kiriman check-in/out untuk kontrak ini yang masih di antrian perangkat (S8-05). */
+function useQueued(contractId: string, kind: InspectionKind, onSynced: () => void) {
+  const job = useOfflineJobs().find((j) => j.contractId === contractId && j.kind === kind);
+  const had = useRef(false);
+  useEffect(() => {
+    // Antrian terkirim di latar (sinkron otomatis) → muat ulang data dari server.
+    if (had.current && !job) onSynced();
+    had.current = !!job;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job]);
+  return job;
+}
+
+function QueuedNotice({ job }: { job: NonNullable<ReturnType<typeof useQueued>> }) {
+  const online = useOnline();
+  if (job.status === 'failed')
+    return <div className="alert red small" role="alert">Kiriman dari perangkat ini ditolak server: {job.error}. Buka &quot;Detail&quot; di bilah sinkron untuk mengirim ulang atau menghapusnya.</div>;
+  return (
+    <div className="alert small" role="status">
+      <b>Tersimpan di perangkat — menunggu sinkron.</b> {job.status === 'syncing' ? job.progress ?? 'Mengirim…' : online ? 'Akan dikirim otomatis.' : 'Akan dikirim otomatis saat sinyal kembali.'}
+      {job.error && <span style={{ display: 'block' }}>{job.error}</span>}
+      <span className="muted" style={{ display: 'block' }}>Jangan hapus data peramban atau keluar dari aplikasi sebelum tersinkron.</span>
+    </div>
+  );
+}
+
+const asQueuedPhotos = (files: File[]) => files.map((f) => ({ name: f.name, type: f.type, blob: f as Blob }));
 
 function ScheduleList({ title, items, current, onOpen, multi }: { title: string; items: ScheduleItem[]; current?: string; onOpen: (s: ScheduleItem) => void; multi: boolean }) {
   return (
@@ -106,7 +136,7 @@ function CheckinPanel({ id }: { id: string }) {
   const q = useCheckinForm(id);
   const [cond, setCond] = useState<Record<string, ItemCondition>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<File[]>([]);
   const [note, setNote] = useState('');
   const [key, setKey] = useState(newKey);
   const [error, setError] = useState('');
@@ -120,23 +150,39 @@ function CheckinPanel({ id }: { id: string }) {
     setError('');
   }, [id]);
 
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['checkin', id] });
+    void qc.invalidateQueries({ queryKey: ['inspections'] });
+    void qc.invalidateQueries({ queryKey: ['rooms'] });
+    void qc.invalidateQueries({ queryKey: ['contracts'] });
+  };
+  const queued = useQueued(id, 'checkin', refresh);
+
+  // S8-05: disimpan dulu di perangkat, lalu dikirim (langsung bila ada sinyal).
   const save = useMutation({
-    mutationFn: (f: CheckinForm) =>
-      api<CheckinForm>(`/contracts/${id}/checkin`, {
-        method: 'POST',
+    mutationFn: (f: CheckinForm): Promise<SyncResult<CheckinForm>> =>
+      submitInspection<CheckinForm>({
+        id: key,
+        kind: 'checkin',
+        contractId: id,
+        label: `Check-in kamar ${f.contract.room.number} · ${f.contract.tenant.fullName}`,
         body: {
           items: f.items.map((name) => ({ name, condition: cond[name] ?? 'GOOD', ...(notes[name]?.trim() ? { note: notes[name].trim() } : {}) })),
-          photoIds: photos,
           ...(note.trim() ? { note: note.trim() } : {}),
-          idempotencyKey: key,
         },
+        photos: asQueuedPhotos(photos),
       }),
-    onSuccess: (f) => {
-      qc.setQueryData(['checkin', id], f);
-      void qc.invalidateQueries({ queryKey: ['inspections'] });
-      void qc.invalidateQueries({ queryKey: ['rooms'] });
-      void qc.invalidateQueries({ queryKey: ['contracts'] });
-      setError('');
+    onSuccess: (r) => {
+      if (r.state === 'done') {
+        qc.setQueryData(['checkin', id], r.data);
+        refresh();
+        setError('');
+      } else if (r.state === 'failed') {
+        // Ditolak server (mis. syarat belum terpenuhi): perbaiki lalu kirim ulang dengan kunci baru.
+        void removeJob(key);
+        setKey(newKey());
+        setError(r.error);
+      }
     },
     onError: (e) => setError(errorMessage(e)),
   });
@@ -156,7 +202,9 @@ function CheckinPanel({ id }: { id: string }) {
         </div>
         <Link href={`/booking?k=${c.id}`} className="btn sm">Lihat kontrak</Link>
       </div>
-      {f.inspection ? (
+      {queued && !f.inspection ? (
+        <QueuedNotice job={queued} />
+      ) : f.inspection ? (
         <>
           <div className="alert ok" role="status">Check-in selesai. Kamar {c.room.number} Occupied, kontrak berjalan.</div>
           <InspectionResult ins={f.inspection} />
@@ -186,7 +234,7 @@ function CheckinPanel({ id }: { id: string }) {
                   </div>
                 ))}
               </div>
-              <FileUpload key={`in-${id}`} label={`Foto kondisi awal (min. ${f.minPhotos}) — langsung dari kamera HP`} purpose="inspection_photo" capture="environment" multiple min={f.minPhotos} onChange={setPhotos} />
+              <PhotoPicker key={`in-${id}`} label={`Foto kondisi awal (min. ${f.minPhotos}) — langsung dari kamera HP`} min={f.minPhotos} onChange={setPhotos} />
               <label className="field">Catatan (opsional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Mis. kunci diserahkan 2 buah" /></label>
               <div>
                 <button className="btn primary" disabled={!ready || photos.length < f.minPhotos || save.isPending} onClick={() => save.mutate(f)}>
@@ -194,7 +242,7 @@ function CheckinPanel({ id }: { id: string }) {
                 </button>
               </div>
               {!ready && <p className="small muted" style={{ margin: 0 }}>Lengkapi syarat di atas sebelum check-in.</p>}
-              <p className="small muted" style={{ margin: 0 }}>Setelah disimpan: kontrak Running, kamar Occupied, tenant Active, berita acara PDF tersedia.</p>
+              <p className="small muted" style={{ margin: 0 }}>Setelah disimpan: kontrak Running, kamar Occupied, tenant Active, berita acara PDF tersedia. Sinyal lemah? Data disimpan di perangkat dan dikirim otomatis saat online.</p>
             </>
           )}
         </>
@@ -268,7 +316,7 @@ function CheckoutPanel({ id }: { id: string }) {
   const q = useCheckoutForm(id);
   const [cond, setCond] = useState<Record<string, ItemCondition>>({});
   const [cost, setCost] = useState<Record<string, number>>({});
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<File[]>([]);
   const [note, setNote] = useState('');
   const [key, setKey] = useState(newKey);
   const [error, setError] = useState('');
@@ -300,19 +348,35 @@ function CheckoutPanel({ id }: { id: string }) {
     placeholderData: (prev) => prev,
   });
 
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['checkout', id] });
+    void qc.invalidateQueries({ queryKey: ['inspections'] });
+    void qc.invalidateQueries({ queryKey: ['rooms'] });
+    void qc.invalidateQueries({ queryKey: ['contracts'] });
+    void qc.invalidateQueries({ queryKey: ['invoices'] });
+  };
+  const queued = useQueued(id, 'checkout', refresh);
+
   const save = useMutation({
-    mutationFn: () =>
-      api<CheckoutForm>(`/contracts/${id}/checkout`, {
-        method: 'POST',
-        body: { items, ...(photos.length ? { photoIds: photos } : {}), ...(note.trim() ? { note: note.trim() } : {}), idempotencyKey: key },
+    mutationFn: (): Promise<SyncResult<CheckoutForm>> =>
+      submitInspection<CheckoutForm>({
+        id: key,
+        kind: 'checkout',
+        contractId: id,
+        label: `Check-out kamar ${f!.contract.room.number} · ${f!.contract.tenant.fullName}`,
+        body: { items, ...(note.trim() ? { note: note.trim() } : {}) },
+        photos: asQueuedPhotos(photos),
       }),
-    onSuccess: (d) => {
-      qc.setQueryData(['checkout', id], d);
-      void qc.invalidateQueries({ queryKey: ['inspections'] });
-      void qc.invalidateQueries({ queryKey: ['rooms'] });
-      void qc.invalidateQueries({ queryKey: ['contracts'] });
-      void qc.invalidateQueries({ queryKey: ['invoices'] });
-      setError('');
+    onSuccess: (r) => {
+      if (r.state === 'done') {
+        qc.setQueryData(['checkout', id], r.data);
+        refresh();
+        setError('');
+      } else if (r.state === 'failed') {
+        void removeJob(key);
+        setKey(newKey());
+        setError(r.error);
+      }
     },
     onError: (e) => setError(errorMessage(e)),
   });
@@ -333,7 +397,9 @@ function CheckoutPanel({ id }: { id: string }) {
         <Link href={`/booking?k=${c.id}`} className="btn sm">Lihat kontrak</Link>
       </div>
 
-      {f!.settlement ? (
+      {queued && !f!.settlement ? (
+        <QueuedNotice job={queued} />
+      ) : f!.settlement ? (
         <>
           <div className="alert ok" role="status">Check-out selesai. Kamar {c.room.number} menjadi Cleaning.</div>
           {f!.inspection && <InspectionResult ins={f!.inspection} />}
@@ -391,7 +457,7 @@ function CheckoutPanel({ id }: { id: string }) {
             {preview.error && <div className="alert red small" role="alert">{errorMessage(preview.error)}</div>}
             {f!.canHandle && (
               <>
-                <FileUpload key={`out-${id}`} label="Foto kondisi akhir (opsional)" purpose="inspection_photo" capture="environment" multiple onChange={setPhotos} />
+                <PhotoPicker key={`out-${id}`} label="Foto kondisi akhir (opsional)" onChange={setPhotos} />
                 <label className="field">Catatan (opsional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Mis. kunci dikembalikan" /></label>
                 <p className="small muted" style={{ margin: 0 }}>Setelah disimpan: tenant menjadi Checked_out dan kamar menjadi Cleaning.</p>
                 <div><button className="btn primary" disabled={save.isPending || !p || p.pendingPayments > 0} onClick={() => save.mutate()}>{save.isPending ? 'Menyimpan…' : 'Selesaikan check-out'}</button></div>

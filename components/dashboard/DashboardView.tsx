@@ -124,7 +124,6 @@ export default function DashboardView({ denied }: { denied?: string }) {
   const dash = useDashboard(propertyId, ready);
   const agenda = useAgenda(propertyId, ready && isStaff);
   const options = (props.data ?? []).filter((p) => def.scope.includes(p.code)).map((p) => ({ id: p.code, name: p.name }));
-  const scopeIds = sel === 'all' ? def.scope : [sel];
 
   const head = (
     <>
@@ -258,7 +257,7 @@ export default function DashboardView({ denied }: { denied?: string }) {
 
       <section className="grid g3" style={{ alignItems: 'start' }}>
         <ArrearsTable d={d} />
-        <TicketSummary scope={scopeIds} />
+        <TicketSummary propertyId={propertyId} enabled={ready} />
       </section>
     </>
   );

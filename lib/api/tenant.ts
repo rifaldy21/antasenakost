@@ -159,6 +159,15 @@ export const useTenants = (q: TenantQuery) =>
   useQuery({ queryKey: ['tenants', q], queryFn: () => apiPage<TenantItem>('/tenants', { query: { ...q } }), placeholderData: keepPreviousData });
 export const useTenant = (id: string | undefined) =>
   useQuery({ queryKey: ['tenant', id], queryFn: () => api<TenantDetail>(`/tenants/${id}`), enabled: !!id });
+/** S8-06: riwayat tenant sebagai timeline (kontrak, check-in/out, pembayaran, keluhan). */
+export type HistoryEventType = 'CONTRACT' | 'SIGNED' | 'CANCELLED' | 'CHECKIN' | 'CHECKOUT' | 'DEPOSIT' | 'PAYMENT' | 'PAYMENT_REJECTED' | 'TICKET';
+export interface TenantHistory {
+  tenant: { id: string; fullName: string; status: ApiTenantStatus };
+  summary: { contracts: number; rooms: string[]; paidTotal: number; tickets: number };
+  events: { at: string; type: HistoryEventType; title: string; detail: string; link: string | null; room: string; property: { id: string; code: string; name: string } }[];
+}
+export const useTenantHistory = (id: string | undefined, enabled = true) =>
+  useQuery({ queryKey: ['tenant', id, 'history'], queryFn: () => api<TenantHistory>(`/tenants/${id}/history`), enabled: !!id && enabled });
 export const checkNik = (nik: string, signal?: AbortSignal) => api<NikCheck>('/tenants/check-nik', { query: { nik }, signal });
 
 export interface ContractQuery {

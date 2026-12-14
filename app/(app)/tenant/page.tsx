@@ -12,11 +12,13 @@ import {
   TENANT_STATUS_UI,
   TENANT_STATUSES,
   useTenant,
+  useTenantHistory,
   useTenants,
   type ApiTenantStatus,
+  type HistoryEventType,
   type TenantDetail,
 } from '@/lib/api/tenant';
-import { rupiah } from '@/lib/format';
+import { dateTimeWib, rupiah } from '@/lib/format';
 import { Badge, PageHead } from '@/components/ui';
 import { EmptyState, ErrorState, Loading } from '@/components/states';
 import PropertyFilter from '@/components/PropertyFilter';
@@ -132,13 +134,63 @@ function BlacklistForm({ t, onDone }: { t: TenantDetail; onDone: (msg: string) =
   );
 }
 
+const EVENT_STYLE: Record<HistoryEventType, { icon: string; color: string }> = {
+  CONTRACT: { icon: '📄', color: 'var(--ink)' },
+  SIGNED: { icon: '✍️', color: 'var(--ink)' },
+  CANCELLED: { icon: '✕', color: 'var(--red)' },
+  CHECKIN: { icon: '🔑', color: 'var(--green)' },
+  CHECKOUT: { icon: '🚪', color: 'var(--wood)' },
+  DEPOSIT: { icon: '💰', color: 'var(--wood)' },
+  PAYMENT: { icon: '✓', color: 'var(--green)' },
+  PAYMENT_REJECTED: { icon: '!', color: 'var(--red)' },
+  TICKET: { icon: '🔧', color: 'var(--ink-2)' },
+};
+
+/** S8-06.2: riwayat kontrak, kamar, pembayaran, keluhan, dan check-in/out dalam satu timeline. */
+function HistoryTimeline({ id }: { id: string }) {
+  const q = useTenantHistory(id);
+  const [all, setAll] = useState(false);
+  if (q.isPending) return <Loading rows={3} />;
+  if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  const { summary, events } = q.data;
+  const shown = all ? events : events.slice(0, 12);
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="small muted">
+        {summary.contracts} kontrak · kamar {summary.rooms.join(', ') || '—'} · dibayar {rupiah(summary.paidTotal)} · {summary.tickets} keluhan
+      </div>
+      {events.length === 0 && <p className="small muted" style={{ margin: 0 }}>Belum ada riwayat.</p>}
+      <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+        {shown.map((e, i) => {
+          const st = EVENT_STYLE[e.type];
+          const body = (
+            <>
+              <b style={{ color: st.color }}>{e.title}</b>
+              <span className="muted" style={{ display: 'block' }}>{dateTimeWib(e.at)} · {e.property.name.replace('Kost Living ', '')} · {e.detail}</span>
+            </>
+          );
+          return (
+            <li key={`${e.type}-${e.at}-${i}`} className="small row" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <span aria-hidden="true" style={{ width: 20, textAlign: 'center' }}>{st.icon}</span>
+              {e.link ? <Link href={e.link} style={{ color: 'inherit', textDecoration: 'none' }}>{body}</Link> : <span>{body}</span>}
+            </li>
+          );
+        })}
+      </ol>
+      {events.length > 12 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setAll(!all)}>{all ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${events.length})`}</button>}
+    </div>
+  );
+}
+
 function TenantPanel({ id }: { id: string }) {
   const q = useTenant(id);
   const [mode, setMode] = useState<'view' | 'edit' | 'blacklist'>('view');
   const [msg, setMsg] = useState('');
+  const [history, setHistory] = useState(false);
   useEffect(() => {
     setMode('view');
     setMsg('');
+    setHistory(false);
   }, [id]);
   if (q.isPending) return <aside className="card"><Loading rows={5} /></aside>;
   if (q.error) return <aside className="card"><ErrorState error={q.error} onRetry={() => void q.refetch()} /></aside>;
@@ -183,9 +235,13 @@ function TenantPanel({ id }: { id: string }) {
       {mode === 'blacklist' && <BlacklistForm t={t} onDone={done} />}
       {msg && <div className="alert ok small" role="status">{msg}</div>}
       <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12, gap: 8 }}>
-        <h2>Riwayat kontrak</h2>
-        {t.contracts.length === 0 && <p className="small muted" style={{ margin: 0 }}>Belum ada kontrak.</p>}
-        {t.contracts.map((k) => (
+        <div className="row between">
+          <h2>{history ? 'Riwayat lengkap' : 'Riwayat kontrak'}</h2>
+          <button className="btn sm" aria-pressed={history} onClick={() => setHistory(!history)}>{history ? 'Kontrak saja' : 'Riwayat'}</button>
+        </div>
+        {history && <HistoryTimeline id={t.id} />}
+        {!history && t.contracts.length === 0 && <p className="small muted" style={{ margin: 0 }}>Belum ada kontrak.</p>}
+        {!history && t.contracts.map((k) => (
           <Link key={k.id} href={`/booking?k=${k.id}`} className="row between small" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 6 }}>
             <span><b>{k.number}</b><br /><span className="muted">Kamar {k.room.number} · {k.room.property.name} · {dmy(k.startDate)} s/d {dmy(k.endDate)}</span></span>
             <Badge s={CONTRACT_BADGE[k.status]} label={CONTRACT_STATUS_LABEL[k.status]} />

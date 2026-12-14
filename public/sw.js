@@ -1,5 +1,5 @@
 /* Service worker Antasena: cache kerangka aplikasi, network-first untuk halaman, cache-first untuk aset. */
-const VERSION = 'antasena-v2';
+const VERSION = 'antasena-v3';
 const SHELL = ['/', '/offline', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/emblem.png', '/logo.jpg'];
 
 self.addEventListener('install', (e) => {
@@ -51,6 +51,21 @@ self.addEventListener('notificationclick', (e) => {
       const win = list.find((c) => new URL(c.url).origin === self.location.origin);
       if (win) return win.focus().then((w) => (w && 'navigate' in w ? w.navigate(url) : self.clients.openWindow(url)));
       return self.clients.openWindow(url);
+    })
+  );
+});
+
+// Antrian offline check-in/out (S8-05.1). Data & foto ada di IndexedDB dan dikirim oleh halaman
+// (lib/offline-queue.ts) agar sesi, refresh token, dan unggah foto memakai jalur yang sama.
+// Saat koneksi kembali, Background Sync (Chrome/Android) membangunkan SW ini: SW meminta jendela
+// aplikasi yang terbuka untuk sinkron. Tanpa jendela terbuka, SW menolak agar peramban mencoba
+// lagi nanti; antrian juga dikirim otomatis begitu aplikasi dibuka.
+self.addEventListener('sync', (e) => {
+  if (e.tag !== 'inspection-sync') return;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      if (!list.length) throw new Error('Belum ada jendela aplikasi untuk sinkron');
+      list.forEach((c) => c.postMessage({ type: 'offline-sync' }));
     })
   );
 });

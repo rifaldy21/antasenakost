@@ -8,7 +8,7 @@ export type Perm =
 export type IconName = 'home' | 'bed' | 'user' | 'bill' | 'more' | 'check' | 'chart' | 'doc' | 'key' | 'tool';
 
 /** Badge menu: angka diambil dari API (GET /dashboard/badges), bukan angka tetap. */
-export type NavBadge = 'approvals' | 'bookings' | 'inspections' | 'payments';
+export type NavBadge = 'approvals' | 'bookings' | 'inspections' | 'payments' | 'tickets';
 export interface NavItem { href: string; label: string; badge?: NavBadge; }
 /** Penugasan per properti: izin staff bisa berbeda di tiap properti. */
 export interface Assignment { propertyId: string; perms: Perm[]; }
@@ -37,7 +37,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
       { name: 'Utama', items: [
         { href: '/dashboard', label: 'Dashboard' }, { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' },
         { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' }, { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: 'payments' },
-        { href: '/keluhan', label: 'Keluhan penghuni' },
+        { href: '/keluhan', label: 'Keluhan penghuni', badge: 'tickets' },
       ] },
       { name: 'Kontrol & Sistem', items: [
         { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals' }, { href: '/laporan', label: 'Laporan' }, { href: '/audit', label: 'Audit Log' }, { href: '/pengaturan', label: 'Pengguna & Akses' },
@@ -57,7 +57,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
       { name: 'Data properti', items: [
         { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Kontrak' }, { href: '/tagihan', label: 'Tagihan' },
       ] },
-      { name: 'Kontrol', items: [{ href: '/keluhan', label: 'Keluhan penghuni' }, { href: '/audit', label: 'Audit Log' }] },
+      { name: 'Kontrol', items: [{ href: '/keluhan', label: 'Keluhan penghuni', badge: 'tickets' }, { href: '/audit', label: 'Audit Log' }] },
     ],
     mobile: [
       { href: '/dashboard', label: 'Beranda', icon: 'home' }, { href: '/persetujuan', label: 'Approval', icon: 'check' }, { href: '/laporan', label: 'Laporan', icon: 'chart' },
@@ -73,7 +73,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
       { name: 'Operasional', items: [
         { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' },
         { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: 'payments' },
-        { href: '/keluhan', label: 'Keluhan penghuni' },
+        { href: '/keluhan', label: 'Keluhan penghuni', badge: 'tickets' },
       ] },
       { name: 'Laporan', items: [{ href: '/laporan', label: 'Laporan operasional' }] },
     ],
@@ -94,20 +94,6 @@ export const ROLES: Record<RoleId, RoleDef> = {
 
 export const ROLE_IDS = Object.keys(ROLES) as RoleId[];
 export const isRoleId = (v: string): v is RoleId => (ROLE_IDS as string[]).includes(v);
-
-/**
- * Data contoh staff untuk layar yang belum terhubung ke API (mis. penugasan teknisi keluhan, S6).
- * Login dan hak akses sudah memakai API (S1-01); jangan dipakai untuk otorisasi.
- */
-export interface Account { uid: string; role: RoleId; user: string; initials: string; title: string; email: string; assign?: Assignment[]; }
-export const ACCOUNTS: Account[] = [
-  { uid: 'budi', role: 'staff', user: 'Budi', initials: 'BD', title: 'Staff · Kost Living Bogor', email: 'budi@antasena.id', assign: [{ propertyId: 'BGR', perms: STAFF_FULL }] },
-  { uid: 'lia', role: 'staff', user: 'Lia', initials: 'LI', title: 'Staff · Kost Living Ciledug', email: 'lia@antasena.id', assign: [{ propertyId: 'CLD', perms: STAFF_FULL }] },
-  { uid: 'andi', role: 'staff', user: 'Andi', initials: 'AN', title: 'Staff teknisi · Bogor & Ciledug', email: 'andi@antasena.id', assign: [
-    { propertyId: 'BGR', perms: ['room.status', 'checkin', 'ticket.handle'] },
-    { propertyId: 'CLD', perms: ['room.status', 'ticket.handle'] },
-  ] },
-];
 
 /** Akun demo untuk mengisi form login di development (password seed: demo1234). */
 export const DEMO_LOGINS: { email: string; label: string }[] = [

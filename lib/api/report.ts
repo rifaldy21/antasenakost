@@ -6,7 +6,7 @@ import { api } from './client';
 import type { ScheduleItem } from './inspection';
 import type { ContractStatus } from './tenant';
 
-export type BadgeKey = 'approvals' | 'bookings' | 'inspections' | 'payments';
+export type BadgeKey = 'approvals' | 'bookings' | 'inspections' | 'payments' | 'tickets';
 export type Badges = Record<BadgeKey | 'notifications', number> & { date: string };
 
 /** Angka badge menu diperbarui tiap menit dan saat jendela kembali aktif. */
