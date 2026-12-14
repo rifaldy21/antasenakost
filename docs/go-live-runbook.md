@@ -22,6 +22,8 @@ Salin dari `backend/.env.example`, lalu ubah untuk production:
 - `PII_ENCRYPTION_KEY`, `PII_HASH_KEY`, dan `JWT_SECRET` **baru** (jangan pakai nilai lokal). `JWT_SECRET` harus sama dengan `.env.local` frontend.
 - **Simpan `PII_ENCRYPTION_KEY` dan `PII_HASH_KEY` di password manager perusahaan.** Kunci yang hilang berarti NIK tidak bisa dibaca lagi, dan backup database pun tidak menolong.
 - `APPROVAL_ALLOW_SUPERADMIN` sesuai keputusan Q-04.
+- `TRUST_PROXY` = jumlah reverse proxy di depan API (biasanya `1`). Tanpa ini, batas OTP per IP menghitung semua penghuni sebagai satu IP proxy. Jangan diisi bila API terbuka langsung ke internet, karena header `X-Forwarded-For` bisa dipalsukan.
+- `TICKET_AUTO_CLOSE_DAYS` sesuai keputusan Q-15 (default 3).
 - WhatsApp & push (lihat [notifikasi.md](notifikasi.md)): `WA_PROVIDER=http` + `WA_API_URL`/`WA_API_TOKEN` setelah template disetujui, dan kunci VAPID baru. **Jangan pakai `WA_PROVIDER=log` di production**: penghuni tidak akan menerima kode OTP.
 
 ## 3. Urutan hari-H
@@ -49,6 +51,9 @@ Salin dari `backend/.env.example`, lalu ubah untuk production:
 | Notifikasi | Query pesan gagal permanen di [notifikasi.md](notifikasi.md) bagian 3 | Ada pesan WA gagal permanen dalam 1 jam terakhir |
 | Database | Dashboard penyedia: CPU, koneksi, disk | Disk > 80%, koneksi > 80% |
 | Backup | Laporan penyedia | Backup harian gagal |
+| Eskalasi keluhan | Log container: `Eskalasi SLA` | Lebih dari 5 eskalasi per hari (staff kewalahan) |
+
+Prosedur backup dan uji restore: [backup-restore.md](backup-restore.md). Hasil uji keamanan dan beban: [keamanan-kinerja.md](keamanan-kinerja.md). Rilis Fase 2 diuji dengan [uat-fase-2.md](uat-fase-2.md).
 
 Alert dikirim ke grup WhatsApp/email tim teknis. Staff melapor kendala ke PJ dukungan, yang mencatatnya di tabel temuan [UAT](uat-fase-1.md).
 

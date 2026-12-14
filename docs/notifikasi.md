@@ -16,7 +16,8 @@ Nama template dan urutan parameter harus sama persis dengan `backend/src/notific
 | `invoice_overdue` | Invoice menjadi Overdue | `name`, `number`, `total`, `dueDate`, `link` | Halo {{1}}, tagihan {{2}} sebesar {{3}} sudah lewat jatuh tempo {{4}}. Denda keterlambatan dihitung per hari sampai lunas. {{5}} |
 | `payment_approved` | Bukti transfer disetujui / pembayaran tunai dicatat | `name`, `number`, `total`, `link` | Terima kasih {{1}}, pembayaran {{2}} sebesar {{3}} sudah kami terima. Kuitansi bisa diunduh di {{4}} |
 | `payment_rejected` | Bukti transfer ditolak | `name`, `number`, `reason`, `link` | Halo {{1}}, bukti transfer untuk {{2}} belum bisa kami terima: {{3}}. Silakan unggah ulang di {{4}} |
-| `ticket_update` | Status keluhan berubah (dipakai Sprint 8) | `name`, `number`, `status`, `link` | Halo {{1}}, keluhan {{2}} sekarang berstatus {{3}}. {{4}} |
+| `ticket_update` | Status laporan kerusakan berubah (ditangani, menunggu sparepart, selesai, dibuka lagi) | `name`, `number`, `status`, `link` | Halo {{1}}, keluhan {{2}} sekarang berstatus {{3}}. {{4}} |
+| `ticket_sla_breached` | Keluhan aktif melewati batas SLA (dikirim ke PIC properti, Owner, dan petugas) | `number`, `priority`, `room`, `status`, `link` | Eskalasi: keluhan {{1}} ({{2}}) di kamar {{3}} melewati batas waktu respons dan masih berstatus {{4}}. Mohon segera ditindaklanjuti: {{5}} |
 
 Nominal dikirim sudah berformat (`Rp 1.500.000`), tanggal `DD-MM-YYYY`, dan tautan berupa URL lengkap ke portal (`APP_URL`).
 
@@ -32,8 +33,15 @@ Nominal dikirim sudah berformat (`Rp 1.500.000`), tanggal `DD-MM-YYYY`, dan taut
 | Permintaan approval baru | Owner (dan Super Admin bila Q-04 mengizinkan) | ✓ | ✓ | |
 | Keputusan approval | Pengaju | ✓ | ✓ | |
 | Penghuni mengajukan perpanjangan | Staff dengan izin booking di properti itu | ✓ | ✓ | |
+| Laporan kerusakan baru (judul diawali "DARURAT" untuk prioritas Emergency) | Staff dengan izin keluhan di properti itu | ✓ | ✓ | |
+| Keluhan ditugaskan | Petugas yang ditunjuk | ✓ | ✓ | |
+| Status keluhan berubah | Penghuni pelapor | ✓ | ✓ | ✓ |
+| Catatan baru dari pengelola (tanpa perubahan status) | Penghuni pelapor | ✓ | ✓ | |
+| Penghuni memberi nilai / membuka kembali | Petugas (bila belum ada petugas: staff dengan izin keluhan) | ✓ | ✓ | |
+| Keluhan melewati SLA (Emergency 4 jam, High 24, Medium 48, Low 72) | PIC properti, semua Owner, dan petugas | ✓ | ✓ | ✓ |
+| Keluhan ditutup otomatis (`TICKET_AUTO_CLOSE_DAYS` hari setelah selesai tanpa nilai) | Penghuni pelapor | ✓ | | |
 
-Belum dibuat (Sprint 8 atau setelah Fase 2): tiket baru/darurat, pengingat kontrak habis ≤ 30 hari, dan hold booking hampir habis.
+Belum dibuat (setelah Fase 2): pengingat kontrak habis ≤ 30 hari dan hold booking hampir habis.
 
 Push hanya terkirim ke perangkat yang sudah mengaktifkannya dari lonceng notifikasi. Di iPhone, push hanya berfungsi bila aplikasi sudah dipasang ke layar utama (iOS 16.4+).
 

@@ -636,7 +636,7 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Semua angka mengikuti filter properti.
 - Task:
   - [x] S6-02.1 [BE] `GET /dashboard?property=` (agregasi dengan query yang efisien)
-  - [x] S6-02.2 [FE] Hubungkan halaman dashboard _(ringkasan keluhan masih contoh sampai modul tiket di Sprint 8)_
+  - [x] S6-02.2 [FE] Hubungkan halaman dashboard _(ringkasan keluhan dari API sejak S8-02)_
   - [x] S6-02.3 [QA] Cocokkan angka dashboard dengan laporan _(otomatis)_
 
 #### S6-03 · Dashboard Staff (tugas hari ini)
@@ -775,9 +775,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - `localStorage` di `lib/tickets.ts` diganti API. Kategori, urgensi, kunjungan, izin masuk, dan foto/video tersimpan.
   - `sla_due_at` dihitung dari urgensi, dan staff dengan `ticket.handle` menerima notifikasi.
 - Task:
-  - [ ] S8-01.1 [BE] `POST/GET /portal/tickets`, entitas Ticket dan TicketUpdate
-  - [ ] S8-01.2 [FE] Hubungkan `/portal/laporan`
-  - [ ] S8-01.3 [QA] Uji laporan dengan lampiran video
+  - [x] S8-01.1 [BE] `POST/GET /portal/tickets`, entitas Ticket dan TicketUpdate
+  - [x] S8-01.2 [FE] Hubungkan `/portal/laporan`
+  - [x] S8-01.3 [QA] Uji laporan dengan lampiran video _(otomatis di `backend/test/tickets.e2e-spec.ts`: foto + video 30 MB, tolak > 50 MB; unggah dari HP diulang di UAT F)_
 
 #### S8-02 · Tiket: penanganan staff
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** S8-01 · **Ref:** FR-M12-04–07, FR-M12-09, BR-20
@@ -785,9 +785,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Penugasan hanya ke staff yang punya `ticket.handle` di properti tiket.
   - Catatan staff terlihat oleh tenant, dan timeline lengkap. KPI di halaman keluhan diambil dari API.
 - Task:
-  - [ ] S8-02.1 [BE] `GET /tickets`, `PATCH /tickets/:id`, `POST /tickets/:id/updates`
-  - [ ] S8-02.2 [FE] Hubungkan halaman `/keluhan` dan ringkasan di dashboard
-  - [ ] S8-02.3 [QA] Uji alur tenant → staff → tenant
+  - [x] S8-02.1 [BE] `GET /tickets`, `PATCH /tickets/:id`, `POST /tickets/:id/updates`
+  - [x] S8-02.2 [FE] Hubungkan halaman `/keluhan` dan ringkasan di dashboard
+  - [x] S8-02.3 [QA] Uji alur tenant → staff → tenant _(e2e: lapor → tugaskan → catatan terlihat penghuni → selesai → nilai)_
 
 #### S8-03 · Tiket: rating, buka kembali & tutup otomatis
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S8-02 · **Ref:** FR-M12-08, BR-21, T-20, Q-15
@@ -795,8 +795,8 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Rating 1–5 menutup tiket, dan "Masih bermasalah" mengembalikan status ke Diproses.
   - Tiket Selesai tanpa respons tertutup otomatis setelah N hari.
 - Task:
-  - [ ] S8-03.1 [BE] `POST /tickets/:id/rating|reopen` dan job tutup otomatis
-  - [ ] S8-03.2 [FE] Hubungkan rating dan tombol buka kembali di portal
+  - [x] S8-03.1 [BE] `POST /tickets/:id/rating|reopen` dan job tutup otomatis _(endpoint penghuni ada di `/portal/tickets/:id/rating|reopen`; N = `TICKET_AUTO_CLOSE_DAYS`, default 3 hari sampai Q-15 diputuskan)_
+  - [x] S8-03.2 [FE] Hubungkan rating dan tombol buka kembali di portal
 
 #### S8-04 · SLA, eskalasi & tautan ke status kamar
 **SP:** 5 · **Prioritas:** Should · **Bergantung:** S8-02, S2-06 · **Ref:** FR-M12-10, FR-M12-11, T-19
@@ -804,9 +804,9 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Tiket yang melewati SLA diberi tanda merah, dan eskalasi push/WA dikirim ke PIC dan Owner.
   - Dari tiket, staff bisa langsung mengubah kamar ke Maintenance (dengan alasan otomatis berisi nomor tiket).
 - Task:
-  - [ ] S8-04.1 [BE] Job pengecekan SLA dan notifikasi eskalasi
-  - [ ] S8-04.2 [BE] Aksi "Jadikan Maintenance" dari tiket
-  - [ ] S8-04.3 [FE] Penanda SLA dan tombol status kamar di detail tiket
+  - [x] S8-04.1 [BE] Job pengecekan SLA dan notifikasi eskalasi
+  - [x] S8-04.2 [BE] Aksi "Jadikan Maintenance" dari tiket
+  - [x] S8-04.3 [FE] Penanda SLA dan tombol status kamar di detail tiket
 
 #### S8-05 · Sinkronisasi offline check-in/out
 **SP:** 8 · **Prioritas:** Should · **Bergantung:** S5-02, S5-04 · **Ref:** FR-M6-06, FR-PWA-03, NFR-09
@@ -814,17 +814,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Checklist dan foto disimpan di IndexedDB saat offline, lalu terkirim otomatis saat online, dengan indikator "menunggu sinkron".
   - Pengiriman idempoten: data yang terkirim ulang tidak membuat check-in ganda.
 - Task:
-  - [ ] S8-05.1 [FE] Antrian offline (IndexedDB) dan Background Sync di `sw.js`
-  - [ ] S8-05.2 [BE] Idempotency key di endpoint check-in/out
-  - [ ] S8-05.3 [QA] Uji mode pesawat, sinyal putus di tengah unggah, dan sinkron ulang
+  - [x] S8-05.1 [FE] Antrian offline (IndexedDB) dan Background Sync di `sw.js`
+  - [x] S8-05.2 [BE] Idempotency key di endpoint check-in/out _(kunci sudah ada sejak S5; kini aman untuk kiriman bersamaan dan menolak kunci yang dipakai ulang untuk kontrak/jenis lain)_
+  - [ ] S8-05.3 [QA] Uji mode pesawat, sinyal putus di tengah unggah, dan sinkron ulang _(skenario siap di `docs/uat-fase-2.md` bagian G; belum diuji di perangkat)_
 
 #### S8-06 · Riwayat tenant
 **SP:** 3 · **Prioritas:** Should · **Bergantung:** S5-05 · **Ref:** FR-M4-07
 - Kriteria penerimaan:
   - Tombol "Riwayat" menampilkan kontrak, kamar, pembayaran, keluhan, dan check-in/out tenant.
 - Task:
-  - [ ] S8-06.1 [BE] `GET /tenants/:id/history`
-  - [ ] S8-06.2 [FE] Panel riwayat (timeline) di halaman tenant
+  - [x] S8-06.1 [BE] `GET /tenants/:id/history`
+  - [x] S8-06.2 [FE] Panel riwayat (timeline) di halaman tenant
 
 #### S8-07 · Hardening keamanan & kinerja
 **SP:** 5 · **Prioritas:** Must · **Bergantung:** — · **Ref:** NFR-03, NFR-07, NFR-08
@@ -833,17 +833,17 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Load test 50 pengguna bersamaan dengan respons p95 < 500 ms.
   - Uji restore backup berhasil.
 - Task:
-  - [ ] S8-07.1 [QA] Pemeriksaan keamanan (OWASP ZAP, uji IDOR lintas properti/tenant)
-  - [ ] S8-07.2 [DevOps] Load test (k6) dan optimasi query/indeks
-  - [ ] S8-07.3 [DevOps] Latihan restore backup dan dokumentasi prosedur
+  - [ ] S8-07.1 [QA] Pemeriksaan keamanan (OWASP ZAP, uji IDOR lintas properti/tenant) _(IDOR file privat ditemukan dan diperbaiki, uji lintas properti/tenant otomatis di e2e; pemindaian OWASP ZAP di staging belum dijalankan)_
+  - [x] S8-07.2 [DevOps] Load test (k6) dan optimasi query/indeks _(lokal: 50 VU × 30 detik, p95 53 ms, 0 error, lihat `docs/keamanan-kinerja.md`; ulangi skrip k6 `backend/scripts/load/k6-api.js` di staging)_
+  - [x] S8-07.3 [DevOps] Latihan restore backup dan dokumentasi prosedur _(latihan di Docker lokal berhasil, prosedur di `docs/backup-restore.md`; ulangi di production setelah backup penyedia aktif)_
 
 #### S8-08 · UAT Fase 2 & rilis
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S8-01–S8-07 · **Ref:** —
 - Kriteria penerimaan:
   - UAT dengan beberapa penghuni nyata (pilot) lulus. Portal dibuka untuk semua penghuni beserta panduan memasang aplikasi.
 - Task:
-  - [ ] S8-08.1 [QA] UAT portal dan keluhan dengan penghuni pilot
-  - [ ] S8-08.2 [BA] Pengumuman ke penghuni dan panduan pasang PWA (Android/iPhone)
+  - [ ] S8-08.1 [QA] UAT portal dan keluhan dengan penghuni pilot _(skenario di `docs/uat-fase-2.md`; menunggu penghuni pilot)_
+  - [ ] S8-08.2 [BA] Pengumuman ke penghuni dan panduan pasang PWA (Android/iPhone) _(teks pengumuman dan panduan pasang PWA siap di `docs/pengumuman-portal-penghuni.md`; belum dikirim)_
 
 ---
 

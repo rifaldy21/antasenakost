@@ -68,6 +68,10 @@ Daftar kode bisnis yang sudah dipakai:
 | `OTP_INVALID`, `OTP_EXPIRED` (401), `OTP_RATE_LIMITED` (429), `OTP_SEND_FAILED` (503) | Login penghuni (`OTP_INVALID` membawa `details.remaining`, `OTP_RATE_LIMITED` membawa `details.retryAfter` dalam detik) |
 | `RENEWAL_REQUESTED` (409) | Portal: pengajuan perpanjangan sudah dikirim |
 | `PUSH_DISABLED` (409) | Kunci VAPID belum diisi di server |
+| `NOT_CHECKED_IN`, `TICKET_NOT_RESOLVED` (409) | Portal keluhan: penghuni belum check-in (kontrak belum `RUNNING`); nilai/buka kembali hanya untuk keluhan `RESOLVED` |
+| `TICKET_CLOSED`, `ROOM_ALREADY_MAINTENANCE` (409), `ASSIGNEE_INVALID`, `NOTHING_TO_UPDATE`, `INVALID_TRANSITION` (422) | Penanganan keluhan (petugas harus Staff dengan izin `ticket.handle` di properti itu) |
+| `IDEMPOTENCY_KEY_REUSED` (409) | Check-in/out: `idempotencyKey` sudah dipakai untuk kontrak atau jenis inspeksi lain |
+| `FILE_REJECTED` (422) | Portal: tipe atau ukuran file tidak sesuai `purpose` |
 
 Tambahkan baris setiap kali membuat kode baru.
 
@@ -184,7 +188,17 @@ Permintaan persetujuan **tidak** dibuat lewat endpoint umum. Modul domain memang
 - **Portal:** `GET /portal/me`, `/portal/contract`, `/portal/contract/pdf`, `POST /portal/contract/renewal {months, note?}`, `GET /portal/invoices` (tanpa invoice `CANCELLED`), `/portal/invoices/:id/receipt`, `POST /portal/files/presign` → unggah → `POST /portal/files/:id/confirm` → `POST /portal/invoices/:id/proof {proofFileId}`. Id milik penghuni lain dijawab 404.
 - **Notifikasi** (`backend/src/notifications`): tabel `notifications` sekaligus outbox. `IN_APP` langsung terkirim; `WHATSAPP` dan `PUSH` dibuat di transaksi pemicunya dengan `nextAttemptAt = now`, lalu dikirim job `notification-dispatch` tiap menit. Gagal → dicoba lagi setelah 1, 5, 15, 60 menit, lalu berhenti (`error` tersimpan). `dedupeKey` mencegah notifikasi terjadwal ganda. OTP dikirim langsung, tidak lewat outbox, dan kodenya tidak disimpan.
 - **Pemicu:** invoice terbit, H-1 jatuh tempo (job 00.05), menjadi Overdue, bukti disetujui/ditolak (termasuk tunai) → penghuni (in-app + WA + push). Bukti transfer masuk → pemilik `payment.verify` di properti itu. Approval baru → pemilik `approve` (Owner; Super Admin bila `APPROVAL_ALLOW_SUPERADMIN`). Keputusan approval → pengaju. Pengajuan perpanjangan → pemilik `booking.create`. Pelaku sendiri tidak diberi notifikasi.
+- **Unggah dari portal:** `POST /portal/files/presign` menerima `purpose` `payment_proof` (default) atau `ticket_attachment` (foto/video laporan kerusakan). File `PRIVATE` hanya bisa dibuka lewat `/files/:id/url` oleh pengunggah, pengguna global, atau staff yang memegang properti pemilik file; di luar itu 404.
 - **Push:** `GET /push/key`, `POST /push/subscribe` (bentuk `PushSubscription.toJSON()`), `POST /push/unsubscribe`. Satu endpoint = satu perangkat; endpoint yang dijawab 404/410 dihapus. Frontend melepas langganan perangkat saat logout.
+
+## 8h. Keluhan, offline & riwayat tenant
+- **Aturan murni** ada di `backend/src/tickets/ticket-rules.ts` (SLA, transisi status, label).
+- **Portal:** `GET/POST /portal/tickets` (lampiran maks. 5 file `ticket_attachment`), `GET /portal/tickets/:id`, `POST /portal/tickets/:id/rating {rating 1–5, comment?}` (`RESOLVED` → `CLOSED`), `POST /portal/tickets/:id/reopen {reason}` (`RESOLVED` → `IN_PROGRESS`, SLA dihitung ulang), `GET /portal/tickets/:id/attachments/:fileId/url`. Hanya penghuni dengan kontrak `RUNNING`.
+- **Staff:** `GET /tickets?status=ACTIVE|ALL|<status>&mine=&property=&q=`, `GET /tickets/summary`, `GET /tickets/:id`, `PATCH /tickets/:id {assigneeId?, status?, priority?, note?}`, `POST /tickets/:id/updates {note}`, `POST /tickets/:id/maintenance {note?}` (butuh juga `room.status`; kamar → `MAINTENANCE` dengan alasan nomor tiket), `GET /tickets/:id/attachments/:fileId/url`. Penugasan pertama saat `NEW` memindahkan status ke `IN_PROGRESS`.
+- **Transisi:** `NEW` → `IN_PROGRESS`/`WAITING_PARTS`/`RESOLVED`; `IN_PROGRESS` ↔ `WAITING_PARTS`; keduanya → `RESOLVED`; `RESOLVED` → `IN_PROGRESS`. `CLOSED` final.
+- **SLA:** `slaDueAt` = dibuat + Emergency 4 / High 24 / Medium 48 / Low 72 jam; mengubah prioritas menghitung ulang. Job tiap 10 menit mengeskalasi sekali per tiket (`slaEscalatedAt`). Job tiap jam menutup tiket `RESOLVED` setelah `TICKET_AUTO_CLOSE_DAYS` hari (default 3, Q-15).
+- **Check-in/out offline:** frontend menyimpan kiriman di IndexedDB dan mengirim ulang saat online (Background Sync bila tersedia). `idempotencyKey` yang sama untuk kontrak dan jenis yang sama mengembalikan hasil pertama, termasuk saat dua kiriman bersamaan.
+- **Riwayat tenant** `GET /tenants/:id/history`: kontrak, tanda tangan, pembatalan, check-in/out, deposit, pembayaran (termasuk yang ditolak), dan keluhan, terbaru dulu, dengan ringkasan. Pengguna non-global hanya melihat peristiwa di properti cakupannya.
 
 ## 9. Alur kerja kontrak API
 1. Backend menambah atau mengubah endpoint beserta dekorator Swagger (`@ApiProperty`, `@ApiOkResponse`).
