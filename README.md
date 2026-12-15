@@ -78,6 +78,8 @@ Service worker (offline & pasang aplikasi) hanya aktif di build produksi (`npm r
 
 ## Deploy
 
+Langkah lengkap (lokal, konfigurasi production, migrasi, akun Super Admin pertama, smoke test): [docs/menjalankan-dan-deploy.md](docs/menjalankan-dan-deploy.md).
+
 ### Opsi A — Vercel (paling cepat)
 1. Unggah folder ini ke repository GitHub/GitLab.
 2. Di vercel.com pilih **Add New → Project**, impor repository, klik **Deploy** (pengaturan default Next.js sudah cukup).
@@ -85,8 +87,8 @@ Service worker (offline & pasang aplikasi) hanya aktif di build produksi (`npm r
 
 ### Opsi B — Docker (server sendiri / cloud region Jakarta)
 ```bash
-docker build -t antasena-smart-kost .
-docker run -d -p 3000:3000 --name antasena antasena-smart-kost
+docker build --build-arg NEXT_PUBLIC_API_URL=https://api.antasena.id/api/v1 -t antasena-web .
+docker run -d -p 3000:3000 -e JWT_SECRET=... --name antasena-web antasena-web
 ```
 Backend punya image sendiri: `docker build -t antasena-api ./backend` (cara menjalankan migrasi ada di komentar `backend/Dockerfile`).
 

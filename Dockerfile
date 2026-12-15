@@ -8,7 +8,11 @@ FROM node:20-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1
+# URL API ditanam saat build (variabel NEXT_PUBLIC_*). .env* tidak ikut ke image (.dockerignore).
+# docker build --build-arg NEXT_PUBLIC_API_URL=https://api.antasena.id/api/v1 -t antasena-web .
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+RUN test -n "$NEXT_PUBLIC_API_URL" || (echo 'NEXT_PUBLIC_API_URL wajib diisi lewat --build-arg' && exit 1)
 RUN npm run build
 
 # --- run ---
