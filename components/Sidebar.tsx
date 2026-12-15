@@ -74,7 +74,7 @@ export function Topbar() {
         <Icon d={icons.bell} />
         <span style={{ position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, background: 'var(--red)', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{def.id === 'tenant' ? 2 : def.id === 'staff' ? 5 : 7}</span>
       </button>
-      {can('booking.create') && <Link href="/booking" className="btn primary">+ Booking baru</Link>}
+      {can('booking.create') && <Link href="/booking" className="btn primary" aria-label="Booking baru">+<span className="hide-sm"> Booking baru</span></Link>}
       {def.id === 'owner' && <Link href="/persetujuan" className="btn primary">Persetujuan (4)</Link>}
       {def.id === 'tenant' && <Link href="/portal/tagihan" className="btn primary">Bayar tagihan</Link>}
     </div>

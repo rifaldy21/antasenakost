@@ -46,7 +46,7 @@ export default function Keluhan() {
         {def.id === 'superadmin' && <button className="btn sm" onClick={reset}>Reset data demo</button>}
       </PageHead>
 
-      <section className="grid g4" aria-label="Ringkasan keluhan">
+      <section className="grid g4 kpi-grid" aria-label="Ringkasan keluhan">
         <div className="card"><div className="kpi-label">Baru</div><div className="kpi-value" style={{ color: 'var(--red)' }}>{count('Baru')}</div><div className="small muted">belum ditangani</div></div>
         <div className="card"><div className="kpi-label">Sedang dikerjakan</div><div className="kpi-value">{count('Diproses') + count('Menunggu suku cadang')}</div><div className="small muted">termasuk tunggu suku cadang</div></div>
         <div className="card"><div className="kpi-label">Darurat aktif</div><div className="kpi-value">{scoped.filter((x) => x.priority === 'Darurat' && !['Selesai', 'Ditutup'].includes(x.status)).length}</div><div className="small muted">target respons {SLA_HOURS.Darurat} jam</div></div>

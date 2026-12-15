@@ -58,7 +58,7 @@ export default function Dashboard({ searchParams }: { searchParams: { ditolak?: 
         )}
       </section>
 
-      <section className="grid g4" aria-label="Ringkasan">
+      <section className="grid g4 kpi-grid" aria-label="Ringkasan">
         <div className="card"><div className="kpi-label">Okupansi</div><div className="kpi-value">{pct(occ)}</div><div className="small muted">{occupied} dari {myRooms.length} kamar terisi</div></div>
         <div className="card"><div className="kpi-label">{isStaff ? 'Menunggu verifikasi' : 'Menunggu persetujuan'}</div><div className="kpi-value">{isStaff ? pending.length : myApprovals.length}</div><div className="small muted">{isStaff ? 'bukti transfer' : 'diskon, denda, harga, blacklist'}</div></div>
         <div className="card"><div className="kpi-label">Tunggakan</div><div className="kpi-value" style={{ color: 'var(--red)' }}>{isStaff ? overdue.length + ' invoice' : juta(arrears)}</div><div className="small muted">{isStaff ? 'perlu ditagih hari ini' : `${overdue.length} invoice overdue`}</div></div>
