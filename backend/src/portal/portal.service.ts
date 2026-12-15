@@ -52,6 +52,7 @@ const CONTRACT_SELECT = {
       floor: true,
       area: true,
       facilities: true,
+      photoIds: true,
       meterType: true,
       roomType: { select: { name: true } },
       property: {
@@ -181,11 +182,29 @@ export class PortalService {
     };
   }
 
+  /** Kontrak aktif + foto kamar (tautan sementara), agar penghuni bisa melihat kamarnya sebelum check-in. */
   async contract(t: TenantPrincipal) {
     const c = await this.currentContract(t.id);
     if (!c)
       throw new AppException(404, 'NOT_FOUND', 'Tidak ada kontrak aktif.');
-    return this.presentContract(c);
+    const out = this.presentContract(c);
+    return {
+      ...out,
+      room: { ...out.room, photos: await this.roomPhotos(c.room.photoIds) },
+    };
+  }
+
+  /** Foto yang hilang dari penyimpanan dilewati, bukan membuat halaman kontrak gagal. */
+  private async roomPhotos(ids: string[]) {
+    const urls = await Promise.all(
+      ids.map((id) =>
+        this.files
+          .downloadUrl(id)
+          .then((r) => ({ id, url: r.url }))
+          .catch(() => null),
+      ),
+    );
+    return urls.filter((x): x is { id: string; url: string } => x !== null);
   }
 
   /** Id kontrak aktif (untuk PDF & pengajuan perpanjangan). */

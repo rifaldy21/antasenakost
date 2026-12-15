@@ -634,4 +634,144 @@ describe('Properti & Kamar (e2e)', () => {
       ).toBe(18);
     });
   });
+
+  describe('Pengaturan kamar (fasilitas & foto)', () => {
+    it('staff ber-izin room.create menyimpan fasilitas; tercatat di audit', async () => {
+      const r = await room('BGR', '102');
+      const res = await (
+        await as('budi')
+      )
+        .patch(`/api/v1/rooms/${r.id}`)
+        .send({
+          facilities: [
+            ' AC ',
+            'Kamar mandi dalam',
+            'Water heater',
+            'Kasur double',
+          ],
+          area: 14,
+        })
+        .expect(200);
+      expect(body(res).data).toMatchObject({
+        number: '102',
+        area: 14,
+        facilities: ['AC', 'Kamar mandi dalam', 'Water heater', 'Kasur double'],
+      });
+      const log = await prisma.auditLog.findFirstOrThrow({
+        where: { entityId: r.id, action: 'Ubah detail kamar' },
+      });
+      expect(log.summary).toBe('Kamar 102: luas, fasilitas');
+    });
+
+    it('meter INCLUDED menghapus no. meter; foto harus file room_photo yang terunggah', async () => {
+      const r = await room('BGR', '103');
+      const budi = await as('budi');
+      await budi
+        .patch(`/api/v1/rooms/${r.id}`)
+        .send({ meterType: 'INCLUDED', meterNo: '12345678' })
+        .expect(200);
+      expect((await room('BGR', '103')).meterNo).toBeNull();
+      const bad = await budi
+        .patch(`/api/v1/rooms/${r.id}`)
+        .send({ photoIds: ['00000000-0000-4000-8000-000000000000'] })
+        .expect(422);
+      expect(body(bad).error?.code).toBe('FILE_INVALID');
+    });
+
+    it('tipe dari properti lain ditolak; staff tanpa izin / di luar cakupan → 403', async () => {
+      const r = await room('BGR', '104');
+      const other = await prisma.roomType.findFirstOrThrow({
+        where: { propertyId: ids.CLD },
+      });
+      const res = await (
+        await as('budi')
+      )
+        .patch(`/api/v1/rooms/${r.id}`)
+        .send({ roomTypeId: other.id })
+        .expect(422);
+      expect(body(res).error?.code).toBe('ROOM_TYPE_INVALID');
+      await (
+        await as('andi')
+      )
+        .patch(`/api/v1/rooms/${r.id}`)
+        .send({ facilities: ['AC'] })
+        .expect(403);
+      const cld = await room('CLD', '101');
+      await (
+        await as('budi')
+      )
+        .patch(`/api/v1/rooms/${cld.id}`)
+        .send({ facilities: ['AC'] })
+        .expect(403);
+    });
+  });
+
+  describe('Distribusi kamar per tipe', () => {
+    const deluxe = () =>
+      prisma.roomType.findFirstOrThrow({
+        where: { propertyId: ids.BGR, name: 'Deluxe' },
+      });
+
+    it('nama tipe kembar (beda huruf besar/kecil) → 409', async () => {
+      const res = await (
+        await as('admin')
+      )
+        .post('/api/v1/room-types')
+        .send({
+          propertyId: ids.BGR,
+          name: 'deluxe',
+          defaultArea: 16,
+          defaultMonthly: 1_900_000,
+          defaultDaily: 190_000,
+        })
+        .expect(409);
+      expect(body(res).error?.code).toBe('ROOM_TYPE_NAME_TAKEN');
+    });
+
+    it('kamar dipindah ke tipe lain; harga tetap, luas ikut bila diminta, jumlah per tipe berubah', async () => {
+      const type = await deluxe();
+      const [a, b] = [await room('BGR', '105'), await room('BGR', '106')];
+      const res = await (
+        await as('budi')
+      )
+        .post(`/api/v1/room-types/${type.id}/rooms`)
+        .send({ roomIds: [a.id, b.id], applyArea: true })
+        .expect(200);
+      expect(body(res).data).toMatchObject({ moved: 2, resized: 2 });
+      const counts = body(res).data.roomTypes as {
+        name: string;
+        _count: { rooms: number };
+      }[];
+      expect(counts.find((t) => t.name === 'Deluxe')?._count.rooms).toBe(2);
+      const after = await room('BGR', '105');
+      expect(after).toMatchObject({
+        roomTypeId: type.id,
+        area: 16,
+        monthlyPrice: a.monthlyPrice,
+      });
+      expect(
+        await prisma.auditLog.count({
+          where: { entityId: type.id, action: 'Ubah tipe kamar' },
+        }),
+      ).toBeGreaterThan(0);
+    });
+
+    it('kamar properti lain ditolak; staff tanpa izin → 403', async () => {
+      const type = await deluxe();
+      const cld = await room('CLD', '101');
+      const res = await (
+        await as('admin')
+      )
+        .post(`/api/v1/room-types/${type.id}/rooms`)
+        .send({ roomIds: [cld.id] })
+        .expect(422);
+      expect(body(res).error?.code).toBe('ROOM_NOT_IN_PROPERTY');
+      await (
+        await as('andi')
+      )
+        .post(`/api/v1/room-types/${type.id}/rooms`)
+        .send({ roomIds: [(await room('BGR', '107')).id] })
+        .expect(403);
+    });
+  });
 });

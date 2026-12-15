@@ -11,10 +11,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PropertiesService } from '../properties/properties.service';
 import { manualTargets, ROOM_STATUS_LABEL } from './room-rules';
 import type {
+  AssignRoomTypeDto,
   ChangeStatusDto,
   CreateRoomTypeDto,
   CreateRoomsDto,
   PriceChangeDto,
+  UpdateRoomDto,
   UpdateRoomTypeDto,
 } from './rooms.dto';
 
@@ -126,6 +128,15 @@ export class RoomsService implements OnModuleInit {
   }
 
   async createRoomType(actor: AuthUser, dto: CreateRoomTypeDto, ip?: string) {
+    this.properties.assertInScope(actor, dto.propertyId);
+    PropertiesService.assertCan(actor, 'property.manage', dto.propertyId);
+    const property = await this.prisma.property.findUnique({
+      where: { id: dto.propertyId },
+      select: { id: true },
+    });
+    if (!property)
+      throw new AppException(404, 'NOT_FOUND', 'Properti tidak ditemukan.');
+    await this.assertTypeNameFree(dto.propertyId, dto.name);
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.roomType.create({ data: dto });
       await this.audit.record(
@@ -154,6 +165,9 @@ export class RoomsService implements OnModuleInit {
     const before = await this.prisma.roomType.findUnique({ where: { id } });
     if (!before)
       throw new AppException(404, 'NOT_FOUND', 'Tipe kamar tidak ditemukan.');
+    PropertiesService.assertCan(actor, 'property.manage', before.propertyId);
+    if (dto.name && dto.name.toLowerCase() !== before.name.toLowerCase())
+      await this.assertTypeNameFree(before.propertyId, dto.name, id);
     return this.prisma.$transaction(async (tx) => {
       const after = await tx.roomType.update({ where: { id }, data: dto });
       await this.audit.record(
@@ -174,6 +188,103 @@ export class RoomsService implements OnModuleInit {
     });
   }
 
+  private async assertTypeNameFree(
+    propertyId: string,
+    name: string,
+    exceptId?: string,
+  ) {
+    const dup = await this.prisma.roomType.findFirst({
+      where: {
+        propertyId,
+        name: { equals: name, mode: 'insensitive' },
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      select: { name: true },
+    });
+    if (dup)
+      throw new AppException(
+        409,
+        'ROOM_TYPE_NAME_TAKEN',
+        `Tipe ${dup.name} sudah ada di properti ini.`,
+      );
+  }
+
+  /** Pindahkan kamar ke tipe ini; luas boleh disamakan. Harga tetap (BR-06: lewat perubahan harga). */
+  async assignRoomType(
+    actor: AuthUser,
+    id: string,
+    dto: AssignRoomTypeDto,
+    ip?: string,
+  ) {
+    const type = await this.prisma.roomType.findUnique({ where: { id } });
+    if (!type)
+      throw new AppException(404, 'NOT_FOUND', 'Tipe kamar tidak ditemukan.');
+    this.properties.assertInScope(actor, type.propertyId);
+    PropertiesService.assertCan(actor, 'room.create', type.propertyId);
+    const rooms = await this.prisma.room.findMany({
+      where: { id: { in: dto.roomIds } },
+      select: {
+        id: true,
+        number: true,
+        propertyId: true,
+        area: true,
+        roomType: { select: { id: true, name: true } },
+      },
+      orderBy: { number: 'asc' },
+    });
+    const foreign = dto.roomIds.filter(
+      (r) => !rooms.some((x) => x.id === r && x.propertyId === type.propertyId),
+    );
+    if (foreign.length)
+      throw new AppException(
+        422,
+        'ROOM_NOT_IN_PROPERTY',
+        'Ada kamar yang tidak ditemukan di properti tipe ini.',
+        { roomIds: foreign },
+      );
+    const moved = rooms.filter((r) => r.roomType.id !== id);
+    const resized = dto.applyArea
+      ? rooms.filter((r) => r.area !== type.defaultArea)
+      : [];
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.room.updateMany({
+        where: { id: { in: rooms.map((r) => r.id) } },
+        data: {
+          roomTypeId: id,
+          ...(dto.applyArea ? { area: type.defaultArea } : {}),
+        },
+      });
+      if (moved.length || resized.length)
+        await this.audit.record(
+          {
+            actor,
+            action: 'Ubah tipe kamar',
+            entity: 'RoomType',
+            entityId: id,
+            summary: `${moved.length} kamar → ${type.name}${moved.length ? `: ${moved.map((r) => r.number).join(', ')}` : ''}${resized.length ? ` · luas ${type.defaultArea} m² untuk ${resized.length} kamar` : ''}`,
+            before: rooms.map((r) => ({
+              room: r.number,
+              type: r.roomType.name,
+              area: r.area,
+            })),
+            after: {
+              type: type.name,
+              ...(dto.applyArea ? { area: type.defaultArea } : {}),
+            },
+            propertyId: type.propertyId,
+            ip,
+          },
+          tx,
+        );
+    });
+    return {
+      moved: moved.length,
+      resized: resized.length,
+      roomTypes: await this.roomTypes(actor, type.propertyId),
+    };
+  }
+
   async deleteRoomType(actor: AuthUser, id: string, ip?: string) {
     const row = await this.prisma.roomType.findUnique({
       where: { id },
@@ -181,6 +292,7 @@ export class RoomsService implements OnModuleInit {
     });
     if (!row)
       throw new AppException(404, 'NOT_FOUND', 'Tipe kamar tidak ditemukan.');
+    PropertiesService.assertCan(actor, 'property.manage', row.propertyId);
     if (row._count.rooms)
       throw new AppException(
         409,
@@ -383,6 +495,99 @@ export class RoomsService implements OnModuleInit {
         dailyPrice,
         priceApproval: approval?.number ?? null,
       };
+    });
+  }
+
+  // ─── Pengaturan kamar: fasilitas, foto, data teknis ───
+
+  async updateDetails(
+    actor: AuthUser,
+    id: string,
+    dto: UpdateRoomDto,
+    ip?: string,
+  ) {
+    const before = await this.prisma.room.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        propertyId: true,
+        number: true,
+        roomTypeId: true,
+        area: true,
+        facilities: true,
+        meterType: true,
+        meterNo: true,
+        photoIds: true,
+      },
+    });
+    if (!before)
+      throw new AppException(404, 'NOT_FOUND', 'Kamar tidak ditemukan.');
+    this.properties.assertInScope(actor, before.propertyId);
+    PropertiesService.assertCan(actor, 'room.create', before.propertyId);
+    if (dto.roomTypeId && dto.roomTypeId !== before.roomTypeId) {
+      const type = await this.prisma.roomType.findUnique({
+        where: { id: dto.roomTypeId },
+      });
+      if (type?.propertyId !== before.propertyId)
+        throw new AppException(
+          422,
+          'ROOM_TYPE_INVALID',
+          'Tipe kamar tidak ada di properti ini.',
+        );
+    }
+    if (dto.photoIds)
+      await this.files.assertAttachable(
+        dto.photoIds.filter((f) => !before.photoIds.includes(f)),
+        'room_photo',
+      );
+
+    const data: Prisma.RoomUncheckedUpdateInput = { ...dto };
+    if ((dto.meterType ?? before.meterType) === 'INCLUDED') data.meterNo = null;
+    const { propertyId, number } = before;
+    const old = {
+      roomTypeId: before.roomTypeId,
+      area: before.area,
+      facilities: before.facilities,
+      meterType: before.meterType,
+      meterNo: before.meterNo,
+      photoIds: before.photoIds,
+    };
+    const changed = (Object.keys(old) as (keyof typeof old)[]).filter(
+      (k) =>
+        data[k] !== undefined &&
+        JSON.stringify(data[k]) !== JSON.stringify(old[k]),
+    );
+    const LABEL: Record<keyof typeof old, string> = {
+      roomTypeId: 'tipe',
+      area: 'luas',
+      facilities: 'fasilitas',
+      meterType: 'jenis meter',
+      meterNo: 'no. meter',
+      photoIds: 'foto',
+    };
+
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.room.update({
+        where: { id },
+        data,
+        select: ROOM_SELECT,
+      });
+      if (changed.length)
+        await this.audit.record(
+          {
+            actor,
+            action: 'Ubah detail kamar',
+            entity: 'Room',
+            entityId: id,
+            summary: `Kamar ${number}: ${changed.map((k) => LABEL[k]).join(', ')}`,
+            before: Object.fromEntries(changed.map((k) => [k, old[k]])),
+            after: Object.fromEntries(changed.map((k) => [k, data[k]])),
+            propertyId,
+            ip,
+          },
+          tx,
+        );
+      return this.present(row);
     });
   }
 

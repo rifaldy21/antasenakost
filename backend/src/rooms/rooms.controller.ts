@@ -16,11 +16,13 @@ import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser, RequirePerm } from '../auth/decorators';
 import {
+  AssignRoomTypeDto,
   ChangeStatusDto,
   CreateRoomsDto,
   CreateRoomTypeDto,
   PriceChangeDto,
   RoomTypeQueryDto,
+  UpdateRoomDto,
   UpdateRoomTypeDto,
 } from './rooms.dto';
 import { RoomsService } from './rooms.service';
@@ -54,6 +56,19 @@ export class RoomTypesController {
     @Req() req: Request,
   ) {
     return this.rooms.updateRoomType(user, id, dto, req.ip);
+  }
+
+  /** Pindahkan kamar yang sudah ada ke tipe ini. Harga kamar tidak berubah (pakai perubahan harga). */
+  @Post(':id/rooms')
+  @HttpCode(200)
+  @RequirePerm('room.create')
+  assign(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AssignRoomTypeDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.assignRoomType(user, id, dto, req.ip);
   }
 
   @Delete(':id')
@@ -91,6 +106,18 @@ export class RoomsController {
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.rooms.get(user, id);
+  }
+
+  /** Pengaturan kamar: fasilitas, foto, tipe, luas, meter listrik. */
+  @Patch(':id')
+  @RequirePerm('room.create')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoomDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.updateDetails(user, id, dto, req.ip);
   }
 
   /** Satu kamar atau banyak sekaligus (S2-07). */

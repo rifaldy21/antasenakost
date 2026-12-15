@@ -468,6 +468,22 @@ export interface paths {
         patch: operations["RoomTypesController_update_v1"];
         trace?: never;
     };
+    "/api/v1/room-types/{id}/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RoomTypesController_assign_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/properties/{propertyId}/rooms": {
         parameters: {
             query?: never;
@@ -497,7 +513,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["RoomsController_update_v1"];
         trace?: never;
     };
     "/api/v1/rooms": {
@@ -1854,6 +1870,30 @@ export interface components {
             defaultMonthly?: number;
             defaultDaily?: number;
         };
+        AssignRoomTypeDto: {
+            roomIds: string[];
+            /** @description Samakan luas kamar dengan luas default tipe */
+            applyArea?: boolean;
+        };
+        UpdateRoomDto: {
+            roomTypeId?: string;
+            /** @description Luas (m²) */
+            area?: number;
+            /**
+             * @example [
+             *       "AC",
+             *       "Kamar mandi dalam",
+             *       "Water heater",
+             *       "Kasur double"
+             *     ]
+             */
+            facilities?: string[];
+            /** @enum {string} */
+            meterType?: "TOKEN" | "POSTPAID" | "INCLUDED";
+            meterNo?: Record<string, never> | null;
+            /** @description Urutan = urutan tampil; foto pertama jadi sampul */
+            photoIds?: string[];
+        };
         CreateRoomsDto: {
             propertyId: string;
             floor: number;
@@ -2911,6 +2951,29 @@ export interface operations {
             };
         };
     };
+    RoomTypesController_assign_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRoomTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     PropertyRoomsController_list_v1: {
         parameters: {
             query?: never;
@@ -2940,6 +3003,29 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RoomsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoomDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

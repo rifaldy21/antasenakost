@@ -970,6 +970,39 @@
         ]
       }
     },
+    "/api/v1/room-types/{id}/rooms": {
+      "post": {
+        "operationId": "RoomTypesController_assign_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRoomTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/v1/properties/{propertyId}/rooms": {
       "get": {
         "operationId": "PropertyRoomsController_list_v1",
@@ -1006,6 +1039,37 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      },
+      "patch": {
+        "operationId": "RoomsController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoomDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -4039,6 +4103,67 @@
           },
           "defaultDaily": {
             "type": "number"
+          }
+        }
+      },
+      "AssignRoomTypeDto": {
+        "type": "object",
+        "properties": {
+          "roomIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "applyArea": {
+            "type": "boolean",
+            "description": "Samakan luas kamar dengan luas default tipe"
+          }
+        },
+        "required": [
+          "roomIds"
+        ]
+      },
+      "UpdateRoomDto": {
+        "type": "object",
+        "properties": {
+          "roomTypeId": {
+            "type": "string"
+          },
+          "area": {
+            "type": "number",
+            "description": "Luas (m²)"
+          },
+          "facilities": {
+            "example": [
+              "AC",
+              "Kamar mandi dalam",
+              "Water heater",
+              "Kasur double"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "meterType": {
+            "type": "string",
+            "enum": [
+              "TOKEN",
+              "POSTPAID",
+              "INCLUDED"
+            ]
+          },
+          "meterNo": {
+            "type": "object",
+            "nullable": true
+          },
+          "photoIds": {
+            "description": "Urutan = urutan tampil; foto pertama jadi sampul",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

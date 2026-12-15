@@ -109,8 +109,9 @@ const ROOM_TYPES = [
 const ROOM_FACILITIES = [
   'AC',
   'Kamar mandi dalam',
-  'Kasur + bantal',
-  'Meja & kursi',
+  'Kasur single',
+  'Meja kerja',
+  'Kursi',
   'Lemari',
   'WiFi',
 ];

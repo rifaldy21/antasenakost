@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -94,6 +95,24 @@ export class UpdateRoomTypeDto {
   defaultDaily?: number;
 }
 
+/** Tetapkan kamar yang sudah ada ke tipe ini (pindah dari tipe lain di properti yang sama). */
+export class AssignRoomTypeDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Pilih minimal satu kamar.' })
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  roomIds!: string[];
+
+  @ApiPropertyOptional({
+    description: 'Samakan luas kamar dengan luas default tipe',
+  })
+  @IsOptional()
+  @IsBoolean()
+  applyArea?: boolean;
+}
+
 /** S2-07: satu kamar (1 nomor) atau banyak sekaligus (maks. 30) di satu lantai. */
 export class CreateRoomsDto {
   @ApiProperty()
@@ -166,6 +185,63 @@ export class CreateRoomsDto {
   @ArrayMaxSize(20)
   @IsUUID('all', { each: true })
   photoIds!: string[];
+}
+
+/**
+ * Pengaturan kamar: detail yang dilihat calon penghuni (fasilitas & foto) serta data teknis.
+ * Nomor, lantai, status, dan harga punya alur sendiri (status/perubahan harga).
+ */
+export class UpdateRoomDto {
+  @ApiPropertyOptional()
+  @NotNullIfPresent()
+  @IsUUID()
+  roomTypeId?: string;
+
+  @ApiPropertyOptional({ description: 'Luas (m²)' })
+  @NotNullIfPresent()
+  @IsInt()
+  @Min(4)
+  @Max(200)
+  area?: number;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['AC', 'Kamar mandi dalam', 'Water heater', 'Kasur double'],
+  })
+  @NotNullIfPresent()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MinLength(2, { each: true })
+  @MaxLength(50, { each: true })
+  @Transform(({ value }: { value: unknown }) =>
+    Array.isArray(value)
+      ? (value as unknown[]).map((v) => (typeof v === 'string' ? v.trim() : v))
+      : value,
+  )
+  facilities?: string[];
+
+  @ApiPropertyOptional({ enum: ['TOKEN', 'POSTPAID', 'INCLUDED'] })
+  @NotNullIfPresent()
+  @IsIn(['TOKEN', 'POSTPAID', 'INCLUDED'])
+  meterType?: 'TOKEN' | 'POSTPAID' | 'INCLUDED';
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Matches(/^\d{6,20}$/, { message: 'No. meter 6–20 digit angka.' })
+  meterNo?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Urutan = urutan tampil; foto pertama jadi sampul',
+  })
+  @NotNullIfPresent()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(20, { message: 'Maksimal 20 foto per kamar.' })
+  @IsUUID('all', { each: true })
+  photoIds?: string[];
 }
 
 export class ChangeStatusDto {
