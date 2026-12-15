@@ -3,6 +3,11 @@ import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ApiError, api, errorMessage } from '@/lib/api/client';
 import { DEMO_LOGINS, safeNext } from '@/lib/roles';
+import type { StaticImageData } from 'next/image';
+import imgEksterior from '@/assets/img-kost/01_eksterior_kost.png';
+import imgKamar from '@/assets/img-kost/02_interior_kamar.png';
+import imgLorong from '@/assets/img-kost/03_lorong_kost.png';
+import imgParkir from '@/assets/img-kost/04_parkiran_kost.png';
 
 const IS_DEV = process.env.NODE_ENV !== 'production';
 /** Nomor penghuni contoh di data seed (John, kamar 101 Bogor). */
@@ -151,16 +156,59 @@ function TenantForm() {
   );
 }
 
+const SLIDES: { img: StaticImageData; caption: string }[] = [
+  { img: imgEksterior, caption: 'Fasad kost yang asri dan terang di malam hari' },
+  { img: imgKamar, caption: 'Kamar rapi, lengkap dengan AC & kamar mandi dalam' },
+  { img: imgLorong, caption: 'Lorong bersih dan tertata' },
+  { img: imgParkir, caption: 'Area parkir yang aman dan luas' },
+];
+const SLIDE_MS = 6000;
+
+/** Latar foto kost yang berganti otomatis (crossfade + zoom perlahan). */
+function Backdrop() {
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!document.hidden) setActive((i) => (i + 1) % SLIDES.length);
+    }, SLIDE_MS);
+    return () => clearInterval(t);
+  }, [active]);
+
+  return (
+    <>
+      <div className="lg-slides" aria-hidden="true">
+        {SLIDES.map((s, i) => (
+          <div key={s.img.src} className={'lg-slide' + (i === active ? ' on' : '')} style={{ backgroundImage: `url(${s.img.src})` }} />
+        ))}
+      </div>
+      <div className="lg-veil" aria-hidden="true" />
+      <div className="lg-caption">
+        <span className="lg-caption-text" aria-live="polite">{SLIDES[active].caption}</span>
+        <div className="lg-dots">
+          {SLIDES.map((s, i) => (
+            <button key={s.img.src} type="button" className={'lg-dot' + (i === active ? ' on' : '')} aria-label={`Foto ${i + 1}: ${s.caption}`} aria-current={i === active} onClick={() => setActive(i)} />
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function LoginCard() {
   const params = useSearchParams();
   const [mode, setMode] = useState<Mode>(params.get('as') === 'penghuni' || params.get('next')?.startsWith('/portal') ? 'tenant' : 'staff');
   return (
-    <div className="card stack" style={{ width: '100%', maxWidth: 440, padding: 28, borderRadius: 18 }}>
-      <img src="/emblem.png" alt="" width={60} height={60} style={{ borderRadius: '50%' }} />
-      <h1 style={{ fontSize: 36 }}>Selamat datang</h1>
-      <div className="tabs" role="tablist" aria-label="Masuk sebagai">
-        <button type="button" role="tab" aria-selected={mode === 'staff'} className={'tab' + (mode === 'staff' ? ' on' : '')} onClick={() => setMode('staff')}>Pengelola</button>
-        <button type="button" role="tab" aria-selected={mode === 'tenant'} className={'tab' + (mode === 'tenant' ? ' on' : '')} onClick={() => setMode('tenant')}>Penghuni</button>
+    <div className="lg-card stack">
+      <div className="lg-head">
+        <img src="/emblem.png" alt="" width={64} height={64} className="lg-emblem" />
+        <div className="lg-kicker">Antasena Tropical · Smart Kost</div>
+        <h1 className="lg-title">Selamat datang</h1>
+        <p className="lg-sub">Masuk untuk mengelola kost atau melihat tagihan dan kamar Anda.</p>
+      </div>
+      <div className="lg-seg" role="tablist" aria-label="Masuk sebagai">
+        <button type="button" role="tab" aria-selected={mode === 'staff'} className={mode === 'staff' ? 'on' : ''} onClick={() => setMode('staff')}>Pengelola</button>
+        <button type="button" role="tab" aria-selected={mode === 'tenant'} className={mode === 'tenant' ? 'on' : ''} onClick={() => setMode('tenant')}>Penghuni</button>
       </div>
       <div role="tabpanel">{mode === 'staff' ? <StaffForm /> : <TenantForm />}</div>
     </div>
@@ -169,25 +217,13 @@ function LoginCard() {
 
 export default function Login() {
   return (
-    <main style={{ minHeight: '100vh', display: 'flex', flexWrap: 'wrap', background: 'var(--cream)' }}>
-      <section style={{ flex: '1 1 480px', background: 'var(--walnut)', color: '#f3eadb', padding: '48px clamp(24px, 5vw, 56px)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 32 }}>
-        <img src="/logo.jpg" alt="Logo Antasena Tropical" style={{ width: '100%', maxWidth: 560, borderRadius: 14, boxShadow: '0 12px 32px rgba(0,0,0,.35)' }} />
-        <div style={{ maxWidth: 520 }}>
-          <div style={{ fontSize: 12, letterSpacing: '.18em', textTransform: 'uppercase', color: 'var(--champ-soft)' }}>Smart Kost Management</div>
-          <h2 className="serif" style={{ fontSize: 'clamp(32px, 4vw, 46px)', lineHeight: 1.08, margin: '12px 0 0', color: '#efe3cf' }}>Kelola setiap kamar dengan sentuhan tropis yang hangat.</h2>
-          <p style={{ color: '#e4d5be', lineHeight: 1.6 }}>Satu aplikasi untuk pengelola dan penghuni. Menu dan data menyesuaikan peran masing-masing.</p>
-        </div>
-        <div className="row" style={{ gap: 28, fontSize: 13, color: 'var(--champ-soft)' }}>
-          <span><b style={{ display: 'block', fontSize: 22, color: '#fff' }}>2</b>properti</span>
-          <span><b style={{ display: 'block', fontSize: 22, color: '#fff' }}>48</b>kamar</span>
-          <span><b style={{ display: 'block', fontSize: 22, color: '#fff' }}>4</b>peran pengguna</span>
-        </div>
-      </section>
-      <section style={{ flex: '1 1 420px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 20px' }}>
+    <main className="lg">
+      <Backdrop />
+      <div className="lg-center">
         <Suspense>
           <LoginCard />
         </Suspense>
-      </section>
+      </div>
     </main>
   );
 }
