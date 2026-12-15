@@ -132,11 +132,11 @@ export function canDo(def: RoleDef, perm: Perm, propertyId?: string) {
 }
 
 /** Halaman yang butuh izin khusus di luar menu. */
-const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage', '/kamar/baru': 'room.create' };
+const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage', '/kamar/baru': 'room.create', '/kamar/atur': 'room.create' };
 
 export function allowed(def: RoleDef, path: string) {
   if (path === '/menu') return def.id !== 'tenant';
-  const need = ROUTE_PERMS[path] ?? (/^\/properti\/[^/]+\/ubah$/.test(path) ? 'property.manage' : undefined);
+  const need = ROUTE_PERMS[path] ?? (/^\/properti\/[^/]+\/ubah$/.test(path) ? 'property.manage' : /^\/kamar\/[^/]+\/ubah$/.test(path) ? 'room.create' : undefined);
   if (need && !canDo(def, need)) return false;
   const hrefs = def.nav.flatMap((g) => g.items.map((i) => i.href));
   return hrefs.some((h) => path === h || (h !== '/portal' && path.startsWith(h + '/')) || (h === '/portal' && path.startsWith('/portal')));

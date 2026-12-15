@@ -6,6 +6,8 @@ import { downloadFile, errorMessage } from '@/lib/api/client';
 import { usePortalContract, useRequestRenewal, type PortalContract } from '@/lib/api/portal';
 import { dmy } from '@/lib/api/tenant';
 import { dateTimeWib, rupiah } from '@/lib/format';
+import { FacilityList } from '@/components/room/facilities';
+import { Gallery } from '@/components/room/Gallery';
 
 /** Tata tertib umum. Belum disimpan per properti; ubah di sini sampai ada pengaturannya. */
 const RULES = [
@@ -87,6 +89,25 @@ export default function Kontrak() {
               <button type="button" className="btn" disabled={downloading} onClick={() => void pdf()}>{downloading ? 'Menyiapkan…' : 'Unduh kontrak (PDF)'}</button>
             </PageHead>
             {dlError && <div className="alert red small" role="alert">{dlError}</div>}
+            <section className="card room-showcase">
+              <Gallery urls={(c.room.photos ?? []).map((x) => x.url)} alt={`Kamar ${c.room.number}`} />
+              <div className="stack" style={{ gap: 12 }}>
+                <div>
+                  <div className="room-preview-kicker">{c.room.type} · {c.property.name}</div>
+                  <h2 className="room-preview-title">Kamar {c.room.number}</h2>
+                  <p className="small muted" style={{ margin: '4px 0 0' }}>
+                    {c.status === 'ACTIVE' ? `Check-in mulai ${dmy(c.startDate)} pukul ${c.property.checkInTime}. Berikut foto dan fasilitas kamar Anda.` : 'Foto dan fasilitas kamar Anda.'}
+                  </p>
+                </div>
+                <div className="room-specs">
+                  <div><span>Luas</span><b>{c.room.area} m²</b></div>
+                  <div><span>Lantai</span><b>{c.room.floor}</b></div>
+                  <div><span>Listrik</span><b>{{ TOKEN: 'Token', POSTPAID: 'Pascabayar', INCLUDED: 'Termasuk sewa' }[c.room.meterType]}</b></div>
+                </div>
+                <h3 className="room-preview-sub">Fasilitas kamar</h3>
+                <FacilityList items={c.room.facilities} />
+              </div>
+            </section>
             <section className="grid g2" style={{ alignItems: 'start' }}>
               <div className="card stack">
                 <h2>Detail kontrak</h2>
@@ -107,8 +128,6 @@ export default function Kontrak() {
               <div className="card stack">
                 <h2>Tata tertib</h2>
                 <ol style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>{RULES.map((r) => <li key={r}>{r}</li>)}</ol>
-                <h2 style={{ marginTop: 8 }}>Fasilitas kamar</h2>
-                <p className="small" style={{ margin: 0 }}>{c.room.facilities.length ? c.room.facilities.join(' · ') : '—'}</p>
               </div>
             </section>
           </>

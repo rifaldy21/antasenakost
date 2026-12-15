@@ -1,15 +1,16 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '@/lib/api/client';
 import type { UserRow } from '@/lib/api/access';
 import { fileUrl } from '@/lib/api/upload';
-import { useProperty, type PropertyDetail, type PropertySettings, type RoomType } from '@/lib/api/property';
+import { useProperty, useRooms, type PropertyDetail, type PropertySettings, type RoomType } from '@/lib/api/property';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 import { QueryState } from '@/components/states';
 import FileUpload from '@/components/FileUpload';
+import Modal from '@/components/Modal';
 import { FacilityPicker, MoneyInput, PROPERTY_FACILITIES, SettingsFields } from '@/components/property/fields';
 
 type Msg = { text: string; err?: boolean } | null;
@@ -117,75 +118,225 @@ function SettingsCard({ p }: { p: PropertyDetail }) {
   );
 }
 
-function TypeRow({ t, onMsg }: { t: RoomType; onMsg: (m: Msg) => void }) {
+const TYPE_COLORS = ['#a9714a', '#d9b07a', '#6f4a2f', '#c98f5a', '#8c7a5b', '#e6c9a1', '#5b3a24'];
+type TypeForm = { name: string; defaultArea: number; defaultMonthly: number; defaultDaily: number };
+const typeError = (v: TypeForm) =>
+  v.name.trim().length < 2 ? 'Nama tipe minimal 2 huruf.'
+  : v.defaultArea < 4 || v.defaultArea > 200 ? 'Luas 4–200 m².'
+  : v.defaultMonthly < 100_000 ? 'Harga bulanan minimal Rp 100.000.'
+  : null;
+
+/** Pilih kamar yang masuk ke tipe ini. Kamar dari tipe lain dipindahkan; harga kamar tidak berubah. */
+function AssignRooms({ type, types, propertyId, onClose, onMsg }: { type: RoomType; types: RoomType[]; propertyId: string; onClose: () => void; onMsg: (m: Msg) => void }) {
   const qc = useQueryClient();
-  const [v, setV] = useState({ name: t.name, defaultArea: t.defaultArea, defaultMonthly: t.defaultMonthly, defaultDaily: t.defaultDaily });
-  const dirty = JSON.stringify(v) !== JSON.stringify({ name: t.name, defaultArea: t.defaultArea, defaultMonthly: t.defaultMonthly, defaultDaily: t.defaultDaily });
+  const rooms = useRooms(propertyId);
+  const list = useMemo(() => rooms.data ?? [], [rooms.data]);
+  const own = useMemo(() => new Set(list.filter((r) => r.roomType.id === type.id).map((r) => r.id)), [list, type.id]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [applyArea, setApplyArea] = useState(false);
+  const floors = [...new Set(list.map((r) => r.floor))].sort((a, b) => a - b);
+  const added = list.filter((r) => picked.has(r.id) && !own.has(r.id));
+  const from = Object.entries(added.reduce<Record<string, number>>((m, r) => ({ ...m, [r.roomType.name]: (m[r.roomType.name] ?? 0) + 1 }), {}));
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pickFloor = (f: number) => setPicked((s) => {
+    const ids = list.filter((r) => r.floor === f && !own.has(r.id)).map((r) => r.id);
+    const all = ids.every((id) => s.has(id));
+    const n = new Set(s);
+    ids.forEach((id) => (all ? n.delete(id) : n.add(id)));
+    return n;
+  });
+
+  const save = useMutation({
+    mutationFn: () =>
+      api<{ moved: number; resized: number }>(`/room-types/${type.id}/rooms`, {
+        method: 'POST',
+        body: { roomIds: applyArea ? [...own, ...added.map((r) => r.id)] : added.map((r) => r.id), applyArea },
+      }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ['room-types', propertyId] });
+      void qc.invalidateQueries({ queryKey: ['rooms', propertyId] });
+      void qc.invalidateQueries({ queryKey: ['property', propertyId] });
+      onMsg({ text: `${r.moved} kamar dipindah ke tipe ${type.name}${r.resized ? `, luas ${r.resized} kamar disamakan ${type.defaultArea} m²` : ''}. Harga kamar tidak berubah.` });
+      onClose();
+    },
+    onError: (e) => onMsg({ text: errorMessage(e), err: true }),
+  });
+
+  return (
+    <Modal wide open onClose={onClose} title={`Atur kamar · tipe ${type.name}`}
+      footer={
+        <>
+          <span className="small muted" style={{ marginRight: 'auto' }}>
+            {added.length ? `${added.length} kamar akan dipindah dari ${from.map(([n, c]) => `${n} (${c})`).join(', ')}` : 'Klik kamar untuk memindahkannya ke tipe ini.'}
+          </span>
+          <button type="button" className="btn" onClick={onClose}>Batal</button>
+          <button type="button" className="btn primary" disabled={(!added.length && !applyArea) || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Menyimpan…' : 'Simpan'}</button>
+        </>
+      }>
+      <QueryState query={rooms}>
+        {() => (
+          <div className="stack" style={{ gap: 16 }}>
+            <div className="row" style={{ gap: 12 }}>
+              {types.map((t, k) => (
+                <span key={t.id} className="row small" style={{ gap: 6 }}>
+                  <span className="type-dot" style={{ background: TYPE_COLORS[k % TYPE_COLORS.length] }} />{t.name}
+                </span>
+              ))}
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Kamar bertanda emas sudah bertipe {type.name}. Untuk mengeluarkannya, buka &ldquo;Atur kamar&rdquo; pada tipe tujuannya.
+            </p>
+            {floors.map((f) => (
+              <div key={f} className="stack" style={{ gap: 8 }}>
+                <div className="row between">
+                  <span className="small" style={{ fontWeight: 600 }}>Lantai {f}</span>
+                  <button type="button" className="btn sm" onClick={() => pickFloor(f)}>Pilih/lepas satu lantai</button>
+                </div>
+                <div className="assign-grid">
+                  {list.filter((r) => r.floor === f).map((r) => {
+                    const mine = own.has(r.id);
+                    const on = mine || picked.has(r.id);
+                    const k = types.findIndex((t) => t.id === (on ? type.id : r.roomType.id));
+                    return (
+                      <button key={r.id} type="button" className={'assign-room' + (on ? ' on' : '') + (mine ? ' own' : '')} disabled={mine}
+                        aria-pressed={on} title={mine ? `Sudah bertipe ${type.name}` : `Saat ini ${r.roomType.name}`} onClick={() => toggle(r.id)}>
+                        <b>{r.number}</b>
+                        <span><i className="type-dot" style={{ background: TYPE_COLORS[k % TYPE_COLORS.length] }} />{on ? type.name : r.roomType.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
+              <input type="checkbox" checked={applyArea} onChange={(e) => setApplyArea(e.target.checked)} />
+              Samakan luas semua kamar tipe {type.name} menjadi {type.defaultArea} m²
+            </label>
+            <div className="alert small">Harga kamar tidak ikut berubah. Gunakan &ldquo;Ubah harga kamar&rdquo; di halaman Kamar bila kamar yang dipindah perlu harga {type.name} ({rupiah(type.defaultMonthly)}/bulan).</div>
+          </div>
+        )}
+      </QueryState>
+    </Modal>
+  );
+}
+
+function TypeRow({ t, color, onMsg, onAssign }: { t: RoomType; color: string; onMsg: (m: Msg) => void; onAssign: () => void }) {
+  const qc = useQueryClient();
+  const base: TypeForm = { name: t.name, defaultArea: t.defaultArea, defaultMonthly: t.defaultMonthly, defaultDaily: t.defaultDaily };
+  const [v, setV] = useState(base);
+  const dirty = JSON.stringify(v) !== JSON.stringify(base);
+  const err = dirty ? typeError(v) : null;
   const done = (text: string) => {
     void qc.invalidateQueries({ queryKey: ['property', t.propertyId] });
     void qc.invalidateQueries({ queryKey: ['room-types', t.propertyId] });
     onMsg({ text });
   };
-  const save = useMutation({ mutationFn: () => api(`/room-types/${t.id}`, { method: 'PATCH', body: v }), onSuccess: () => done(`Tipe ${v.name} tersimpan. Harga kamar yang sudah ada tidak berubah.`), onError: (e) => onMsg({ text: errorMessage(e), err: true }) });
+  const save = useMutation({ mutationFn: () => api(`/room-types/${t.id}`, { method: 'PATCH', body: { ...v, name: v.name.trim() } }), onSuccess: () => done(`Tipe ${v.name} tersimpan. Harga kamar yang sudah ada tidak berubah.`), onError: (e) => onMsg({ text: errorMessage(e), err: true }) });
   const del = useMutation({ mutationFn: () => api(`/room-types/${t.id}`, { method: 'DELETE' }), onSuccess: () => done(`Tipe ${t.name} dihapus.`), onError: (e) => onMsg({ text: errorMessage(e), err: true }) });
+  const count = t._count?.rooms ?? 0;
   return (
     <tr>
-      <td><input aria-label="Nama tipe" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} style={{ width: 130 }} /></td>
-      <td><input aria-label="Luas" type="number" min={4} value={v.defaultArea} onChange={(e) => setV({ ...v, defaultArea: Number(e.target.value) })} style={{ width: 70 }} /></td>
+      <td>
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <span className="type-dot" style={{ background: color }} />
+          <input className="cell-input" aria-label="Nama tipe" value={v.name} maxLength={40} onChange={(e) => setV({ ...v, name: e.target.value })} style={{ width: 150 }} />
+        </div>
+        {err && <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>{err}</div>}
+      </td>
+      <td><input className="cell-input" aria-label="Luas" type="number" min={4} max={200} value={v.defaultArea} onChange={(e) => setV({ ...v, defaultArea: Number(e.target.value) })} style={{ width: 80 }} /></td>
       <td><MoneyInput label={<span className="sr-only">Harga bulanan</span>} value={v.defaultMonthly} onChange={(x) => setV({ ...v, defaultMonthly: x ?? 0 })} /></td>
       <td><MoneyInput label={<span className="sr-only">Harga harian</span>} value={v.defaultDaily} onChange={(x) => setV({ ...v, defaultDaily: x ?? 0 })} /></td>
-      <td>{t._count?.rooms ?? 0}</td>
+      <td>
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <b style={{ minWidth: 22, textAlign: 'right' }}>{count}</b>
+          <button type="button" className="btn sm" onClick={onAssign}>Atur kamar</button>
+        </div>
+      </td>
       <td>
         <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-          <button className="btn sm primary" disabled={!dirty || v.defaultMonthly < 100_000 || save.isPending} onClick={() => save.mutate()}>Simpan</button>
-          <button className="btn sm danger" disabled={!!t._count?.rooms || del.isPending} title={t._count?.rooms ? 'Masih dipakai kamar' : undefined} onClick={() => confirm(`Hapus tipe ${t.name}?`) && del.mutate()}>Hapus</button>
+          <button type="button" className="btn sm primary" disabled={!dirty || !!err || save.isPending} onClick={() => save.mutate()}>Simpan</button>
+          <button type="button" className="btn sm danger" disabled={!!count || del.isPending} title={count ? 'Masih dipakai kamar. Pindahkan kamarnya ke tipe lain dulu.' : undefined} onClick={() => confirm(`Hapus tipe ${t.name}?`) && del.mutate()}>Hapus</button>
         </div>
       </td>
     </tr>
   );
 }
 
-/** S2-04: master tipe kamar per properti. */
-function RoomTypesCard({ propertyId }: { propertyId: string }) {
+/** S2-04: master tipe kamar per properti + distribusi kamar per tipe. */
+function RoomTypesCard({ propertyId, capacity }: { propertyId: string; capacity: number }) {
   const qc = useQueryClient();
   const types = useQuery({ queryKey: ['room-types', propertyId], queryFn: () => api<RoomType[]>('/room-types', { query: { property: propertyId } }) });
   const [msg, setMsg] = useState<Msg>(null);
-  const [n, setN] = useState({ name: '', defaultArea: 12, defaultMonthly: 1_500_000, defaultDaily: 150_000 });
+  const [assign, setAssign] = useState<string>();
+  const empty: TypeForm = { name: '', defaultArea: 16, defaultMonthly: 1_500_000, defaultDaily: 150_000 };
+  const [n, setN] = useState(empty);
+  const [tried, setTried] = useState(false);
+  const nErr = typeError(n);
   const add = useMutation({
-    mutationFn: () => api('/room-types', { method: 'POST', body: { propertyId, ...n } }),
-    onSuccess: () => {
+    mutationFn: () => api<RoomType>('/room-types', { method: 'POST', body: { propertyId, ...n, name: n.name.trim() } }),
+    onSuccess: (t) => {
       void qc.invalidateQueries({ queryKey: ['room-types', propertyId] });
-      setMsg({ text: `Tipe ${n.name} ditambahkan.` });
-      setN({ ...n, name: '' });
+      void qc.invalidateQueries({ queryKey: ['property', propertyId] });
+      setMsg({ text: `Tipe ${t.name} ditambahkan. Klik “Atur kamar” pada tipe ini untuk memindahkan kamar yang sudah ada.` });
+      setN(empty);
+      setTried(false);
     },
     onError: (e) => setMsg({ text: errorMessage(e), err: true }),
   });
+  const submit = () => { setTried(true); setMsg(null); if (!nErr) add.mutate(); };
+
   return (
-    <section className="card stack">
-      <h2>Tipe kamar</h2>
-      <p className="small muted" style={{ margin: 0 }}>Luas dan harga default dipakai saat menambah kamar. Mengubahnya tidak mengubah harga kamar yang sudah ada; gunakan &ldquo;Ubah harga&rdquo; di halaman Kamar.</p>
+    <section className="card stack" id="tipe-kamar">
+      <div>
+        <h2>Tipe kamar</h2>
+        <p className="small muted" style={{ margin: '4px 0 0' }}>Luas dan harga default dipakai saat menambah kamar. Mengubahnya tidak mengubah harga kamar yang sudah ada; gunakan &ldquo;Ubah harga&rdquo; di halaman Kamar.</p>
+      </div>
       <QueryState query={types}>
-        {(list) => (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Nama</th><th>Luas (m²)</th><th>Bulanan</th><th>Harian</th><th>Kamar</th><th><span className="sr-only">Aksi</span></th></tr></thead>
-              <tbody>
-                {list.map((t) => <TypeRow key={t.id + t.defaultMonthly + t.name} t={t} onMsg={setMsg} />)}
-                <tr>
-                  <td><input aria-label="Nama tipe baru" placeholder="Tipe baru" value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} style={{ width: 130 }} /></td>
-                  <td><input aria-label="Luas tipe baru" type="number" min={4} value={n.defaultArea} onChange={(e) => setN({ ...n, defaultArea: Number(e.target.value) })} style={{ width: 70 }} /></td>
-                  <td><MoneyInput label={<span className="sr-only">Harga bulanan tipe baru</span>} value={n.defaultMonthly} onChange={(x) => setN({ ...n, defaultMonthly: x ?? 0 })} /></td>
-                  <td><MoneyInput label={<span className="sr-only">Harga harian tipe baru</span>} value={n.defaultDaily} onChange={(x) => setN({ ...n, defaultDaily: x ?? 0 })} /></td>
-                  <td>—</td>
-                  <td><button className="btn sm" disabled={n.name.trim().length < 2 || n.defaultMonthly < 100_000 || add.isPending} onClick={() => add.mutate()}>+ Tambah</button></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
+        {(list) => {
+          const total = list.reduce((a, t) => a + (t._count?.rooms ?? 0), 0);
+          const current = list.find((t) => t.id === assign);
+          return (
+            <>
+              {total > 0 && (
+                <div className="stack" style={{ gap: 8 }}>
+                  <div className="row between small"><b>Distribusi {total} kamar</b><span className="muted">Kapasitas {capacity} kamar</span></div>
+                  <div className="type-bar" role="img" aria-label={list.map((t) => `${t.name} ${t._count?.rooms ?? 0} kamar`).join(', ')}>
+                    {list.map((t, k) => (t._count?.rooms ? <span key={t.id} style={{ flexGrow: t._count.rooms, background: TYPE_COLORS[k % TYPE_COLORS.length] }} title={`${t.name}: ${t._count.rooms}`} /> : null))}
+                  </div>
+                  <div className="row small" style={{ gap: 14 }}>
+                    {list.map((t, k) => <span key={t.id} className="row" style={{ gap: 6 }}><span className="type-dot" style={{ background: TYPE_COLORS[k % TYPE_COLORS.length] }} />{t.name} <b>{t._count?.rooms ?? 0}</b></span>)}
+                  </div>
+                </div>
+              )}
+              <div className="table-wrap">
+                <table className="type-table">
+                  <thead><tr><th>Nama</th><th>Luas (m²)</th><th>Bulanan</th><th>Harian</th><th>Jumlah kamar</th><th><span className="sr-only">Aksi</span></th></tr></thead>
+                  <tbody>
+                    {list.map((t, k) => <TypeRow key={t.id + t.defaultMonthly + t.name + t.defaultArea + t.defaultDaily} t={t} color={TYPE_COLORS[k % TYPE_COLORS.length]} onMsg={setMsg} onAssign={() => { setMsg(null); setAssign(t.id); }} />)}
+                    {!list.length && <tr><td colSpan={6} className="muted">Belum ada tipe kamar. Tambahkan di bawah.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              {current && <AssignRooms key={current.id} type={current} types={list} propertyId={propertyId} onClose={() => setAssign(undefined)} onMsg={setMsg} />}
+            </>
+          );
+        }}
       </QueryState>
       <Note msg={msg} />
-      {types.data && <p className="small muted" style={{ margin: 0 }}>Termurah {rupiah(Math.min(...types.data.map((t) => t.defaultMonthly)))}/bulan.</p>}
+      <form className="type-add" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+        <h3>Tambah tipe kamar</h3>
+        <div className="grid g4">
+          <label className="field">Nama tipe *<input value={n.name} maxLength={40} placeholder="mis. Deluxe Balkon" onChange={(e) => setN({ ...n, name: e.target.value })} /></label>
+          <label className="field">Luas default (m²)<input type="number" min={4} max={200} value={n.defaultArea} onChange={(e) => setN({ ...n, defaultArea: Number(e.target.value) })} /></label>
+          <MoneyInput label="Harga bulanan *" value={n.defaultMonthly} onChange={(x) => setN({ ...n, defaultMonthly: x ?? 0 })} />
+          <MoneyInput label="Harga harian" value={n.defaultDaily} onChange={(x) => setN({ ...n, defaultDaily: x ?? 0 })} />
+        </div>
+        {tried && nErr && <div className="small" role="alert" style={{ color: 'var(--red)' }}>{nErr}</div>}
+        <div className="row">
+          <button type="submit" className="btn primary" disabled={add.isPending}>{add.isPending ? 'Menambahkan…' : '+ Tambah tipe'}</button>
+          <span className="small muted">Setelah ditambah, pindahkan kamar yang sudah ada lewat &ldquo;Atur kamar&rdquo;.</span>
+        </div>
+      </form>
     </section>
   );
 }
@@ -202,7 +353,7 @@ export default function UbahProperti({ params }: { params: { id: string } }) {
           <>
             <InfoCard p={p} />
             <SettingsCard p={p} />
-            <RoomTypesCard propertyId={p.id} />
+            <RoomTypesCard propertyId={p.id} capacity={p.roomCapacity} />
           </>
         )}
       </QueryState>

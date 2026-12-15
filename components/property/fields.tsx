@@ -101,9 +101,8 @@ export function SettingsFields({
 }
 
 export const PROPERTY_FACILITIES = ['WiFi', 'Parkir motor', 'Parkir mobil', 'Dapur bersama', 'Laundry', 'CCTV 24 jam', 'Akses kartu', 'Ruang tamu', 'Rooftop / jemuran', 'Musala'];
-export const ROOM_FACILITIES = ['AC', 'Kamar mandi dalam', 'Water heater', 'Kasur + bantal', 'Lemari', 'Meja & kursi', 'Jendela luar', 'Smart TV', 'Kulkas mini', 'Balkon'];
 
-/** Pilihan fasilitas berupa chip (bisa ditambah fasilitas di luar daftar). */
+/** Pilihan fasilitas properti berupa chip. Fasilitas kamar: RoomFacilityPicker (components/room/facilities). */
 export function FacilityPicker({ options, value, onChange }: { options: string[]; value: string[]; onChange: (v: string[]) => void }) {
   const all = [...new Set([...options, ...value])];
   return (
@@ -114,10 +113,9 @@ export function FacilityPicker({ options, value, onChange }: { options: string[]
           <button
             key={x}
             type="button"
-            className="chip"
+            className={'fac-chip' + (on ? ' on' : '')}
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((y) => y !== x) : [...value, x])}
-            style={{ cursor: 'pointer', border: '1px solid var(--line-2)', background: on ? 'var(--wood)' : '#fff', color: on ? '#fff' : 'var(--ink)' }}
           >
             {on ? '✓ ' : ''}{x}
           </button>

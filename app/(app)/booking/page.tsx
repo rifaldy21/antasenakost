@@ -24,6 +24,10 @@ import PropertyFilter from '@/components/PropertyFilter';
 import TenantForm, { type PickedTenant } from '@/components/tenant/TenantForm';
 import ContractPanel, { ContractSummaryBox, HoldCountdown } from '@/components/booking/ContractPanel';
 import { useRole } from '@/components/RoleProvider';
+import Modal from '@/components/Modal';
+import { FacilityList } from '@/components/room/facilities';
+import { RoomCover } from '@/components/room/Gallery';
+import RoomPreview from '@/components/room/RoomPreview';
 
 const STEPS = ['Pilih kamar', 'Data tenant', 'Detail kontrak', 'Tanda tangan'];
 const OPEN_BOOKINGS = 'PENDING_APPROVAL,HOLD,AWAITING_SIGNATURE';
@@ -154,6 +158,7 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
   const [contractId, setContractId] = useState<string | undefined>(initial);
   const [propId, setPropId] = useState(bookable[0].id);
   const [roomId, setRoomId] = useState<string>();
+  const [previewId, setPreviewId] = useState<string>();
   const [tenant, setTenant] = useState<PickedTenant | null>(null);
   const [tq, setTq] = useState('');
   const [newTenant, setNewTenant] = useState(false);
@@ -179,6 +184,7 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
   const rooms = useRooms(propId);
   const available = useMemo(() => (rooms.data ?? []).filter((r) => r.status === 'AVAILABLE'), [rooms.data]);
   const room = rooms.data?.find((r) => r.id === roomId);
+  const previewRoom = available.find((r) => r.id === previewId);
   const prop = bookable.find((p) => p.id === propId)!;
   const tenants = useTenants({ q: tq.trim() || undefined, pageSize: 6 });
   const createProps = bookable.filter((p) => can('tenant.create', p.code)).map((p) => ({ id: p.id, name: p.name }));
@@ -259,19 +265,42 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
               {rooms.isPending ? <Loading /> : rooms.error ? <ErrorState error={rooms.error} onRetry={() => void rooms.refetch()} /> : available.length === 0 ? (
                 <EmptyState title="Tidak ada kamar Available di properti ini." hint="Kamar Reserved, Occupied, Maintenance, dan Cleaning tidak bisa dibooking." />
               ) : (
-                <div className="grid g3">
-                  {available.map((x) => (
-                    <button key={x.id} className="card" onClick={() => setRoomId(x.id)} aria-pressed={roomId === x.id} style={{ textAlign: 'left', cursor: 'pointer', borderColor: roomId === x.id ? 'var(--wood)' : undefined, borderWidth: roomId === x.id ? 2 : 1 }}>
-                      <b>Kamar {x.number}</b>
-                      <div className="small muted">Lantai {x.floor} · {x.roomType.name} · {x.area} m²</div>
-                      <div style={{ fontWeight: 700, marginTop: 6 }}>{rupiah(x.monthlyPrice)}/bulan</div>
-                      {x.pendingPrice && <div className="small muted">Harga baru {rupiah(x.pendingPrice.newMonthly)} mulai {dmy(x.pendingPrice.effectiveDate)}</div>}
-                    </button>
-                  ))}
+                <div className="room-pick-grid">
+                  {available.map((x) => {
+                    const on = roomId === x.id;
+                    return (
+                      <article key={x.id} className={'room-pick' + (on ? ' on' : '')}>
+                        <button type="button" className="room-pick-main" onClick={() => setRoomId(x.id)} aria-pressed={on} aria-label={`Pilih kamar ${x.number}`}>
+                          <RoomCover id={x.photoIds[0]} alt={`Kamar ${x.number}`} />
+                          {on && <span className="room-pick-check">✓ Dipilih</span>}
+                          <span className="room-pick-body">
+                            <span className="row between" style={{ alignItems: 'baseline' }}><b>Kamar {x.number}</b><span className="small muted">{x.roomType.name}</span></span>
+                            <span className="small muted">Lantai {x.floor} · {x.area} m²{x.photoIds.length ? ` · ${x.photoIds.length} foto` : ''}</span>
+                            <span className="room-pick-price">{rupiah(x.monthlyPrice)}<span className="small muted">/bulan</span></span>
+                            {x.pendingPrice && <span className="small muted">Harga baru {rupiah(x.pendingPrice.newMonthly)} mulai {dmy(x.pendingPrice.effectiveDate)}</span>}
+                          </span>
+                        </button>
+                        <div className="room-pick-foot">
+                          <FacilityList items={x.facilities} limit={3} />
+                          <button type="button" className="btn sm" onClick={() => setPreviewId(x.id)}>Lihat detail</button>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </>
           )}
+
+          <Modal wide open={!!previewRoom} onClose={() => setPreviewId(undefined)} title={previewRoom ? `Detail kamar ${previewRoom.number}` : 'Detail kamar'}
+            footer={previewRoom && (
+              <>
+                <button type="button" className="btn" onClick={() => setPreviewId(undefined)}>Tutup</button>
+                <button type="button" className="btn primary" onClick={() => { setRoomId(previewRoom.id); setPreviewId(undefined); }}>{roomId === previewRoom.id ? '✓ Kamar dipilih' : 'Pilih kamar ini'}</button>
+              </>
+            )}>
+            {previewRoom && <RoomPreview room={previewRoom} property={short(prop.name)} />}
+          </Modal>
 
           {step === 1 && (
             <>

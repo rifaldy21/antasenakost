@@ -41,7 +41,8 @@ export interface PortalContract {
   deposit: number;
   dueDay: number;
   lateFeePerDay: number;
-  room: { number: string; floor: number; type: string; area: number; facilities: string[]; meterType: 'TOKEN' | 'POSTPAID' | 'INCLUDED' };
+  /** `photos` hanya ada di GET /portal/contract (tautan sementara). */
+  room: { number: string; floor: number; type: string; area: number; facilities: string[]; meterType: 'TOKEN' | 'POSTPAID' | 'INCLUDED'; photos?: { id: string; url: string }[] };
   property: { code: string; name: string; address: string; city: string; phone: string | null; mapsUrl: string | null; checkInTime: string; checkOutTime: string };
   bank: PortalBank | null;
   renewal: { number: string; status: string; statusLabel: string; startDate: string; endDate: string; monthlyRent: number } | null;

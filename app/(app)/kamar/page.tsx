@@ -20,6 +20,8 @@ import { Badge, PageHead, roomColors } from '@/components/ui';
 import { QueryState } from '@/components/states';
 import { MoneyInput } from '@/components/property/fields';
 import { useRole } from '@/components/RoleProvider';
+import { FacilityList } from '@/components/room/facilities';
+import { RoomPhotos } from '@/components/room/Gallery';
 
 const todayWib = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
@@ -214,16 +216,21 @@ function Floorplan({ property, initial }: { property: PropertySummary; initial?:
           {room && (
             <aside className="card stack" aria-label="Detail kamar">
               <div className="row between"><h2 style={{ fontSize: 20 }}>Kamar {room.number}</h2><Badge s={STATUS_UI[room.status]} /></div>
+              <RoomPhotos key={room.id} ids={room.photoIds} alt={`Kamar ${room.number}`} />
               <dl className="dl">
                 <dt>Tipe</dt><dd>{room.roomType.name} · {room.area} m²</dd>
                 <dt>Lantai</dt><dd>{room.floor}</dd>
                 <dt>Harga bulanan</dt><dd style={{ fontWeight: 700 }}>{rupiah(room.monthlyPrice)}</dd>
                 <dt>Harga harian</dt><dd>{rupiah(room.dailyPrice)}</dd>
-                <dt>Fasilitas</dt><dd>{room.facilities.join(', ') || '—'}</dd>
                 <dt>Listrik</dt><dd>{METER_LABEL[room.meterType]}{room.meterNo ? ` · ${room.meterNo}` : ''}</dd>
                 <dt>{room.occupant?.status === 'RUNNING' ? 'Penghuni' : 'Booking'}</dt>
                 <dd>{room.occupant ? <>{room.occupant.name}<span className="small muted" style={{ display: 'block' }}>{room.occupant.contractNumber} · {dmy(room.occupant.startDate)} s.d. {dmy(room.occupant.endDate)}</span></> : '—'}</dd>
               </dl>
+              <div className="stack" style={{ gap: 8 }}>
+                <div className="row between"><span className="small" style={{ fontWeight: 600, color: 'var(--ink-2)' }}>Fasilitas</span>
+                  {can('room.create', property.code) && <Link className="btn sm" href={`/kamar/${room.id}/ubah`}>Atur foto & fasilitas</Link>}</div>
+                <FacilityList items={room.facilities} />
+              </div>
               {can('room.status', property.code) && <StatusPanel room={room} onDone={notify} />}
               {can('room.price', property.code) && <PricePanel room={room} owner={def.id === 'owner'} onDone={notify} />}
               <RoomHistory id={room.id} />
@@ -252,7 +259,7 @@ export default function Kamar() {
     <>
       <PageHead title="Kamar" sub="Denah status kamar per lantai. Status berubah otomatis dari booking, check-in, dan check-out.">
         {property && (can('room.create', property.code)
-          ? <Link href={`/kamar/baru?p=${property.code}`} className="btn primary">+ Tambah kamar</Link>
+          ? <><Link href={`/kamar/atur?p=${property.code}`} className="btn">Pengaturan kamar</Link><Link href={`/kamar/baru?p=${property.code}`} className="btn primary">+ Tambah kamar</Link></>
           : <span className="readonly">{can('room.status', property.code) ? 'Tambah kamar: tidak diizinkan di properti ini' : `Mode lihat · ${def.label}`}</span>)}
       </PageHead>
       <QueryState query={props} empty={{ when: (d) => d.length === 0, title: 'Belum ada properti dalam cakupan Anda' }}>

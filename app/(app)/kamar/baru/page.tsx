@@ -9,7 +9,8 @@ import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 import { Loading } from '@/components/states';
 import FileUpload from '@/components/FileUpload';
-import { FacilityPicker, MoneyInput, ROOM_FACILITIES } from '@/components/property/fields';
+import { MoneyInput } from '@/components/property/fields';
+import { RoomFacilityPicker } from '@/components/room/facilities';
 import { useRole } from '@/components/RoleProvider';
 
 const ROOM_NO = /^\d{3,4}[A-Z]?$/;
@@ -38,7 +39,7 @@ export default function TambahKamar() {
   const [status, setStatus] = useState<'AVAILABLE' | 'MAINTENANCE' | 'CLEANING'>('AVAILABLE');
   const [meter, setMeter] = useState<MeterType>('TOKEN');
   const [meterNo, setMeterNo] = useState('');
-  const [fac, setFac] = useState<string[]>(['AC', 'Kamar mandi dalam', 'Kasur + bantal', 'Lemari']);
+  const [fac, setFac] = useState<string[]>(['AC', 'Kamar mandi dalam', 'Kasur single', 'Bantal & guling', 'Lemari', 'Meja kerja', 'Kursi']);
   const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<Result | null>(null);
@@ -157,7 +158,7 @@ export default function TambahKamar() {
 
           <div className="card stack">
             <h2>Fasilitas kamar</h2>
-            <FacilityPicker options={ROOM_FACILITIES} value={fac} onChange={setFac} />
+            <RoomFacilityPicker value={fac} onChange={setFac} />
           </div>
 
           <div className="card stack">

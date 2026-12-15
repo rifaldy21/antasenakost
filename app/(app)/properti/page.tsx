@@ -60,6 +60,7 @@ export default function Properti() {
                   </dl>
                   <div className="row">
                     <Link className="btn" href={`/kamar?p=${p.code}`}>Lihat kamar</Link>
+                    {can('room.create', p.code) && <Link className="btn" href={`/kamar/atur?p=${p.code}`}>Pengaturan kamar</Link>}
                     {manage && <Link className="btn" href={`/properti/${p.id}/ubah`}>Edit properti</Link>}
                   </div>
                 </article>
