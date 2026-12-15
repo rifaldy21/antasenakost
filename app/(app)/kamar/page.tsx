@@ -1,20 +1,23 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { properties, rooms as seed, type Room, type RoomStatus } from '@/lib/data';
+import { METER_LABEL, properties, type RoomStatus } from '@/lib/data';
+import { roomKey, updateRoom, useRoomStore } from '@/lib/room-store';
 import { rupiah } from '@/lib/format';
 import { Badge, PageHead, roomColors } from '@/components/ui';
 import { useRole } from '@/components/RoleProvider';
+import { FacilityList } from '@/components/room/facilities';
+import { Gallery } from '@/components/room/Gallery';
 
 const statuses: RoomStatus[] = ['Available', 'Reserved', 'Occupied', 'Maintenance', 'Cleaning'];
 
-export default function Kamar() {
+export default function Kamar({ searchParams }: { searchParams: { p?: string; r?: string } }) {
   const { def, can } = useRole();
   const myProps = properties.filter((p) => def.scope.includes(p.id));
-  const [pid, setPid] = useState(myProps[0].id);
+  const { rooms } = useRoomStore();
+  const [pid, setPid] = useState(myProps.find((p) => p.id === searchParams.p)?.id ?? myProps[0].id);
   const [price, setPrice] = useState('');
-  const [rooms, setRooms] = useState<Room[]>(seed);
-  const [sel, setSel] = useState<string>('101');
+  const [sel, setSel] = useState<string>(searchParams.r ?? '101');
   const [reason, setReason] = useState('');
   const [next, setNext] = useState<RoomStatus>('Maintenance');
   const [toast, setToast] = useState('');
@@ -26,7 +29,7 @@ export default function Kamar() {
 
   const changeStatus = () => {
     if (!reason.trim()) { setToast('Isi alasan perubahan status terlebih dahulu.'); return; }
-    setRooms((rs) => rs.map((r) => (r.no === room.no && r.propertyId === pid ? { ...r, status: next } : r)));
+    updateRoom(roomKey(room), { status: next });
     setToast(`Kamar ${room.no} diubah ke ${next}. Tercatat di audit log.`);
     setReason('');
     setTimeout(() => setToast(''), 3000);
@@ -35,11 +38,12 @@ export default function Kamar() {
   return (
     <>
       <PageHead title="Kamar" sub="Denah status kamar per lantai. Status berubah otomatis dari booking, check-in, dan check-out.">
+        {can('room.create', pid) && <Link href={`/kamar/atur?p=${pid}`} className="btn">Pengaturan kamar</Link>}
         {can('room.create', pid) ? <Link href={`/kamar/baru?p=${pid}`} className="btn primary">+ Tambah kamar</Link> : <span className="readonly">{can('room.status', pid) ? 'Tambah kamar: tidak diizinkan di properti ini' : `Mode lihat · ${def.label}`}</span>}
       </PageHead>
       <div className="tabs" role="tablist" aria-label="Properti">
         {myProps.map((p) => (
-          <button key={p.id} role="tab" aria-selected={pid === p.id} className={'tab' + (pid === p.id ? ' on' : '')} onClick={() => { setPid(p.id); setSel(seed.find((r) => r.propertyId === p.id)!.no); }}>{p.name}</button>
+          <button key={p.id} role="tab" aria-selected={pid === p.id} className={'tab' + (pid === p.id ? ' on' : '')} onClick={() => { setPid(p.id); setSel(rooms.find((r) => r.propertyId === p.id)!.no); }}>{p.name}</button>
         ))}
       </div>
       <section className="grid g3" style={{ alignItems: 'start' }}>
@@ -68,14 +72,22 @@ export default function Kamar() {
         </div>
         <aside className="card stack" aria-label="Detail kamar">
           <div className="row between"><h2 style={{ fontSize: 20 }}>Kamar {room.no}</h2><Badge s={room.status} /></div>
+          <Gallery key={roomKey(room)} photos={room.photos} alt={`Kamar ${room.no} · ${prop.name}`} />
           <dl className="dl">
             <dt>Tipe</dt><dd>{room.type} · {room.area} m²</dd>
             <dt>Lantai</dt><dd>{room.floor}</dd>
             <dt>Harga bulanan</dt><dd style={{ fontWeight: 700 }}>{rupiah(room.monthly)}</dd>
             <dt>Harga harian</dt><dd>{rupiah(room.daily)}</dd>
-            <dt>Fasilitas</dt><dd>AC, kamar mandi dalam, kasur, meja, lemari, WiFi</dd>
+            <dt>Listrik</dt><dd>{METER_LABEL[room.meter]}</dd>
             <dt>Penghuni</dt><dd>{room.tenant ?? '—'}</dd>
           </dl>
+          <div className="stack" style={{ gap: 8 }}>
+            <div className="row between">
+              <h3 className="room-preview-sub">Fasilitas kamar</h3>
+              {can('room.create', room.propertyId) && <Link href={`/kamar/${roomKey(room)}/ubah`} className="btn sm">Atur foto & fasilitas</Link>}
+            </div>
+            <FacilityList items={room.facilities} />
+          </div>
           {can('room.status', room.propertyId) && <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
             <h2>Ubah status manual</h2>
             <label className="field">Status baru

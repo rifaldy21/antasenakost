@@ -1,23 +1,22 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { properties, rooms } from '@/lib/data';
+import { properties } from '@/lib/data';
+import { useRoomStore } from '@/lib/room-store';
+import { RoomFacilityPicker } from '@/components/room/facilities';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 import { useRole } from '@/components/RoleProvider';
 
-const TYPES: Record<string, { area: number; monthly: number; daily: number }> = {
-  Standard: { area: 12, monthly: 1_500_000, daily: 150_000 },
-  Deluxe: { area: 16, monthly: 1_900_000, daily: 190_000 },
-  Suite: { area: 20, monthly: 2_400_000, daily: 240_000 },
-};
-const ROOM_FAC = ['AC', 'Kamar mandi dalam', 'Water heater', 'Kasur + bantal', 'Lemari', 'Meja & kursi', 'Jendela luar', 'Smart TV', 'Kulkas mini', 'Balkon'];
 const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
 
 export default function TambahKamar({ searchParams }: { searchParams: { p?: string } }) {
   const { def, can } = useRole();
   const props = properties.filter((p) => def.scope.includes(p.id) && can('room.create', p.id));
   const [pid, setPid] = useState(props.find((p) => p.id === searchParams.p)?.id ?? props[0]?.id ?? '');
+  const { rooms, types } = useRoomStore();
+  /** Tipe kamar diatur di Properti → Edit properti & tipe kamar. */
+  const TYPES = Object.fromEntries(types.filter((t) => t.propertyId === pid).map((t) => [t.name, t]));
   const [mode, setMode] = useState<'single' | 'bulk'>('single');
   const [no, setNo] = useState('');
   const [floor, setFloor] = useState(1);
@@ -30,7 +29,7 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
   const [status, setStatus] = useState('Available');
   const [meter, setMeter] = useState('Token prabayar');
   const [meterNo, setMeterNo] = useState('');
-  const [fac, setFac] = useState<string[]>(['AC', 'Kamar mandi dalam', 'Kasur + bantal', 'Lemari']);
+  const [fac, setFac] = useState<string[]>(['AC', 'WiFi', 'Kamar mandi dalam', 'Kasur single', 'Lemari', 'Meja kerja', 'Kursi']);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<string[]>([]);
 
@@ -40,7 +39,8 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
   const existing = new Set(rooms.filter((r) => r.propertyId === pid).map((r) => r.no).concat(saved));
   const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: count }, (_, i) => `${floor}${String(start + i).padStart(2, '0')}`);
   const dupes = numbers.filter((n) => existing.has(n));
-  const priceChanged = monthly !== TYPES[type].monthly || daily !== TYPES[type].daily;
+  const cur = TYPES[type] ?? Object.values(TYPES)[0];
+  const priceChanged = !!cur && (monthly !== cur.monthly || daily !== cur.daily);
   const needApproval = priceChanged && !can('room.price', pid);
 
   const pickType = (t: string) => { setType(t); setArea(TYPES[t].area); setMonthly(TYPES[t].monthly); setDaily(TYPES[t].daily); };
@@ -64,7 +64,7 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
         <div className="span2 stack">
           <div className="card stack">
             <div className="grid g2">
-              <label className="field">Properti<select value={pid} onChange={(e) => { setPid(e.target.value); setSaved([]); }}>{props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+              <label className="field">Properti<select value={pid} onChange={(e) => { setPid(e.target.value); setSaved([]); const t = types.find((x) => x.propertyId === e.target.value); if (t) { setType(t.name); setArea(t.area); setMonthly(t.monthly); setDaily(t.daily); } }}>{props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
               <div className="field">Cara input
                 <div className="tabs" role="tablist">
                   <button role="tab" aria-selected={mode === 'single'} className={'tab' + (mode === 'single' ? ' on' : '')} onClick={() => setMode('single')}>Satu kamar</button>
@@ -89,7 +89,10 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
           </div>
 
           <div className="card stack">
-            <h2>Tipe & harga</h2>
+            <div className="row between">
+              <h2>Tipe & harga</h2>
+              {can('property.manage', pid) && <Link href={`/properti/${pid}/ubah#tipe-kamar`} className="btn sm">Kelola tipe kamar</Link>}
+            </div>
             <div className="grid g3">
               {Object.keys(TYPES).map((t) => (
                 <button key={t} type="button" className={'role-card' + (type === t ? ' on' : '')} aria-pressed={type === t} onClick={() => pickType(t)}>
@@ -107,12 +110,7 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
 
           <div className="card stack">
             <h2>Fasilitas kamar</h2>
-            <div className="row" style={{ gap: 8 }}>
-              {ROOM_FAC.map((x) => (
-                <button key={x} type="button" aria-pressed={fac.includes(x)} onClick={() => setFac((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]))} className="chip"
-                  style={{ cursor: 'pointer', border: '1px solid var(--line-2)', background: fac.includes(x) ? 'var(--wood)' : '#fff', color: fac.includes(x) ? '#fff' : 'var(--ink)' }}>{fac.includes(x) ? '✓ ' : ''}{x}</button>
-              ))}
-            </div>
+            <RoomFacilityPicker value={fac} onChange={setFac} />
           </div>
 
           <div className="card stack">

@@ -6,7 +6,16 @@ export type InvoiceStatus = 'Unpaid' | 'Pending' | 'Paid' | 'Overdue' | 'Cancell
 export type Role = 'Super Admin' | 'Owner' | 'Staff';
 
 export interface Property { id: string; name: string; city: string; address: string; pic: string; floors: number; rooms: number; facilities: string[]; checkIn: string; checkOut: string; }
-export interface Room { no: string; propertyId: string; floor: number; type: string; area: number; monthly: number; daily: number; status: RoomStatus; tenant?: string; }
+export type MeterType = 'TOKEN' | 'POSTPAID' | 'INCLUDED';
+export const METER_LABEL: Record<MeterType, string> = { TOKEN: 'Token prabayar', POSTPAID: 'Pascabayar (dicatat bulanan)', INCLUDED: 'Termasuk sewa' };
+
+/** Tipe kamar per properti: luas & harga default saat menambah kamar. */
+export interface RoomType { id: string; propertyId: string; name: string; area: number; monthly: number; daily: number; }
+/**
+ * `photos` berisi kunci foto contoh (lihat components/room/photos.ts) atau URL gambar.
+ * `typeId` menunjuk ke `roomTypes`; `type` adalah nama tipenya (disalin agar mudah ditampilkan).
+ */
+export interface Room { no: string; propertyId: string; floor: number; typeId: string; type: string; area: number; monthly: number; daily: number; status: RoomStatus; tenant?: string; facilities: string[]; photos: string[]; meter: MeterType; }
 export interface Tenant { id: string; name: string; nik: string; phone: string; room: string; propertyId: string; contractEnd: string; status: TenantStatus; bill: string; emergency: string; }
 export interface Invoice { no: string; tenant: string; room: string; propertyId: string; due: string; rent: number; electricity: number; water: number; lateFee: number; discount: number; method: string; status: InvoiceStatus; }
 
@@ -22,12 +31,42 @@ const plan: Record<string, string[]> = {
 const code: Record<string, RoomStatus> = { O: 'Occupied', A: 'Available', R: 'Reserved', M: 'Maintenance', C: 'Cleaning' };
 const tenantNames = ['John', 'Andi Saputra', 'Melati Ayu', 'Fajar Nugroho', 'Dimas Pratama', 'Putri Amelia', 'Rizky Hidayat', 'Sari Wulandari', 'Gilang R.', 'Bayu Santoso', 'Citra Maharani', 'Yoga Firmansyah', 'Nadia Putri'];
 
+export const roomTypes: RoomType[] = [
+  { id: 'BGR-STD', propertyId: 'BGR', name: 'Standard', area: 12, monthly: 1_500_000, daily: 150_000 },
+  { id: 'BGR-DLX', propertyId: 'BGR', name: 'Deluxe', area: 16, monthly: 1_800_000, daily: 180_000 },
+  { id: 'CLD-STD', propertyId: 'CLD', name: 'Standard', area: 12, monthly: 1_400_000, daily: 140_000 },
+  { id: 'CLD-SUP', propertyId: 'CLD', name: 'Superior', area: 14, monthly: 1_600_000, daily: 160_000 },
+];
+
+const FAC_STANDARD = ['AC', 'WiFi', 'Kamar mandi dalam', 'Kloset duduk', 'Kasur single', 'Bantal & guling', 'Lemari', 'Meja kerja', 'Kursi'];
+const FAC_SUPERIOR = ['AC', 'WiFi', 'Kamar mandi dalam', 'Water heater', 'Kloset duduk', 'Kasur double', 'Bantal & guling', 'Lemari', 'Meja kerja', 'Kursi', 'Jendela luar'];
+const FAC_DELUXE = ['AC', 'WiFi', 'Smart TV', 'Kamar mandi dalam', 'Water heater', 'Shower', 'Kloset duduk', 'Kasur queen', 'Bantal & guling', 'Lemari', 'Meja kerja', 'Kursi', 'Cermin', 'Jendela luar'];
+
+/** Tipe kamar contoh: lantai 3 Bogor = Deluxe, lantai 2 Ciledug = Superior, sisanya Standard. */
+const typeOf = (pid: string, floor: number) => roomTypes.find((t) => t.id === (pid === 'BGR' ? (floor === 3 ? 'BGR-DLX' : 'BGR-STD') : floor === 2 ? 'CLD-SUP' : 'CLD-STD'))!;
+/** Sebagian kamar sengaja belum lengkap (tanpa foto / fasilitas minim) untuk contoh halaman Pengaturan kamar. */
+const photosOf = (pid: string, no: string, floor: number): string[] => {
+  const n = Number(no) % 100;
+  if (pid === 'BGR') return floor === 3 && n > 4 ? [] : n % 2 ? ['kamar', 'lorong', 'eksterior'] : ['kamar', 'eksterior', 'parkir'];
+  return floor === 2 && n > 5 ? [] : ['kamar', 'lorong', 'parkir'];
+};
+const facilitiesOf = (t: RoomType, pid: string, no: string) => {
+  if (pid === 'CLD' && Number(no) >= 208) return ['AC', 'WiFi'];
+  return t.name === 'Deluxe' ? FAC_DELUXE : t.name === 'Superior' ? FAC_SUPERIOR : FAC_STANDARD;
+};
+
 export const rooms: Room[] = Object.entries(plan).flatMap(([pid, floors]) =>
   floors.flatMap((row, f) => row.split('').map((c, i) => {
     const no = String((f + 1) * 100 + i + 1);
     const status = code[c];
     const idx = (f * 10 + i) % tenantNames.length;
-    return { no, propertyId: pid, floor: f + 1, type: 'Standard', area: 12, monthly: pid === 'BGR' ? 1_500_000 + f * 50_000 : 1_400_000, daily: 150_000, status, tenant: status === 'Occupied' ? (no === '101' && pid === 'BGR' ? 'John' : tenantNames[idx]) : undefined };
+    const t = typeOf(pid, f + 1);
+    return {
+      no, propertyId: pid, floor: f + 1, typeId: t.id, type: t.name, area: t.area,
+      monthly: pid === 'BGR' ? 1_500_000 + f * 50_000 : 1_400_000, daily: 150_000, status,
+      tenant: status === 'Occupied' ? (no === '101' && pid === 'BGR' ? 'John' : tenantNames[idx]) : undefined,
+      facilities: facilitiesOf(t, pid, no), photos: photosOf(pid, no, f + 1), meter: pid === 'BGR' ? 'TOKEN' : 'POSTPAID',
+    };
   }))
 );
 

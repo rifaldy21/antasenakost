@@ -1,6 +1,11 @@
 'use client';
 import { useState } from 'react';
-import { properties, rooms, tenants } from '@/lib/data';
+import { properties, tenants } from '@/lib/data';
+import { useRoomStore } from '@/lib/room-store';
+import Modal from '@/components/Modal';
+import { FacilityList } from '@/components/room/facilities';
+import { RoomCover } from '@/components/room/Gallery';
+import RoomPreview from '@/components/room/RoomPreview';
 import PropertyFilter from '@/components/PropertyFilter';
 import { rupiah } from '@/lib/format';
 import { Badge, PageHead } from '@/components/ui';
@@ -23,6 +28,7 @@ export default function Booking({ searchParams }: { searchParams: { p?: string }
   const pname = (id: string) => (id === 'BGR' ? 'Bogor' : 'Ciledug');
   const myExpiring = expiring.filter((e) => ids.includes(e.propertyId));
   const bookable = ids.filter((id) => can('booking.create', id));
+  const { rooms } = useRoomStore();
   const available = rooms.filter((r) => r.status === 'Available' && bookable.includes(r.propertyId));
   const [step, setStep] = useState(0);
   const [room, setRoom] = useState(available[0] ? available[0].propertyId + available[0].no : '');
@@ -33,7 +39,9 @@ export default function Booking({ searchParams }: { searchParams: { p?: string }
   const [fee, setFee] = useState(500_000);
   const [discount, setDiscount] = useState(0);
   const [done, setDone] = useState(false);
+  const [previewKey, setPreviewKey] = useState<string>();
   const r = available.find((x) => x.propertyId + x.no === room) ?? available[0];
+  const previewRoom = available.find((x) => x.propertyId + x.no === previewKey);
   const rent = r ? r.monthly : 0;
   const end = (() => { const d = new Date(start); d.setMonth(d.getMonth() + months); return d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }); })();
   const firstPay = rent - discount + deposit - fee;
@@ -71,13 +79,38 @@ export default function Booking({ searchParams }: { searchParams: { p?: string }
           {step === 0 && (<>
             <h2>Pilih kamar yang tersedia{sel !== 'all' ? ` · ${pname(sel)}` : ''}</h2>
             {available.length === 0 && <p className="muted" style={{ margin: 0 }}>Tidak ada kamar Available di properti ini.</p>}
-            <div className="grid g3">
-              {available.map((x) => (
-                <button key={x.propertyId + x.no} className="card" onClick={() => setRoom(x.propertyId + x.no)} aria-pressed={r === x} style={{ textAlign: 'left', cursor: 'pointer', borderColor: r === x ? 'var(--wood)' : undefined, borderWidth: r === x ? 2 : 1 }}>
-                  <b>Kamar {x.no}</b><div className="small muted">{x.propertyId === 'BGR' ? 'Bogor' : 'Ciledug'} · Lantai {x.floor} · {x.type}</div><div style={{ fontWeight: 700, marginTop: 6 }}>{rupiah(x.monthly)}/bulan</div>
-                </button>
-              ))}
+            <div className="room-pick-grid">
+              {available.map((x) => {
+                const k = x.propertyId + x.no;
+                const on = r === x;
+                return (
+                  <article key={k} className={'room-pick' + (on ? ' on' : '')}>
+                    <button type="button" className="room-pick-main" onClick={() => setRoom(k)} aria-pressed={on} aria-label={`Pilih kamar ${x.no}`}>
+                      <RoomCover photo={x.photos[0]} alt={`Kamar ${x.no}`} />
+                      {on && <span className="room-pick-check">✓ Dipilih</span>}
+                      <span className="room-pick-body">
+                        <span className="row between" style={{ alignItems: 'baseline' }}><b>Kamar {x.no}</b><span className="small muted">{x.type}</span></span>
+                        <span className="small muted">{pname(x.propertyId)} · Lantai {x.floor} · {x.area} m²{x.photos.length ? ` · ${x.photos.length} foto` : ''}</span>
+                        <span className="room-pick-price">{rupiah(x.monthly)}<span className="small muted">/bulan</span></span>
+                      </span>
+                    </button>
+                    <div className="room-pick-foot">
+                      <FacilityList items={x.facilities} limit={3} />
+                      <button type="button" className="btn sm" onClick={() => setPreviewKey(k)}>Lihat detail</button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
+            <Modal wide open={!!previewRoom} onClose={() => setPreviewKey(undefined)} title={previewRoom ? `Detail kamar ${previewRoom.no}` : 'Detail kamar'}
+              footer={previewRoom && (
+                <>
+                  <button type="button" className="btn" onClick={() => setPreviewKey(undefined)}>Tutup</button>
+                  <button type="button" className="btn primary" onClick={() => { setRoom(previewRoom.propertyId + previewRoom.no); setPreviewKey(undefined); }}>{r === previewRoom ? '✓ Kamar dipilih' : 'Pilih kamar ini'}</button>
+                </>
+              )}>
+              {previewRoom && <RoomPreview room={previewRoom} property={pname(previewRoom.propertyId)} />}
+            </Modal>
           </>)}
           {step === 1 && (<>
             <h2>Data tenant</h2>

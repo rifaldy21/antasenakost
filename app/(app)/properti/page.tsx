@@ -28,7 +28,11 @@ export default function Properti() {
                 <dt>Fasilitas</dt><dd>{p.facilities.join(' · ')}</dd>
                 <dt>Check-in / out</dt><dd>{p.checkIn} / {p.checkOut}</dd>
               </dl>
-              <div className="row"><a className="btn" href="/kamar">Lihat kamar</a>{manage && <button className="btn">Edit properti</button>}</div>
+              <div className="row">
+                <a className="btn" href={`/kamar?p=${p.id}`}>Lihat kamar</a>
+                {canDo(def, 'room.create', p.id) && <a className="btn" href={`/kamar/atur?p=${p.id}`}>Pengaturan kamar</a>}
+                {manage && <a className="btn" href={`/properti/${p.id}/ubah`}>Edit properti & tipe kamar</a>}
+              </div>
             </article>
           );
         })}

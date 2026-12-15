@@ -125,11 +125,13 @@ export function canDo(def: RoleDef, perm: Perm, propertyId?: string) {
 export const can = (role: RoleId, perm: Perm) => ROLES[role].perms.includes(perm);
 
 /** Halaman yang butuh izin khusus di luar menu. */
-const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage', '/kamar/baru': 'room.create' };
+const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage', '/kamar/baru': 'room.create', '/kamar/atur': 'room.create' };
+/** Halaman berparameter: [pola, izin]. */
+const ROUTE_PATTERNS: [RegExp, Perm][] = [[/^\/kamar\/[^/]+\/ubah$/, 'room.create'], [/^\/properti\/[^/]+\/ubah$/, 'property.manage']];
 
 export function allowed(role: RoleId, path: string) {
   if (path === '/menu') return role !== 'tenant';
-  const need = ROUTE_PERMS[path];
+  const need = ROUTE_PERMS[path] ?? ROUTE_PATTERNS.find(([re]) => re.test(path))?.[1];
   if (need && !can(role, need)) return false;
   const hrefs = ROLES[role].nav.flatMap((g) => g.items.map((i) => i.href));
   return hrefs.some((h) => path === h || (h !== '/portal' && path.startsWith(h + '/')) || (h === '/portal' && path.startsWith('/portal')));

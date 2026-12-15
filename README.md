@@ -3,18 +3,21 @@
 Mockup siap deploy untuk 9 Modul Utama, dibangun dengan stack yang direkomendasikan di proposal teknis:
 **Next.js 14 (App Router) + React 18 + TypeScript**, berbentuk **PWA** (bisa dipasang di HP, tablet, dan laptop).
 
-Data masih berupa data contoh di `lib/data.ts`. Tahap berikutnya, data ini diganti dengan panggilan ke REST API (NestJS + PostgreSQL).
+Data masih berupa data contoh di `lib/data.ts`. Perubahan kamar & tipe kamar disimpan sementara di browser (`lib/room-store.ts`) sampai halaman dimuat ulang. Foto contoh ada di `assets/img-kost/`. Tahap berikutnya, data ini diganti dengan panggilan ke REST API (NestJS + PostgreSQL).
 
 ## Halaman
 
 | URL | Modul | Yang bisa dicoba |
 | --- | --- | --- |
-| `/login` | M1 Login | Login (mockup: langsung masuk) |
+| `/login` | M1 Login | Latar foto kost berganti otomatis, pilih Pengelola/Penghuni (mockup: langsung masuk) |
 | `/dashboard` | M8 Dashboard | Okupansi, target pendapatan, tunggakan, agenda |
 | `/properti` | M2 Property | Data properti dan pengaturan default |
-| `/kamar` | M3 Room | Denah per lantai, pilih kamar, ubah status dengan alasan wajib |
+| `/properti/BGR/ubah` | M2 Property | Tipe kamar: tambah/ubah tipe, distribusi kamar per tipe, pindahkan kamar antar tipe |
+| `/kamar` | M3 Room | Denah per lantai, foto & fasilitas kamar, ubah status dengan alasan wajib |
+| `/kamar/atur` | M3 Room | Pengaturan kamar: daftar foto & fasilitas per kamar, filter kamar yang belum lengkap |
+| `/kamar/BGR-305/ubah` | M3 Room | Atur foto (urutan, sampul), fasilitas, tipe, luas, meter listrik + pratinjau calon penghuni |
 | `/tenant` | M4 Tenant | Cari & filter, detail, pendaftaran dengan kamera HP, peringatan NIK blacklist (coba NIK berakhiran 4471) |
-| `/booking` | M5 Booking | Formulir 4 langkah, ringkasan kontrak terhitung otomatis, approval diskon |
+| `/booking` | M5 Booking | Formulir 4 langkah, pilih kamar dengan foto & detail fasilitas, ringkasan kontrak terhitung otomatis, approval diskon |
 | `/checkin` | M6 Check-in/out | Checklist + foto (min. 3), kalkulator refund deposit |
 | `/tagihan` | M7 Payment | Filter status, verifikasi/tolak bukti transfer, catat tunai, batalkan, credit note |
 | `/laporan` | M9 Reporting | Laporan pendapatan/okupansi/tunggakan, **ekspor CSV (Excel)**, cetak PDF |
