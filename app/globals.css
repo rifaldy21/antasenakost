@@ -366,3 +366,21 @@ tr.sel td { background: var(--gold-soft); }
   table[data-cards] tr.sel, table[data-cards] tr.click:hover { background: var(--gold-soft); border-radius: 12px; padding-left: 10px; padding-right: 10px; }
   table[data-cards] tfoot tr { font-weight: 700; }
 }
+
+/* Lonceng notifikasi */
+.notif-wrap { position: relative; flex: none; }
+.notif-count { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.notif-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; z-index: 45; gap: 10px; box-shadow: 0 16px 40px -12px rgba(60, 36, 18, .35); }
+.notif-list { list-style: none; margin: 0; padding: 0; }
+.notif-list li { border-bottom: 1px solid var(--row); }
+.notif-list li:last-child { border-bottom: 0; }
+.notif-item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 10px; width: 100%; padding: 10px 6px; border-radius: 10px; }
+.notif-item:hover, .notif-item:focus-visible { background: var(--gold-soft); }
+.notif-item b { font-weight: 500; }
+.notif-item.unread b { font-weight: 700; }
+.notif-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 4px; flex: 0 0 8px; background: transparent; }
+.notif-item.unread .notif-dot { background: var(--red); }
+@media (max-width: 640px) {
+  .notif-wrap { position: static; }
+  .notif-panel { position: fixed; left: 12px; right: 12px; top: 68px; width: auto; max-height: calc(100dvh - 160px); }
+}
