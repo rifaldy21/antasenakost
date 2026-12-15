@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { BottomNav, Sidebar, Topbar } from '@/components/Sidebar';
 import OfflineSync from '@/components/OfflineSync';
 import RegisterSW from '@/components/RegisterSW';
+import ResponsiveTables from '@/components/ResponsiveTables';
 import { RoleProvider } from '@/components/RoleProvider';
 import { getRoleDef } from '@/lib/session';
 
@@ -16,6 +17,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <main className="main">
           <Topbar />
           <RegisterSW />
+          <ResponsiveTables />
           <OfflineSync />
           {children}
         </main>

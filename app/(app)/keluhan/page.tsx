@@ -206,7 +206,7 @@ function Keluhan() {
         {options.length > 0 && <PropertyFilter options={options} value={sel} />}
       </PageHead>
 
-      <section className="grid g4" aria-label="Ringkasan keluhan">
+      <section className="grid g4 kpi-grid" aria-label="Ringkasan keluhan">
         <div className="card"><div className="kpi-label">Baru</div><div className="kpi-value" style={{ color: 'var(--red)' }}>{s ? count('NEW') : '…'}</div><div className="small muted">belum ditangani</div></div>
         <div className="card"><div className="kpi-label">Sedang dikerjakan</div><div className="kpi-value">{s ? count('IN_PROGRESS') + count('WAITING_PARTS') : '…'}</div><div className="small muted">termasuk tunggu suku cadang</div></div>
         <div className="card"><div className="kpi-label">Darurat · SLA terlewat</div><div className="kpi-value" style={{ color: s && s.slaBreached > 0 ? 'var(--red)' : undefined }}>{s ? `${s.emergencyActive} · ${s.slaBreached}` : '…'}</div><div className="small muted">target darurat {s?.slaHours.EMERGENCY ?? 4} jam</div></div>

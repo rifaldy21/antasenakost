@@ -87,7 +87,7 @@ export function Topbar() {
         <div style={{ flex: '1 1 200px' }} className="small muted">Halo, {def.user}</div>
       )}
       <NotificationBell />
-      {can('booking.create') && <Link href="/booking" className="btn primary">+ Booking baru</Link>}
+      {can('booking.create') && <Link href="/booking" className="btn primary" aria-label="Booking baru">+<span className="hide-sm"> Booking baru</span></Link>}
       {def.id === 'owner' && <Link href="/persetujuan" className="btn primary">Persetujuan{approvals ? ` (${approvals})` : ''}</Link>}
       {def.id === 'tenant' && <Link href="/portal/tagihan" className="btn primary">Bayar tagihan</Link>}
     </div>

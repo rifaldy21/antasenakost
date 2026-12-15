@@ -61,6 +61,8 @@ select:focus { outline: none; border-color: var(--gold); box-shadow: var(--ring)
 .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .span2 { grid-column: span 2; }
+/* Anak grid/flex boleh menyusut: isi lebar (tabel, teks panjang) tidak lagi mendorong halaman melebar. */
+.grid > *, .stack > *, .span2 { min-width: 0; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .between { justify-content: space-between; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -117,7 +119,8 @@ tr.sel td { background: var(--gold-soft); }
 .steps li { padding: 12px; border-radius: 10px; font-size: 14px; font-weight: 600; background: #fff; border: 1px solid var(--line); color: var(--muted); }
 .steps li.done { background: var(--gold-soft); color: var(--wood-dark); border-color: #eedcc0; }
 .steps li.on { background: var(--grad-gold); color: #fff; border-color: transparent; box-shadow: 0 8px 18px -10px rgba(146, 92, 55, .9); }
-.sum { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 14px; }
+.sum { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: 14px; }
+.sum > * { min-width: 0; overflow-wrap: break-word; }
 .sum .total { font-weight: 700; border-top: 1px solid var(--line-2); padding-top: 8px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: #3a2618; color: #fff; padding: 12px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); z-index: 50; }
 .install { display: flex; gap: 10px; align-items: center; justify-content: space-between; background: linear-gradient(90deg, #fbf0de, #fdf7ee); border: 1px solid #eedcc0; border-radius: 12px; padding: 10px 14px; font-size: 13px; }
@@ -125,11 +128,11 @@ tr.sel td { background: var(--gold-soft); }
 .offline-sync { position: sticky; top: 8px; z-index: 30; background: #FFF7E6; border: 1px solid var(--champ); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
 
 /* responsive: HP & tablet */
-@media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: 1fr; } .span2 { grid-column: auto; } }
+@media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; } }
 @media (max-width: 860px) {
   .sidebar { display: none; }
   .main { padding: 16px 14px 96px; }
-  .g2, .g4 { grid-template-columns: 1fr; }
+  .g2, .g4 { grid-template-columns: minmax(0, 1fr); }
   .room-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero h1 { font-size: 32px; }
@@ -308,3 +311,58 @@ tr.sel td { background: var(--gold-soft); }
 .assign-room.on { background: var(--gold-soft); border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
 .assign-room.on span { color: var(--gold-ink); font-weight: 600; }
 .assign-room.own { cursor: default; opacity: .75; }
+
+/* ===== Tampilan HP (≤640px): lebih rapat, tabel menjadi kartu ===== */
+.hide-sm { display: inline; }
+@media (max-width: 640px) {
+  html, body { overflow-x: hidden; }
+  .hide-sm { display: none; }
+  .main { padding: 12px 12px 92px; gap: 14px; }
+  .topbar { flex-wrap: nowrap; gap: 8px; }
+  .topbar > :first-child { flex: 1 1 auto; min-width: 0; }
+  .topbar .btn { flex: none; padding: 10px 14px; }
+  .search { padding: 0 12px; }
+  h1 { font-size: 27px; }
+  .page-head { gap: 10px; }
+  .page-head p { font-size: 13px; }
+  .page-head .btn { padding: 8px 12px; font-size: 13px; min-height: 40px; }
+  .card { padding: 14px; border-radius: 14px; }
+  .grid { gap: 12px; }
+  .stack { gap: 10px; }
+  .kpi-value { font-size: 22px; }
+  .tab { padding: 7px 12px; font-size: 12.5px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs > * { flex: none; }
+  .dl { grid-template-columns: 104px minmax(0, 1fr); font-size: 13px; }
+  .dl dd { overflow-wrap: break-word; }
+  .alert { padding: 11px 12px; font-size: 13px; }
+  .install { font-size: 12px; padding: 8px 10px; }
+  .room-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi-grid .card { padding: 12px; }
+  .kpi-grid .small { font-size: 12px; }
+  .hero { padding: 18px; gap: 14px; border-radius: 16px; }
+  .hero h1 { font-size: 28px; }
+  .hero p { font-size: 14px; margin: 6px 0 0; }
+  .ring { width: 88px; height: 88px; }
+  .ring > div { width: 68px; height: 68px; }
+
+  /* Tabel data → kartu bertumpuk. Label kolom diisi otomatis (components/ResponsiveTables). */
+  .table-wrap:has(table[data-cards]) { overflow: visible; }
+  table[data-cards], table[data-cards] tbody, table[data-cards] tfoot { display: block; width: 100%; }
+  table[data-cards] thead { display: none; }
+  table[data-cards] tr { display: block; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+  table[data-cards] tr:last-child { border-bottom: 0; }
+  table[data-cards] td { display: block; position: relative; padding: 3px 0 3px calc(36% + 10px); min-height: 24px; border: 0; font-size: 13.5px; text-align: left !important; overflow-wrap: break-word; background: transparent !important; white-space: normal; }
+  table[data-cards] td::before { content: attr(data-label); position: absolute; left: 0; top: 4px; width: 36%; font-size: 12px; font-weight: 600; color: var(--muted); line-height: 1.35; }
+  table[data-cards] td:first-child, table[data-cards] td[data-label=''] { padding-left: 0; }
+  table[data-cards] td:first-child { font-size: 14.5px; padding-bottom: 6px; }
+  table[data-cards] td:first-child::before, table[data-cards] td[data-label='']::before { display: none; }
+  table[data-cards] td:empty { display: none; }
+  table[data-cards] td .row { justify-content: flex-start; flex-wrap: wrap !important; }
+  table[data-cards] td .btn { min-height: 36px; padding: 7px 12px; font-size: 12.5px; white-space: nowrap; }
+  table[data-cards] td input, table[data-cards] td select { max-width: 100%; min-width: 0; }
+  table[data-cards] tr.sel, table[data-cards] tr.click:hover { background: var(--gold-soft); border-radius: 12px; padding-left: 10px; padding-right: 10px; }
+  table[data-cards] tfoot tr { font-weight: 700; }
+}

@@ -167,7 +167,7 @@ export default function DashboardView({ denied }: { denied?: string }) {
         )}
       </section>
 
-      <section className="grid g4" aria-label="Ringkasan">
+      <section className="grid g4 kpi-grid" aria-label="Ringkasan">
         <div className="card"><div className="kpi-label">Okupansi</div><div className="kpi-value">{pct(occ.pct)}</div><div className="small muted">{occ.occupied} dari {occ.total} kamar terisi</div></div>
         {isStaff || !d.approvals ? (
           <div className="card"><div className="kpi-label">Menunggu verifikasi</div><div className="kpi-value">{d.pendingPayments ?? 0}</div><div className="small muted">bukti transfer</div></div>
