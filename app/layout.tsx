@@ -8,11 +8,11 @@ export const metadata: Metadata = {
   description: 'Sistem pengelolaan kost Antasena Tropical: properti, kamar, tenant, booking, check-in/out, tagihan, dashboard, dan laporan.',
   manifest: '/manifest.webmanifest',
   applicationName: 'Antasena',
-  appleWebApp: { capable: true, title: 'Antasena', statusBarStyle: 'black-translucent' },
+  appleWebApp: { capable: true, title: 'Antasena', statusBarStyle: 'default' },
   icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
 };
 
-export const viewport: Viewport = { themeColor: '#2E1D12', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+export const viewport: Viewport = { themeColor: '#FBF8F3', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
