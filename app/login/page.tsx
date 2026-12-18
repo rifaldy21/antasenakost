@@ -4,17 +4,27 @@ import { useEffect, useState } from 'react';
 import type { StaticImageData } from 'next/image';
 import { ROLES, ROLE_IDS, accountsOf, resolveDef, type RoleId } from '@/lib/roles';
 import { properties } from '@/lib/data';
-import imgEksterior from '@/assets/img-kost/01_eksterior_kost.png';
-import imgKamar from '@/assets/img-kost/02_interior_kamar.png';
-import imgLorong from '@/assets/img-kost/03_lorong_kost.png';
-import imgParkir from '@/assets/img-kost/04_parkiran_kost.png';
+import { optimized } from '@/components/room/photos';
+import imgOutside from '@/assets/img-kost/Antasena_Outside.png';
+import imgKtSuperior from '@/assets/img-kost/Antasena_KT 1 - Superior.png';
+import imgLorong from '@/assets/img-kost/Antasena_Lorong.png';
+import imgKtRegular from '@/assets/img-kost/Antasena_KT 2 - Regular.png';
+import imgLift from '@/assets/img-kost/Antasena_Lift Area.png';
+import imgMr from '@/assets/img-kost/Antasena_MR 1 - Superior.png';
+import imgTangga from '@/assets/img-kost/Antasena_Tangga.png';
+import imgKm from '@/assets/img-kost/Antasena_KM 1 - Superior.png';
 
 const SLIDES: { img: StaticImageData; caption: string }[] = [
-  { img: imgEksterior, caption: 'Fasad kost yang asri dan terang di malam hari' },
-  { img: imgKamar, caption: 'Kamar rapi, lengkap dengan AC & kamar mandi dalam' },
-  { img: imgLorong, caption: 'Lorong bersih dan tertata' },
-  { img: imgParkir, caption: 'Area parkir yang aman dan luas' },
+  { img: imgOutside, caption: 'Fasad modern dengan panel ornamen tropis' },
+  { img: imgKtSuperior, caption: 'Kamar Superior: hangat, lapang, dan berlantai marmer' },
+  { img: imgLorong, caption: 'Lorong terang, bersih, dan tertata' },
+  { img: imgKtRegular, caption: 'Kamar Regular lengkap dengan TV, AC & meja rias' },
+  { img: imgLift, caption: 'Area lift untuk akses antarlantai yang mudah' },
+  { img: imgMr, caption: 'Rak & meja rias dengan lampu hangat di tipe Superior' },
+  { img: imgTangga, caption: 'Tangga dengan skylight dan railing ornamen' },
+  { img: imgKm, caption: 'Kamar mandi dalam bernuansa marmer' },
 ];
+const SLIDE_SRC = SLIDES.map((s) => optimized(s.img, 1920, 70));
 const SLIDE_MS = 6000;
 
 /** Latar foto kost yang berganti otomatis (crossfade + zoom perlahan). */
@@ -32,7 +42,7 @@ function Backdrop() {
     <>
       <div className="lg-slides" aria-hidden="true">
         {SLIDES.map((s, i) => (
-          <div key={s.img.src} className={'lg-slide' + (i === active ? ' on' : '')} style={{ backgroundImage: `url(${s.img.src})` }} />
+          <div key={s.img.src} className={'lg-slide' + (i === active ? ' on' : '')} style={{ backgroundImage: `url("${SLIDE_SRC[i]}")` }} />
         ))}
       </div>
       <div className="lg-veil" aria-hidden="true" />
