@@ -12,7 +12,7 @@ interface UserClaims extends JWTPayload {
   name: string;
   props: { c: string; p: string[] }[];
 }
-/** Penghuni yang login lewat OTP WhatsApp (S7-01). */
+/** Penghuni yang login ke portal (email + password). */
 interface TenantClaims extends JWTPayload {
   sub: string;
   typ: 'tenant';

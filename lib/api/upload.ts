@@ -13,6 +13,7 @@ export type FilePurpose =
   | 'meter_photo'
   | 'room_photo'
   | 'property_photo'
+  | 'qris'
   | 'ticket_attachment';
 
 const COMPRESSIBLE = ['image/jpeg', 'image/png', 'image/webp'];
@@ -61,7 +62,8 @@ export interface UploadedFile {
 }
 
 export async function uploadFile(file: File, purpose: FilePurpose, onProgress?: (pct: number) => void): Promise<UploadedFile> {
-  const ready = await compressImage(file);
+  // QRIS diunggah apa adanya: kompres JPEG bisa membuat kode QR sulit dipindai.
+  const ready = purpose === 'qris' ? file : await compressImage(file);
   const presign = await api<Schemas['PresignUploadResponse']>('/files/presign', {
     method: 'POST',
     body: { purpose, fileName: ready.name, contentType: ready.type, size: ready.size },

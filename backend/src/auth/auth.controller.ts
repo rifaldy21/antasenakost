@@ -11,10 +11,12 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthUser } from './auth-user';
 import {
+  ForgotPasswordDto,
   LoginDto,
   OtpRequestDto,
   OtpVerifyDto,
   SetPasswordDto,
+  TenantLoginDto,
 } from './auth.dto';
 import { AuthService, type Session, type TenantSession } from './auth.service';
 import {
@@ -73,7 +75,30 @@ export class AuthController {
     return 'tenant' in s ? tenantProfile(s.tenant) : profile(s.user);
   }
 
-  /** S7-01: kirim kode OTP ke WhatsApp penghuni. */
+  /** Login portal penghuni dengan email + password (password awal dikirim lewat email). */
+  @Public()
+  @Post('tenant/login')
+  @HttpCode(200)
+  async tenantLogin(
+    @Body() dto: TenantLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.respond(
+      res,
+      await this.auth.tenantLogin(dto.email, dto.password, req.ip ?? 'unknown'),
+    );
+  }
+
+  /** Lupa password (pengelola & penghuni): tautan reset dikirim ke email bila terdaftar. */
+  @Public()
+  @Post('password/forgot')
+  @HttpCode(200)
+  forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
+    return this.auth.forgotPassword(dto.email, req.ip ?? 'unknown');
+  }
+
+  /** S7-01: kirim kode OTP ke WhatsApp penghuni (tidak dipakai di UI saat ini). */
   @Public()
   @Post('otp/request')
   @HttpCode(200)

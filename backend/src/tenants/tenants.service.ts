@@ -3,6 +3,7 @@ import { Prisma, type Tenant } from '@prisma/client';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditService } from '../audit/audit.service';
 import { can, propertyScope, type AuthUser } from '../auth/auth-user';
+import { AuthService } from '../auth/auth.service';
 import { PiiCipher } from '../common/crypto/pii';
 import { AppException } from '../common/http/http-exception.filter';
 import { paginate, toSkipTake } from '../common/http/pagination';
@@ -30,6 +31,7 @@ const LIST_SELECT = {
   fullName: true,
   nikLast4: true,
   phone: true,
+  email: true,
   status: true,
   blacklistReason: true,
   blacklistedAt: true,
@@ -67,6 +69,7 @@ export class TenantsService implements OnModuleInit {
     private readonly approvals: ApprovalsService,
     private readonly files: FilesService,
     private readonly pii: PiiCipher,
+    private readonly auth: AuthService,
   ) {}
 
   onModuleInit() {
@@ -121,6 +124,7 @@ export class TenantsService implements OnModuleInit {
         emergencyPhone: true,
         ktpPhotoId: true,
         selfiePhotoId: true,
+        passwordHash: true,
         updatedAt: true,
       },
     });
@@ -152,6 +156,8 @@ export class TenantsService implements OnModuleInit {
       emergencyPhone,
       hasKtpPhoto: !!ktpPhotoId,
       hasSelfiePhoto: !!selfiePhotoId,
+      /** Sudah punya password portal (dikirim lewat email). */
+      portalAccess: !!t.email && !!t.passwordHash,
       updatedAt: t.updatedAt,
       contracts: history.map((c) => ({
         ...c,
@@ -480,8 +486,11 @@ export class TenantsService implements OnModuleInit {
     await this.files.assertAttachable([dto.selfiePhotoId], 'selfie');
     const nikHash = this.pii.blindIndex(dto.nik);
     await this.assertUnique(nikHash, dto.phone);
+    const email = dto.email || null;
+    await this.assertEmailUnique(email);
+    let created: { id: string; fullName: string; password: string | null };
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      created = await this.prisma.$transaction(async (tx) => {
         const row = await tx.tenant.create({
           data: {
             propertyId: dto.propertyId,
@@ -490,6 +499,7 @@ export class TenantsService implements OnModuleInit {
             nikHash,
             nikLast4: dto.nik.slice(-4),
             phone: dto.phone,
+            email,
             emergencyName: dto.emergencyName || null,
             emergencyPhone: dto.emergencyPhone || null,
             ktpPhotoId: dto.ktpPhotoId,
@@ -497,6 +507,9 @@ export class TenantsService implements OnModuleInit {
             createdById: actor.id,
           },
         });
+        const password = email
+          ? await this.auth.issueTenantPassword(row.id, tx)
+          : null;
         await this.audit.record(
           {
             actor,
@@ -510,11 +523,56 @@ export class TenantsService implements OnModuleInit {
           },
           tx,
         );
-        return { id: row.id };
+        return { id: row.id, fullName: row.fullName, password };
       });
     } catch (e) {
       throw this.uniqueError(e) ?? e;
     }
+    if (email && created.password)
+      await this.auth.sendTenantPassword(
+        email,
+        created.fullName,
+        created.password,
+      );
+    return { id: created.id, portalPasswordSent: !!created.password };
+  }
+
+  /** Buat password portal baru dan kirim ke email penghuni (mis. penghuni lupa / email tidak sampai). */
+  async sendPortalPassword(actor: AuthUser, id: string, ip?: string) {
+    const t = await this.loadWithProps(id);
+    if (!t.props.some((p) => can(actor, 'tenant.create', p)))
+      throw this.forbidden();
+    if (!t.email)
+      throw new AppException(
+        422,
+        'EMAIL_REQUIRED',
+        'Isi email penghuni terlebih dahulu.',
+      );
+    if (t.status === 'BLACKLISTED')
+      throw new AppException(
+        422,
+        'TENANT_BLACKLISTED',
+        'Penghuni di daftar hitam tidak bisa mengakses portal.',
+      );
+    const email = t.email;
+    const password = await this.prisma.$transaction(async (tx) => {
+      const password = await this.auth.issueTenantPassword(id, tx);
+      await this.audit.record(
+        {
+          actor,
+          action: 'Kirim password portal',
+          entity: 'Tenant',
+          entityId: id,
+          summary: `${label(t)} · ${email}`,
+          propertyId: t.propertyId ?? t.props[0] ?? null,
+          ip,
+        },
+        tx,
+      );
+      return password;
+    });
+    await this.auth.sendTenantPassword(email, t.fullName, password);
+    return { sent: true, email };
   }
 
   async update(actor: AuthUser, id: string, dto: UpdateTenantDto, ip?: string) {
@@ -529,6 +587,16 @@ export class TenantsService implements OnModuleInit {
     const data: Prisma.TenantUpdateInput = {};
     if (dto.fullName !== undefined) data.fullName = dto.fullName;
     if (dto.phone !== undefined) data.phone = dto.phone;
+    // Email berubah: email baru menerima password baru; dikosongkan = akses portal dicabut.
+    const newEmail =
+      dto.email !== undefined && (dto.email || null) !== t.email
+        ? dto.email || null
+        : undefined;
+    if (newEmail !== undefined) {
+      await this.assertEmailUnique(newEmail, id);
+      data.email = newEmail;
+      if (newEmail === null) data.passwordHash = null;
+    }
     if (dto.emergencyName !== undefined)
       data.emergencyName = dto.emergencyName || null;
     if (dto.emergencyPhone !== undefined)
@@ -548,9 +616,18 @@ export class TenantsService implements OnModuleInit {
       dto.phone && dto.phone !== t.phone ? dto.phone : null,
       id,
     );
+    let password: string | null = null;
+    let fullName = t.fullName;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      await this.prisma.$transaction(async (tx) => {
         const row = await tx.tenant.update({ where: { id }, data });
+        fullName = row.fullName;
+        if (newEmail) password = await this.auth.issueTenantPassword(id, tx);
+        else if (newEmail === null)
+          await tx.refreshToken.updateMany({
+            where: { tenantId: id, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
         await this.audit.record(
           {
             actor,
@@ -565,11 +642,13 @@ export class TenantsService implements OnModuleInit {
           },
           tx,
         );
-        return { id };
       });
     } catch (e) {
       throw this.uniqueError(e) ?? e;
     }
+    if (newEmail && password)
+      await this.auth.sendTenantPassword(newEmail, fullName, password);
+    return { id, portalPasswordSent: !!password };
   }
 
   // ─── Blacklist (S3-03) ───
@@ -746,6 +825,7 @@ export class TenantsService implements OnModuleInit {
       fullName: r.fullName,
       nikMasked: maskedNik(r.nikLast4),
       phone: r.phone,
+      email: r.email,
       status: r.status,
       blacklistReason: r.blacklistReason,
       blacklistedAt: r.blacklistedAt,
@@ -829,12 +909,29 @@ export class TenantsService implements OnModuleInit {
     }
   }
 
+  private async assertEmailUnique(email: string | null, exceptId?: string) {
+    if (!email) return;
+    const dup = await this.prisma.tenant.findUnique({ where: { email } });
+    if (dup && dup.id !== exceptId)
+      throw new AppException(
+        409,
+        'EMAIL_TAKEN',
+        'Email sudah dipakai penghuni lain.',
+      );
+  }
+
   private uniqueError(e: unknown) {
     if (
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === 'P2002'
     ) {
       const target = JSON.stringify(e.meta?.target ?? '');
+      if (target.includes('email'))
+        return new AppException(
+          409,
+          'EMAIL_TAKEN',
+          'Email sudah dipakai penghuni lain.',
+        );
       return target.includes('nik')
         ? new AppException(409, 'NIK_TAKEN', 'NIK sudah terdaftar.')
         : new AppException(
@@ -852,6 +949,7 @@ export class TenantsService implements OnModuleInit {
       fullName: t.fullName,
       nikLast4: t.nikLast4,
       phone: t.phone,
+      email: t.email,
       emergencyName: t.emergencyName,
       emergencyPhone: t.emergencyPhone,
       ktpPhotoId: t.ktpPhotoId,

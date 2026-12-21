@@ -25,11 +25,15 @@ export class MailService {
     this.from = config.get('SMTP_FROM', { infer: true });
     this.isTest = config.get('NODE_ENV', { infer: true }) === 'test';
     const host = config.get('SMTP_HOST', { infer: true });
+    const user = config.get('SMTP_USER', { infer: true });
     if (host && !this.isTest) {
       this.transport = createTransport({
         host,
         port: config.get('SMTP_PORT', { infer: true }),
-        secure: false,
+        secure: config.get('SMTP_SECURE', { infer: true }),
+        auth: user
+          ? { user, pass: config.get('SMTP_PASS', { infer: true }) }
+          : undefined,
       });
     }
   }

@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { ACCESS_COOKIE, SESSION_FLAG_COOKIE, verifyAccessToken } from '@/lib/auth-session';
 import { allowed, defFromSession } from '@/lib/roles';
 
-const PUBLIC = ['/login', '/logout', '/offline', '/set-password', '/refresh'];
+// /kost: katalog kamar untuk calon penghuni (tanpa login).
+const PUBLIC = ['/login', '/logout', '/offline', '/set-password', '/lupa-password', '/refresh', '/kost'];
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

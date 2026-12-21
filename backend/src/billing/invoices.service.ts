@@ -57,7 +57,7 @@ import type {
   InvoiceQueryDto,
   ReasonDto,
 } from './billing.dto';
-import { receiptPdf } from './receipt-pdf';
+import { receiptPdf, type ReceiptProof } from './receipt-pdf';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -414,12 +414,12 @@ export class InvoicesService implements OnModuleInit {
     dto: CreatePaymentDto,
     ip?: string,
   ) {
-    if (dto.method === 'TRANSFER') {
+    if (dto.method === 'TRANSFER' || dto.method === 'QRIS') {
       if (!dto.proofFileId)
         throw new AppException(
           422,
           'PROOF_REQUIRED',
-          'Unggah bukti transfer terlebih dahulu.',
+          'Unggah bukti pembayaran terlebih dahulu.',
         );
       await this.files.assertAttachable([dto.proofFileId], 'payment_proof');
     }
@@ -859,12 +859,13 @@ export class InvoicesService implements OnModuleInit {
 
   // ─── Portal penghuni (S7-04) ───
 
-  /** Penghuni mengunggah bukti transfer: invoice → Pending, staff `payment.verify` diberi tahu. */
+  /** Penghuni mengunggah bukti transfer/QRIS: invoice → Pending, staff `payment.verify` diberi tahu. */
   async tenantProof(
     tenant: TenantPrincipal,
     id: string,
     proofFileId: string,
     ip?: string,
+    method: 'TRANSFER' | 'QRIS' = 'TRANSFER',
   ) {
     await this.files.assertAttachable([proofFileId], 'payment_proof');
     return this.prisma.$transaction(async (tx) => {
@@ -875,7 +876,7 @@ export class InvoicesService implements OnModuleInit {
       await tx.payment.create({
         data: {
           invoiceId: id,
-          method: 'TRANSFER',
+          method,
           amount: inv.total,
           proofFileId,
           status: 'PENDING',
@@ -885,12 +886,15 @@ export class InvoicesService implements OnModuleInit {
       await this.audit.record(
         {
           actor: { id: null, label: tenant.label },
-          action: 'Unggah bukti transfer',
+          action:
+            method === 'QRIS'
+              ? 'Unggah bukti bayar QRIS'
+              : 'Unggah bukti transfer',
           entity: 'Invoice',
           entityId: id,
           summary: `${inv.number} · ${rp(inv.total)} → Pending (dari portal)`,
           before: { status: inv.status },
-          after: { status: 'PENDING', method: 'TRANSFER' },
+          after: { status: 'PENDING', method },
           propertyId: inv.contract.room.propertyId,
           ip,
         },
@@ -1026,6 +1030,9 @@ export class InvoicesService implements OnModuleInit {
         'Kuitansi tersedia setelah invoice lunas.',
       );
     const pay = inv.payments[0];
+    const proof = pay?.proofFileId
+      ? await this.receiptProof(pay.proofFileId)
+      : null;
     const buffer = await this.pdf.render(
       receiptPdf({
         receiptNo: inv.receiptNo,
@@ -1034,14 +1041,49 @@ export class InvoicesService implements OnModuleInit {
         paidDate: jakartaDate(inv.paidAt ?? new Date()),
         method: pay?.method ?? 'TRANSFER',
         verifiedBy: pay?.verifiedBy?.name ?? null,
+        submittedAt: pay?.createdAt ?? null,
+        verifiedAt: pay?.verifiedAt ?? null,
         tenant: inv.contract.tenant.fullName,
         room: inv.contract.room.number,
         property: inv.contract.room.property,
         lines: sortLines(inv.lines),
         total: inv.total,
+        proof: proof?.attachment ?? null,
       }),
+      { appendPdfs: proof?.pdf ? [proof.pdf] : [] },
     );
     return { buffer, fileName: `${inv.receiptNo}.pdf` };
+  }
+
+  /**
+   * Bukti bayar untuk lampiran kuitansi: JPEG/PNG disematkan, PDF digabung di belakang,
+   * format lain (WEBP/HEIC) cukup disebut namanya. Storage lambat/gagal → kuitansi tetap terbit.
+   */
+  private async receiptProof(
+    fileId: string,
+  ): Promise<{ attachment: ReceiptProof; pdf?: Buffer } | null> {
+    const file = await this.prisma.file.findUnique({
+      where: { id: fileId },
+      select: { originalName: true, contentType: true, uploadedAt: true },
+    });
+    if (!file) return null;
+    const base = {
+      fileName: file.originalName,
+      contentType: file.contentType,
+      uploadedAt: file.uploadedAt,
+    };
+    const embeddable = ['image/jpeg', 'image/png'].includes(file.contentType);
+    const isPdf = file.contentType === 'application/pdf';
+    if (!embeddable && !isPdf)
+      return { attachment: { ...base, kind: 'unsupported' } };
+    const obj = await this.files.readObject(fileId, {
+      maxBytes: 10 * 1024 * 1024,
+      timeoutMs: 8000,
+    });
+    if (!obj) return { attachment: { ...base, kind: 'missing' } };
+    return isPdf
+      ? { attachment: { ...base, kind: 'pdf' }, pdf: obj.bytes }
+      : { attachment: { ...base, kind: 'image', image: obj.bytes } };
   }
 
   // ─── Bantuan bersama (dipakai juga oleh pencatatan meter) ───

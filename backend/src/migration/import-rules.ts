@@ -281,8 +281,8 @@ export function planImport(
       return err(
         `Properti ${property} tidak ada di properti.csv maupun sistem.`,
       );
-    if (!/^\d{3,4}[A-Z]?$/.test(number))
-      return err(`Nomor kamar "${r.nomor}" harus 3–4 digit (boleh + 1 huruf).`);
+    if (!/^[A-Z0-9]{1,5}$/.test(number))
+      return err(`Nomor kamar "${r.nomor}" harus 1–5 karakter huruf/angka.`);
     if (roomKeys.has(`${property}-${number}`))
       return err(`Kamar ${property}-${number} dobel atau sudah ada.`);
     if (floor === null) return err('Lantai harus angka.');

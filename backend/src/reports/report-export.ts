@@ -1,7 +1,7 @@
 import type { Alignment, Content } from 'pdfmake/interfaces';
 import { formatDmy } from '../common/time/jakarta';
 import { rp } from '../contracts/contract-pdf';
-import type { PdfDocument } from '../pdf/pdf.service';
+import { PdfService, type PdfDocument } from '../pdf/pdf.service';
 import {
   monthLabel,
   REVENUE_COMPONENTS,
@@ -206,6 +206,7 @@ function pdfTable(
   money: number[],
   rows: Cell[][],
   footer?: Cell[],
+  fontSize = 8.5,
 ): Content {
   const fmt = (v: Cell, i: number) =>
     v === null
@@ -220,61 +221,53 @@ function pdfTable(
       ? 'right'
       : 'left';
   return {
-    table: {
-      headerRows: 1,
-      widths: head.map((_, i) => (i === 0 ? '*' : 'auto')),
-      body: [
-        head.map((h, i) => ({ text: h, bold: true, alignment: align(i) })),
-        ...rows.map((r) =>
-          r.map((v, i) => ({ text: fmt(v, i), alignment: align(i) })),
-        ),
-        ...(footer
-          ? [
-              footer.map((v, i) => ({
-                text: fmt(v, i),
-                bold: true,
-                alignment: align(i),
-              })),
-            ]
-          : []),
-      ],
-    },
-    layout: 'lightHorizontalLines',
-    fontSize: 8.5,
-    margin: [0, 4, 0, 12],
+    margin: [0, 4, 0, 14],
+    stack: [
+      PdfService.dataTable({
+        head,
+        align: head.map((_, i) => align(i)),
+        rows: rows.map((r) => r.map((v, i) => fmt(v, i))),
+        total: footer?.map((v, i) => fmt(v, i)),
+        fontSize,
+      }),
+    ],
   };
 }
 
+/** Tabel lebar (banyak kolom) dicetak mendatar agar angka tidak terpotong. */
+const WIDE_COLUMNS = 6;
+
 export function tablePdf(t: ReportTable, printedAt: string): PdfDocument {
+  const wide =
+    Math.max(t.head.length, t.extra?.head.length ?? 0) > WIDE_COLUMNS;
+  const size = wide ? 8 : 8.5;
   return {
     title: t.title,
-    subtitle: `Dicetak ${printedAt}`,
+    orientation: wide ? 'landscape' : 'portrait',
+    meta: [['Dicetak', printedAt]],
     content: [
-      {
-        text: t.title.toUpperCase(),
-        bold: true,
-        fontSize: 14,
-        alignment: 'center',
-        margin: [0, 0, 0, 6],
-      },
-      ...t.meta.map((m): Content => ({
-        text: m,
-        fontSize: 9,
-        color: '#555555',
-      })),
-      { text: ' ' },
+      PdfService.note({
+        stack: t.meta.map((m, i): Content => ({
+          text: m,
+          fontSize: 8.5,
+          bold: i === 0,
+          margin: [0, 0, 0, 1],
+        })),
+      }),
+      { text: ' ', fontSize: 6 },
       t.rows.length
-        ? pdfTable(t.head, t.money, t.rows, t.footer)
+        ? pdfTable(t.head, t.money, t.rows, t.footer, size)
         : { text: 'Tidak ada data.', italics: true, margin: [0, 4, 0, 12] },
       ...(t.extra
         ? [
-            {
-              text: t.extra.title,
-              bold: true,
-              fontSize: 11,
-              margin: [0, 8, 0, 2],
-            } as Content,
-            pdfTable(t.extra.head, t.extra.money, t.extra.rows),
+            { text: t.extra.title, style: 'h2' } as Content,
+            pdfTable(
+              t.extra.head,
+              t.extra.money,
+              t.extra.rows,
+              undefined,
+              size,
+            ),
           ]
         : []),
     ],

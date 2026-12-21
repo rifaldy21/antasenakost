@@ -1,7 +1,8 @@
 'use client';
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ApiError, api, errorMessage } from '@/lib/api/client';
+import Link from 'next/link';
+import { api, errorMessage } from '@/lib/api/client';
 import { DEMO_LOGINS, safeNext } from '@/lib/roles';
 import { getImageProps, type StaticImageData } from 'next/image';
 import imgOutside from '@/assets/img-kost/Antasena_Outside.png';
@@ -14,9 +15,8 @@ import imgTangga from '@/assets/img-kost/Antasena_Tangga.png';
 import imgKm from '@/assets/img-kost/Antasena_KM 1 - Superior.png';
 
 const IS_DEV = process.env.NODE_ENV !== 'production';
-/** Nomor penghuni contoh di data seed (John, kamar 101 Bogor). */
-const DEMO_TENANT_PHONE = '081200004410';
-const RESEND_SECONDS = 60;
+/** Penghuni contoh di data seed (John, kamar 101 Bogor), password demo1234. */
+const DEMO_TENANT_EMAIL = 'john@penghuni.id';
 
 type Mode = 'staff' | 'tenant';
 
@@ -46,7 +46,7 @@ function StaffForm() {
       <label className="field">Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       {error && <div className="alert red" role="alert">{error}</div>}
       <button className="btn primary" type="submit" disabled={loading || !email || !password}>{loading ? 'Memproses…' : 'Masuk'}</button>
-      <p className="small muted" style={{ margin: 0 }}>Lupa password? Hubungi Super Admin untuk dikirimi tautan atur ulang.</p>
+      <Link href="/lupa-password" className="small lg-forgot">Lupa password?</Link>
       {IS_DEV && (
         <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack">
           <legend className="small" style={{ fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>Akun demo (development · password demo1234)</legend>
@@ -61,51 +61,19 @@ function StaffForm() {
   );
 }
 
-interface OtpSent { sent: boolean; expiresIn: number; devCode?: string }
-
-/** S7-01: penghuni masuk dengan nomor WhatsApp + kode OTP 6 digit. */
+/** Penghuni masuk dengan email + password yang dikirim lewat email saat didaftarkan. */
 function TenantForm() {
-  const [phone, setPhone] = useState(IS_DEV ? DEMO_TENANT_PHONE : '');
-  const [code, setCode] = useState('');
-  const [step, setStep] = useState<'phone' | 'code'>('phone');
-  const [devCode, setDevCode] = useState('');
-  const [wait, setWait] = useState(0);
+  const [email, setEmail] = useState(IS_DEV ? DEMO_TENANT_EMAIL : '');
+  const [password, setPassword] = useState(IS_DEV ? 'demo1234' : '');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    if (wait <= 0) return;
-    const t = setTimeout(() => setWait((w) => w - 1), 1000);
-    return () => clearTimeout(t);
-  }, [wait]);
-
-  const send = async (e?: FormEvent) => {
-    e?.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      const r = await api<OtpSent>('/auth/otp/request', { method: 'POST', body: { phone } });
-      setDevCode(r.devCode ?? '');
-      setStep('code');
-      setCode('');
-      setWait(RESEND_SECONDS);
-    } catch (err) {
-      setError(errorMessage(err));
-      if (err instanceof ApiError && err.code === 'OTP_RATE_LIMITED') {
-        const retry = (err.details as { retryAfter?: number } | undefined)?.retryAfter;
-        if (retry) setWait(retry);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const verify = async (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      await api('/auth/otp/verify', { method: 'POST', body: { phone, code } });
+      await api('/auth/tenant/login', { method: 'POST', body: { email, password } });
       window.location.assign('/portal');
     } catch (err) {
       setError(errorMessage(err));
@@ -113,49 +81,14 @@ function TenantForm() {
     }
   };
 
-  if (step === 'phone')
-    return (
-      <form className="stack" onSubmit={send} noValidate>
-        <label className="field">
-          Nomor WhatsApp
-          <input type="tel" inputMode="tel" autoComplete="tel" placeholder="08…" required value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus />
-        </label>
-        <p className="small muted" style={{ margin: 0 }}>Gunakan nomor yang terdaftar di kontrak sewa. Kode masuk dikirim lewat WhatsApp.</p>
-        {error && <div className="alert red" role="alert">{error}</div>}
-        <button className="btn primary" type="submit" disabled={loading || phone.replace(/\D/g, '').length < 10 || wait > 0}>
-          {loading ? 'Mengirim…' : wait > 0 ? `Coba lagi dalam ${Math.ceil(wait / 60)} menit` : 'Kirim kode'}
-        </button>
-      </form>
-    );
-
   return (
-    <form className="stack" onSubmit={verify} noValidate>
-      <p className="small" style={{ margin: 0 }} role="status">
-        Bila <b>{phone}</b> terdaftar sebagai penghuni aktif, kode 6 angka sudah dikirim lewat WhatsApp. Kode berlaku 5 menit.
-      </p>
-      {devCode && <div className="alert small">Development: kode Anda <b style={{ letterSpacing: '.2em' }}>{devCode}</b></div>}
-      <label className="field">
-        Kode masuk
-        <input
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          pattern="\d{6}"
-          maxLength={6}
-          required
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          style={{ fontSize: 22, letterSpacing: '.4em', textAlign: 'center' }}
-          autoFocus
-        />
-      </label>
+    <form className="stack" onSubmit={submit} noValidate>
+      <label className="field">Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
+      <label className="field">Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      <p className="small muted" style={{ margin: 0 }}>Password dikirim ke email Anda saat didaftarkan pengelola.</p>
       {error && <div className="alert red" role="alert">{error}</div>}
-      <button className="btn primary" type="submit" disabled={loading || code.length !== 6}>{loading ? 'Memeriksa…' : 'Masuk'}</button>
-      <div className="row between small">
-        <button type="button" className="btn" style={{ fontSize: 12 }} onClick={() => { setStep('phone'); setError(''); }}>Ganti nomor</button>
-        <button type="button" className="btn" style={{ fontSize: 12 }} disabled={wait > 0 || loading} onClick={() => void send()}>
-          {wait > 0 ? `Kirim ulang (${wait} dtk)` : 'Kirim ulang kode'}
-        </button>
-      </div>
+      <button className="btn primary" type="submit" disabled={loading || !email || !password}>{loading ? 'Memproses…' : 'Masuk'}</button>
+      <Link href="/lupa-password?as=penghuni" className="small lg-forgot">Lupa password?</Link>
     </form>
   );
 }
@@ -233,6 +166,7 @@ export default function Login() {
         <Suspense>
           <LoginCard />
         </Suspense>
+        <Link href="/kost" className="lg-browse">Calon penghuni? Lihat pilihan kamar kami →</Link>
       </div>
     </main>
   );

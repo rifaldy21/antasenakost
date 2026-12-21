@@ -191,6 +191,60 @@ describe('Properti & Kamar (e2e)', () => {
         .send({ code: 'XYZ' })
         .expect(422);
     });
+
+    it('jumlah & nomor kamar bisa diatur per lantai (layout)', async () => {
+      const dto = {
+        ...base(),
+        code: 'BKS',
+        name: 'Kost Living Bekasi',
+        floors: 3,
+        rooms: {
+          layout: [
+            { floor: 1, numbers: ['A-01'] },
+            { floor: 2, numbers: ['201'] },
+          ],
+          roomType: 'Standard',
+          monthlyPrice: 1_500_000,
+          dailyPrice: 150_000,
+        },
+      };
+      const bad = await (
+        await as('admin')
+      )
+        .post('/api/v1/properties')
+        .send(dto)
+        .expect(422);
+      expect(body(bad).error?.details).toEqual([
+        expect.stringContaining('"A-01"'),
+      ]);
+      expect(await prisma.property.count({ where: { code: 'BKS' } })).toBe(0);
+
+      dto.rooms.layout = [
+        { floor: 1, numbers: ['101', '102', '102a'] },
+        { floor: 3, numbers: ['301'] },
+      ];
+      const res = await (
+        await as('admin')
+      )
+        .post('/api/v1/properties')
+        .send(dto)
+        .expect(201);
+      expect(body(res).data).toMatchObject({
+        roomsCreated: 4,
+        roomCapacity: 4,
+      });
+      const rooms = await prisma.room.findMany({
+        where: { propertyId: body(res).data.id },
+        orderBy: { number: 'asc' },
+        select: { number: true, floor: true },
+      });
+      expect(rooms).toEqual([
+        { number: '101', floor: 1 },
+        { number: '102', floor: 1 },
+        { number: '102A', floor: 1 },
+        { number: '301', floor: 3 },
+      ]);
+    });
   });
 
   describe('S2-03 edit properti & pengaturan', () => {
@@ -450,7 +504,7 @@ describe('Properti & Kamar (e2e)', () => {
       expect(body(floor).error?.code).toBe('FLOOR_OUT_OF_RANGE');
       await budi
         .post('/api/v1/rooms')
-        .send(dto(['11B8'], { roomTypeId: standardId }))
+        .send(dto(['11-B8'], { roomTypeId: standardId }))
         .expect(422);
       const many = Array.from(
         { length: 31 },
@@ -772,6 +826,77 @@ describe('Properti & Kamar (e2e)', () => {
         .post(`/api/v1/room-types/${type.id}/rooms`)
         .send({ roomIds: [(await room('BGR', '107')).id] })
         .expect(403);
+    });
+  });
+
+  describe('Hapus kamar', () => {
+    const fresh = async (numbers: string[]) => {
+      const std = await prisma.roomType.findFirstOrThrow({
+        where: { propertyId: ids.BGR, name: 'Standard' },
+      });
+      await prisma.room.createMany({
+        data: numbers.map((number) => ({
+          propertyId: ids.BGR,
+          roomTypeId: std.id,
+          number,
+          floor: 3,
+          area: 12,
+          monthlyPrice: 1_500_000,
+          dailyPrice: 150_000,
+        })),
+      });
+      return Promise.all(numbers.map((n) => room('BGR', n)));
+    };
+
+    it('kamar yang belum dipakai terhapus permanen dan tercatat di audit; staff → 403', async () => {
+      const [a, b] = await fresh(['391', '392']);
+      await (
+        await as('budi')
+      )
+        .post(`/api/v1/properties/${ids.BGR}/rooms/delete`)
+        .send({ roomIds: [a.id] })
+        .expect(403);
+      const res = await (
+        await as('admin')
+      )
+        .post(`/api/v1/properties/${ids.BGR}/rooms/delete`)
+        .send({ roomIds: [a.id, b.id] })
+        .expect(200);
+      expect(body(res).data).toEqual({ deleted: 2, numbers: ['391', '392'] });
+      expect(
+        await prisma.room.count({ where: { id: { in: [a.id, b.id] } } }),
+      ).toBe(0);
+      expect(
+        await prisma.auditLog.count({
+          where: { entityId: a.id, action: 'Hapus kamar' },
+        }),
+      ).toBe(1);
+    });
+
+    it('kamar yang sudah dipakai menggagalkan semuanya, dengan alasan per kamar', async () => {
+      const [clean] = await fresh(['393']);
+      const used = await room('BGR', '301');
+      const res = await (
+        await as('admin')
+      )
+        .post(`/api/v1/properties/${ids.BGR}/rooms/delete`)
+        .send({ roomIds: [clean.id, used.id] })
+        .expect(409);
+      expect(body(res).error?.code).toBe('ROOM_IN_USE');
+      expect(body(res).error?.details).toEqual([
+        expect.stringMatching(/^301: .*kontrak/),
+      ]);
+      expect(await prisma.room.count({ where: { id: clean.id } })).toBe(1);
+    });
+
+    it('kamar dari properti lain → 404', async () => {
+      const cld = await room('CLD', '101');
+      await (
+        await as('admin')
+      )
+        .post(`/api/v1/properties/${ids.BGR}/rooms/delete`)
+        .send({ roomIds: [cld.id] })
+        .expect(404);
     });
   });
 });

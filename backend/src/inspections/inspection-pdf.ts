@@ -12,7 +12,12 @@ export interface InspectionPdfData {
   doneBy: string;
   tenant: string;
   room: string;
-  property: { name: string; address: string; city: string };
+  property: {
+    name: string;
+    address: string;
+    city: string;
+    phone?: string | null;
+  };
   items: {
     name: string;
     condition: ItemCondition;
@@ -176,6 +181,11 @@ export function inspectionPdf(d: InspectionPdfData): PdfDocument {
   return {
     title: checkout ? 'Berita Acara Check-out' : 'Berita Acara Check-in',
     subtitle: `Kontrak ${d.contractNumber}`,
+    letterhead: d.property,
+    meta: [
+      ['No. kontrak', d.contractNumber],
+      ['Tanggal', tanggal(jakartaDate(d.doneAt))],
+    ],
     content,
   };
 }

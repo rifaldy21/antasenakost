@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { AuditService } from '../audit/audit.service';
+import { PORTAL_CONTRACT_STATUSES } from '../auth/auth-user.loader';
 import { ROLE_LABEL, type AuthUser } from '../auth/auth-user';
 import { AuthService } from '../auth/auth.service';
 import { STAFF_PERMISSIONS, type Permission } from '../auth/permissions';
 import { AppException } from '../common/http/http-exception.filter';
-import type { Env } from '../config/env';
-import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateUserDto,
@@ -50,17 +49,11 @@ const present = ({ passwordHash, assignments, ...u }: UserRow) => ({
 
 @Injectable()
 export class UsersService {
-  private readonly appUrl: string;
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    private readonly mail: MailService,
-    config: ConfigService<Env, true>,
-  ) {
-    this.appUrl = config.get('APP_URL', { infer: true });
-  }
+  ) {}
 
   async list() {
     const rows = await this.prisma.user.findMany({
@@ -80,9 +73,13 @@ export class UsersService {
         'EMAIL_TAKEN',
         `Email ${dto.email} sudah dipakai.`,
       );
-    const { user, token } = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({ data: dto, select: USER_SELECT });
-      const token = await this.auth.createPasswordToken(user.id, 'INVITE', tx);
+    const { password, ...data } = dto;
+    const passwordHash = await argon2.hash(password);
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: { ...data, passwordHash },
+        select: USER_SELECT,
+      });
       await this.audit.record(
         {
           actor,
@@ -95,10 +92,146 @@ export class UsersService {
         },
         tx,
       );
-      return { user, token };
+      return present(user);
     });
-    await this.sendPasswordLink(user.email, user.name, token, 'INVITE');
-    return present(user);
+  }
+
+  // ─── Akun portal penghuni (dikelola Super Admin di Pengguna & Akses) ───
+
+  /** Penghuni yang punya email login portal, beserta kamar aktif dan status aksesnya. */
+  async listTenantAccounts() {
+    const rows = await this.prisma.tenant.findMany({
+      where: { email: { not: null } },
+      orderBy: { fullName: 'asc' },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phone: true,
+        status: true,
+        passwordHash: true,
+        contracts: {
+          where: { status: { in: [...PORTAL_CONTRACT_STATUSES] } },
+          orderBy: { startDate: 'desc' },
+          take: 1,
+          select: {
+            room: {
+              select: {
+                number: true,
+                property: { select: { code: true, name: true } },
+              },
+            },
+          },
+        },
+        refreshTokens: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { createdAt: true },
+        },
+      },
+    });
+    return rows.map(({ passwordHash, contracts, refreshTokens, ...t }) => {
+      const room = contracts[0]?.room;
+      return {
+        ...t,
+        email: t.email!,
+        hasPassword: passwordHash !== null,
+        /** Portal hanya bisa dipakai selama kontrak berjalan dan tidak di-blacklist. */
+        canLogin: passwordHash !== null && !!room && t.status !== 'BLACKLISTED',
+        room: room
+          ? {
+              number: room.number,
+              propertyCode: room.property.code,
+              propertyName: room.property.name,
+            }
+          : null,
+        lastLoginAt: refreshTokens[0]?.createdAt ?? null,
+      };
+    });
+  }
+
+  /** Super Admin mengisi password portal penghuni secara langsung; sesi lamanya dicabut. */
+  async setTenantPassword(
+    actor: AuthUser,
+    tenantId: string,
+    password: string,
+    ip?: string,
+  ) {
+    const t = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        status: true,
+        propertyId: true,
+      },
+    });
+    if (!t)
+      throw new AppException(404, 'NOT_FOUND', 'Penghuni tidak ditemukan.');
+    if (!t.email)
+      throw new AppException(
+        422,
+        'EMAIL_REQUIRED',
+        'Isi email penghuni terlebih dahulu (menu Tenant → Edit data).',
+      );
+    if (t.status === 'BLACKLISTED')
+      throw new AppException(
+        422,
+        'TENANT_BLACKLISTED',
+        'Penghuni di daftar hitam tidak bisa mengakses portal.',
+      );
+    const passwordHash = await argon2.hash(password);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: { passwordHash },
+      });
+      await tx.refreshToken.updateMany({
+        where: { tenantId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.audit.record(
+        {
+          actor,
+          action: 'Ubah password portal penghuni',
+          entity: 'Tenant',
+          entityId: tenantId,
+          summary: `${t.fullName} · ${t.email}`,
+          propertyId: t.propertyId,
+          ip,
+        },
+        tx,
+      );
+    });
+    return { updated: true };
+  }
+
+  /** Super Admin mengganti password pengguna secara langsung; semua sesi lama dicabut. */
+  async setPassword(
+    actor: AuthUser,
+    id: string,
+    password: string,
+    ip?: string,
+  ) {
+    const user = await this.get(id);
+    const passwordHash = await argon2.hash(password);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { passwordHash } });
+      await this.auth.revokeAll(id, tx);
+      await this.audit.record(
+        {
+          actor,
+          action: 'Ubah password pengguna',
+          entity: 'User',
+          entityId: id,
+          summary: user.email,
+          ip,
+        },
+        tx,
+      );
+    });
+    return { updated: true };
   }
 
   async update(actor: AuthUser, id: string, dto: UpdateUserDto, ip?: string) {
@@ -164,7 +297,11 @@ export class UsersService {
       );
     const purpose = user.passwordHash ? 'RESET' : 'INVITE';
     const token = await this.prisma.$transaction(async (tx) => {
-      const token = await this.auth.createPasswordToken(id, purpose, tx);
+      const token = await this.auth.createPasswordToken(
+        { userId: id },
+        purpose,
+        tx,
+      );
       await this.audit.record(
         {
           actor,
@@ -181,7 +318,7 @@ export class UsersService {
       );
       return token;
     });
-    await this.sendPasswordLink(user.email, user.name, token, purpose);
+    await this.auth.sendPasswordLink(user.email, user.name, token, purpose);
     return { sent: true, purpose };
   }
 
@@ -340,25 +477,5 @@ export class UsersService {
         'LAST_SUPERADMIN',
         'Harus ada minimal satu Super Admin aktif.',
       );
-  }
-
-  private sendPasswordLink(
-    email: string,
-    name: string,
-    token: string,
-    purpose: 'INVITE' | 'RESET',
-  ) {
-    const link = `${this.appUrl}/set-password?token=${token}`;
-    return this.mail.send({
-      to: email,
-      subject:
-        purpose === 'INVITE'
-          ? 'Undangan akun Antasena Smart Kost'
-          : 'Atur ulang password Antasena Smart Kost',
-      text:
-        purpose === 'INVITE'
-          ? `Halo ${name},\n\nAnda ditambahkan sebagai pengguna Antasena Smart Kost. Buat password Anda lewat tautan berikut (berlaku 72 jam):\n${link}\n\nAbaikan email ini bila Anda tidak merasa didaftarkan.`
-          : `Halo ${name},\n\nGunakan tautan berikut untuk mengatur ulang password Anda (berlaku 2 jam):\n${link}\n\nAbaikan email ini bila Anda tidak meminta reset password.`,
-    });
   }
 }

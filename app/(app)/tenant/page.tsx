@@ -41,19 +41,38 @@ async function openDocument(id: string, kind: 'ktp' | 'selfie') {
   }
 }
 
+/** Buat password portal baru dan kirim ke email penghuni. */
+function PortalPasswordButton({ t, onDone }: { t: TenantDetail; onDone: (msg: string) => void }) {
+  const qc = useQueryClient();
+  const send = useMutation({
+    mutationFn: () => api<{ email: string }>(`/tenants/${t.id}/portal-password`, { method: 'POST' }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ['tenant', t.id] });
+      onDone(`Password portal baru dikirim ke ${r.email}. Password lama tidak berlaku lagi.`);
+    },
+    onError: (e) => onDone(errorMessage(e)),
+  });
+  return (
+    <button className="btn sm" disabled={send.isPending} onClick={() => confirm(`Kirim password portal baru ke ${t.email}? Password lama tidak berlaku lagi.`) && send.mutate()}>
+      {send.isPending ? 'Mengirim…' : t.portalAccess ? 'Kirim ulang password portal' : 'Kirim password portal'}
+    </button>
+  );
+}
+
 function EditForm({ t, onDone }: { t: TenantDetail; onDone: (msg: string) => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ fullName: t.fullName, phone: t.phone, emergencyName: t.emergencyName ?? '', emergencyPhone: t.emergencyPhone ?? '', nik: '' });
+  const [f, setF] = useState({ fullName: t.fullName, phone: t.phone, email: t.email ?? '', emergencyName: t.emergencyName ?? '', emergencyPhone: t.emergencyPhone ?? '', nik: '' });
   const [ktp, setKtp] = useState<string>();
   const [selfie, setSelfie] = useState<string>();
   const [error, setError] = useState('');
   const save = useMutation({
     mutationFn: () =>
-      api(`/tenants/${t.id}`, {
+      api<{ portalPasswordSent: boolean }>(`/tenants/${t.id}`, {
         method: 'PATCH',
         body: {
           fullName: f.fullName,
           phone: f.phone,
+          email: f.email.trim() || null,
           emergencyName: f.emergencyName || null,
           emergencyPhone: f.emergencyPhone || null,
           ...(f.nik ? { nik: f.nik } : {}),
@@ -61,10 +80,10 @@ function EditForm({ t, onDone }: { t: TenantDetail; onDone: (msg: string) => voi
           ...(selfie ? { selfiePhotoId: selfie } : {}),
         },
       }),
-    onSuccess: () => {
+    onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['tenants'] });
       void qc.invalidateQueries({ queryKey: ['tenant', t.id] });
-      onDone(`Data ${f.fullName} disimpan. Tercatat di audit log.`);
+      onDone(`Data ${f.fullName} disimpan.${r.portalPasswordSent ? ` Password portal dikirim ke ${f.email.trim().toLowerCase()}.` : ''} Tercatat di audit log.`);
     },
     onError: (e) => setError(errorMessage(e)),
   });
@@ -74,6 +93,11 @@ function EditForm({ t, onDone }: { t: TenantDetail; onDone: (msg: string) => voi
       <h2>Edit data tenant</h2>
       <label className="field">Nama lengkap<input value={f.fullName} onChange={set('fullName')} /></label>
       <label className="field">No. HP<input inputMode="tel" value={f.phone} onChange={set('phone')} /></label>
+      <label className="field">
+        Email (login portal)
+        <input type="email" value={f.email} onChange={set('email')} placeholder="nama@email.com" />
+        <span className="small muted">Email baru otomatis menerima password portal baru. Dikosongkan = akses portal dicabut.</span>
+      </label>
       <label className="field">Kontak darurat (nama)<input value={f.emergencyName} onChange={set('emergencyName')} /></label>
       <label className="field">Kontak darurat (no. HP)<input inputMode="tel" value={f.emergencyPhone} onChange={set('emergencyPhone')} /></label>
       <label className="field">
@@ -212,6 +236,7 @@ function TenantPanel({ id }: { id: string }) {
       <dl className="dl">
         <dt>NIK</dt><dd>{t.nikMasked}</dd>
         <dt>No. HP</dt><dd>{t.phone}</dd>
+        <dt>Email portal</dt><dd>{t.email ? <>{t.email}{!t.portalAccess && <span className="small muted"> · belum ada password</span>}</> : <span className="muted">— (belum bisa masuk portal)</span>}</dd>
         <dt>Kontak darurat</dt><dd>{t.emergencyName ? `${t.emergencyName}${t.emergencyPhone ? ` · ${t.emergencyPhone}` : ''}` : '—'}</dd>
         <dt>Status</dt><dd><Badge s={TENANT_STATUS_UI[t.status]} /></dd>
         {t.status === 'BLACKLISTED' && <><dt>Alasan blacklist</dt><dd>{t.blacklistReason ?? '—'}</dd></>}
@@ -226,6 +251,7 @@ function TenantPanel({ id }: { id: string }) {
       {mode === 'view' && (
         <div className="row">
           {t.canEdit && <button className="btn sm" onClick={() => setMode('edit')}>Edit data</button>}
+          {t.canEdit && t.email && t.status !== 'BLACKLISTED' && <PortalPasswordButton t={t} onDone={done} />}
           {t.blacklistMode && !t.pendingBlacklist && (
             <button className="btn sm danger" onClick={() => setMode('blacklist')}>{t.blacklistMode === 'DIRECT' ? 'Blacklist' : 'Ajukan blacklist'}</button>
           )}

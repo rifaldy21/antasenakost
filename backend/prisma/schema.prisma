@@ -79,6 +79,7 @@ enum InvoiceLineType {
 
 enum PaymentMethod {
   TRANSFER
+  QRIS // scan QRIS merchant properti, bukti diverifikasi seperti transfer
   CASH
   DEPOSIT // dipotong dari deposit saat check-out (S5-05)
 }
@@ -231,17 +232,19 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
-/// Token sekali pakai untuk undangan pengguna baru dan reset password (S1-03).
+/// Token sekali pakai untuk reset password lewat email: milik pengguna (userId) atau penghuni (tenantId).
 model PasswordToken {
   id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
+  userId    String?   @map("user_id") @db.Uuid
+  tenantId  String?   @map("tenant_id") @db.Uuid
   tokenHash String    @unique @map("token_hash")
   purpose   String // INVITE | RESET
   expiresAt DateTime  @map("expires_at") @db.Timestamptz
   usedAt    DateTime? @map("used_at") @db.Timestamptz
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@map("password_tokens")
 }
@@ -312,6 +315,8 @@ model PropertySetting {
   bankName          String?  @map("bank_name")
   accountNo         String?  @map("account_no")
   accountName       String?  @map("account_name")
+  /// Gambar QRIS merchant (file purpose "qris"); ditampilkan & bisa diunduh penghuni di portal.
+  qrisFileId        String?  @map("qris_file_id") @db.Uuid
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
@@ -340,7 +345,7 @@ model Room {
   id           String     @id @default(uuid()) @db.Uuid
   propertyId   String     @map("property_id") @db.Uuid
   roomTypeId   String     @map("room_type_id") @db.Uuid
-  number       String     @db.VarChar(5) // BR-23: 3–4 digit + opsional 1 huruf
+  number       String     @db.VarChar(5) // BR-23: 1–5 karakter huruf/angka
   floor        Int
   area         Int
   monthlyPrice Int        @map("monthly_price")
@@ -416,7 +421,10 @@ model Tenant {
   nikEncrypted    String       @map("nik_encrypted") // AES-GCM, NFR-04
   nikHash         String       @unique @map("nik_hash") // HMAC-SHA256 untuk cari & cek unik (BR-17)
   nikLast4        String       @map("nik_last4") @db.VarChar(4) // untuk tampilan tersamar
-  phone           String       @unique // dipakai login OTP
+  phone           String       @unique
+  /// Login portal penghuni: email + password (password awal dikirim lewat email).
+  email           String?      @unique
+  passwordHash    String?      @map("password_hash")
   emergencyName   String?      @map("emergency_name")
   emergencyPhone  String?      @map("emergency_phone")
   ktpPhotoId      String?      @map("ktp_photo_id") @db.Uuid
@@ -434,6 +442,7 @@ model Tenant {
   contracts         Contract[]
   tickets           Ticket[]
   refreshTokens     RefreshToken[]
+  passwordTokens    PasswordToken[]
   notifications     Notification[]
   pushSubscriptions PushSubscription[]
 
@@ -654,28 +663,28 @@ model MeterReading {
 // ───────────────────────── Keluhan / tiket ─────────────────────────
 
 model Ticket {
-  id          String         @id @default(uuid()) @db.Uuid
-  number      String         @unique // TK-0001
-  propertyId  String         @map("property_id") @db.Uuid
-  roomId      String         @map("room_id") @db.Uuid
-  tenantId    String         @map("tenant_id") @db.Uuid
-  category    TicketCategory
-  priority    TicketPriority
-  title       String
-  detail      String
-  photoIds    String[]       @map("photo_ids") @db.Uuid
-  visitWindow String         @map("visit_window")
-  allowEnter  Boolean        @default(false) @map("allow_enter")
-  status      TicketStatus   @default(NEW)
-  assigneeId  String?        @map("assignee_id") @db.Uuid
-  slaDueAt    DateTime       @map("sla_due_at") @db.Timestamptz
+  id             String         @id @default(uuid()) @db.Uuid
+  number         String         @unique // TK-0001
+  propertyId     String         @map("property_id") @db.Uuid
+  roomId         String         @map("room_id") @db.Uuid
+  tenantId       String         @map("tenant_id") @db.Uuid
+  category       TicketCategory
+  priority       TicketPriority
+  title          String
+  detail         String
+  photoIds       String[]       @map("photo_ids") @db.Uuid
+  visitWindow    String         @map("visit_window")
+  allowEnter     Boolean        @default(false) @map("allow_enter")
+  status         TicketStatus   @default(NEW)
+  assigneeId     String?        @map("assignee_id") @db.Uuid
+  slaDueAt       DateTime       @map("sla_due_at") @db.Timestamptz
   /// Eskalasi SLA terlewat sudah dikirim ke PIC & Owner (S8-04); dikosongkan saat tiket dibuka kembali.
-  slaEscalatedAt DateTime?   @map("sla_escalated_at") @db.Timestamptz
-  rating      Int?
-  resolvedAt  DateTime?      @map("resolved_at") @db.Timestamptz
-  closedAt    DateTime?      @map("closed_at") @db.Timestamptz
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  slaEscalatedAt DateTime?      @map("sla_escalated_at") @db.Timestamptz
+  rating         Int?
+  resolvedAt     DateTime?      @map("resolved_at") @db.Timestamptz
+  closedAt       DateTime?      @map("closed_at") @db.Timestamptz
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   property Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   room     Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)

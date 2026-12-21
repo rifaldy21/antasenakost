@@ -14,6 +14,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { IsNewPassword } from '../auth/auth.dto';
 import { STAFF_PERMISSIONS, type Permission } from '../auth/permissions';
 
 const ROLES = ['SUPERADMIN', 'OWNER', 'STAFF'] as const;
@@ -43,6 +44,15 @@ export class CreateUserDto {
   @IsOptional()
   @Matches(/^0\d{8,13}$/, { message: 'No. HP diawali 0, 9–14 digit.' })
   phone?: string;
+
+  /** Diisi langsung oleh Super Admin (tanpa undangan email). */
+  @IsNewPassword()
+  password!: string;
+}
+
+export class SetUserPasswordDto {
+  @IsNewPassword()
+  password!: string;
 }
 
 export class UpdateUserDto {

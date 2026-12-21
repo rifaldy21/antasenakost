@@ -66,7 +66,7 @@ export function refreshSession(): Promise<boolean> {
 }
 
 /** Endpoint yang 401-nya bukan karena token akses habis. */
-const NO_REFRESH = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/password', '/auth/otp/request', '/auth/otp/verify'];
+const NO_REFRESH = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/password', '/auth/password/forgot', '/auth/tenant/login', '/auth/otp/request', '/auth/otp/verify'];
 
 async function request<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<{ data: T; meta?: PageMeta }> {
   let res: Response;
@@ -119,8 +119,8 @@ export function errorMessage(e: unknown): string {
   return 'Terjadi kesalahan. Coba lagi.';
 }
 
-/** Unduh file biner dari API (mis. PDF kontrak) dengan sesi cookie, lalu simpan di perangkat. */
-export async function downloadFile(path: string, fileName: string, query?: Query): Promise<void> {
+/** Ambil file biner dari API (cookie sesi ikut terkirim), mis. gambar QRIS untuk ditampilkan. */
+export async function fetchBlob(path: string, query?: Query): Promise<Blob> {
   const get = () => fetch(buildUrl(path, query), { credentials: 'include' });
   let res = await get().catch(() => null);
   if (res?.status === 401 && (await refreshSession())) res = await get().catch(() => null);
@@ -129,7 +129,12 @@ export async function downloadFile(path: string, fileName: string, query?: Query
     const err = ((await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null)?.error;
     throw new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? res.statusText);
   }
-  const url = URL.createObjectURL(await res.blob());
+  return res.blob();
+}
+
+/** Simpan blob sebagai file unduhan. */
+export function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
@@ -137,4 +142,9 @@ export async function downloadFile(path: string, fileName: string, query?: Query
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Unduh file biner dari API (mis. PDF kontrak) dengan sesi cookie, lalu simpan di perangkat. */
+export async function downloadFile(path: string, fileName: string, query?: Query): Promise<void> {
+  saveBlob(await fetchBlob(path, query), fileName);
 }

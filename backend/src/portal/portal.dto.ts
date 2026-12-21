@@ -49,10 +49,17 @@ export class PortalPresignDto {
   size!: number;
 }
 
+export const PORTAL_PAY_METHODS = ['TRANSFER', 'QRIS'] as const;
+
 export class PortalProofDto {
   @ApiProperty({
     description: 'Id file dari /portal/files/presign yang sudah dikonfirmasi',
   })
   @IsUUID()
   proofFileId!: string;
+
+  @ApiPropertyOptional({ enum: PORTAL_PAY_METHODS, default: 'TRANSFER' })
+  @IsOptional()
+  @IsIn([...PORTAL_PAY_METHODS])
+  method: (typeof PORTAL_PAY_METHODS)[number] = 'TRANSFER';
 }

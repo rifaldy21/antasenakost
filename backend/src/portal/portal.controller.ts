@@ -104,8 +104,23 @@ export class PortalController {
     @Body() dto: PortalProofDto,
     @Req() req: Request,
   ) {
-    await this.invoices.tenantProof(t, id, dto.proofFileId, req.ip);
+    await this.invoices.tenantProof(t, id, dto.proofFileId, req.ip, dto.method);
     return this.portal.invoices(t);
+  }
+
+  /** Gambar QRIS merchant properti penghuni (untuk ditampilkan & diunduh). */
+  @Get('qris')
+  async qris(
+    @CurrentTenant() t: TenantPrincipal,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const f = await this.portal.qris(t);
+    res.set({
+      'Content-Type': f.contentType,
+      'Content-Disposition': `inline; filename="${f.fileName}"`,
+      'Cache-Control': 'private, max-age=300',
+    });
+    return new StreamableFile(f.bytes);
   }
 
   // ─── Laporan kerusakan (S8-01, S8-03) ───

@@ -148,6 +148,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/tenant/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AuthController_tenantLogin_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AuthController_forgotPassword_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/otp/request": {
         parameters: {
             query?: never;
@@ -340,6 +372,22 @@ export interface paths {
         patch: operations["UsersController_update_v1"];
         trace?: never;
     };
+    "/api/v1/users/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UsersController_setPassword_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/password-link": {
         parameters: {
             query?: never;
@@ -365,6 +413,38 @@ export interface paths {
         };
         get?: never;
         put: operations["UsersController_setAssignments_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenant-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TenantAccountsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenant-accounts/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["TenantAccountsController_setPassword_v1"];
         post?: never;
         delete?: never;
         options?: never;
@@ -494,6 +574,22 @@ export interface paths {
         get: operations["PropertyRoomsController_list_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/properties/{propertyId}/rooms/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PropertyRoomsController_remove_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -686,6 +782,22 @@ export interface paths {
         get: operations["TenantsController_document_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{id}/portal-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TenantsController_sendPortalPassword_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1572,6 +1684,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portal/qris": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PortalController_qris_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portal/tickets": {
         parameters: {
             query?: never;
@@ -1684,6 +1812,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicController_catalog_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1706,6 +1850,16 @@ export interface components {
         };
         PushUnsubscribeDto: {
             endpoint: string;
+        };
+        TenantLoginDto: {
+            /** @example budi@antasena.id */
+            email: string;
+            /** @example demo1234 */
+            password: string;
+        };
+        ForgotPasswordDto: {
+            /** @example john@penghuni.id */
+            email: string;
         };
         OtpRequestDto: {
             /**
@@ -1730,7 +1884,7 @@ export interface components {
             password: string;
         };
         SetPasswordDto: {
-            /** @description Token dari tautan email undangan/reset */
+            /** @description Token dari tautan email reset password */
             token: string;
             /**
              * @description Minimal 8 karakter, mengandung huruf dan angka
@@ -1753,6 +1907,11 @@ export interface components {
             role: "SUPERADMIN" | "OWNER" | "STAFF";
             /** @example 081234567890 */
             phone?: string;
+            /**
+             * @description Minimal 8 karakter, mengandung huruf dan angka
+             * @example RahasiaKuat2027
+             */
+            password: string;
         };
         UpdateUserDto: {
             name?: string;
@@ -1760,6 +1919,13 @@ export interface components {
             role?: "SUPERADMIN" | "OWNER" | "STAFF";
             phone?: string;
             isActive?: boolean;
+        };
+        SetUserPasswordDto: {
+            /**
+             * @description Minimal 8 karakter, mengandung huruf dan angka
+             * @example RahasiaKuat2027
+             */
+            password: string;
         };
         AssignmentDto: {
             propertyId: string;
@@ -1806,11 +1972,30 @@ export interface components {
             accountNo?: string;
             /** @example PT Antasena Tropical */
             accountName?: string;
+            /** @description Gambar QRIS merchant (file purpose "qris"). null = hapus QRIS. */
+            qrisFileId?: Record<string, never> | null;
+        };
+        FloorLayoutDto: {
+            floor: number;
+            /**
+             * @example [
+             *       "101",
+             *       "102",
+             *       "102A"
+             *     ]
+             */
+            numbers: string[];
         };
         AutoRoomsDto: {
-            perFloor: number;
-            /** @enum {string} */
-            numbering: "FLOOR" | "SEQ";
+            /** @description Susunan manual: jumlah & nomor kamar per lantai. Bila diisi, perFloor & numbering diabaikan. */
+            layout?: components["schemas"]["FloorLayoutDto"][];
+            /** @description Wajib bila layout kosong */
+            perFloor?: number;
+            /**
+             * @description Wajib bila layout kosong
+             * @enum {string}
+             */
+            numbering?: "FLOOR" | "SEQ";
             /** @enum {string} */
             roomType: "Standard" | "Deluxe" | "Suite";
             monthlyPrice: number;
@@ -1875,6 +2060,9 @@ export interface components {
             /** @description Samakan luas kamar dengan luas default tipe */
             applyArea?: boolean;
         };
+        DeleteRoomsDto: {
+            roomIds: string[];
+        };
         UpdateRoomDto: {
             roomTypeId?: string;
             /** @description Luas (m²) */
@@ -1938,7 +2126,7 @@ export interface components {
              * @example payment_proof
              * @enum {string}
              */
-            purpose: "ktp" | "selfie" | "payment_proof" | "contract_signed" | "approval_attachment" | "inspection_photo" | "meter_photo" | "room_photo" | "property_photo" | "ticket_attachment";
+            purpose: "ktp" | "selfie" | "payment_proof" | "contract_signed" | "approval_attachment" | "inspection_photo" | "meter_photo" | "room_photo" | "property_photo" | "qris" | "ticket_attachment";
             /** @example bukti-transfer.jpg */
             fileName: string;
             /** @example image/jpeg */
@@ -1970,6 +2158,11 @@ export interface components {
             nik: string;
             /** @example 081200005507 */
             phone: string;
+            /**
+             * @description Email login portal penghuni. Bila diisi, password awal dikirim ke email ini.
+             * @example nadia@gmail.com
+             */
+            email?: Record<string, never>;
             /** @example Andre (kakak) */
             emergencyName?: string;
             /** @example 081500002290 */
@@ -1984,6 +2177,8 @@ export interface components {
             /** @description Ubah NIK (mis. salah ketik) */
             nik?: string;
             phone?: string;
+            /** @description Ubah email login portal. Email baru menerima password baru; null mencabut akses portal. */
+            email?: Record<string, never> | null;
             emergencyName?: Record<string, never> | null;
             emergencyPhone?: Record<string, never> | null;
             ktpPhotoId?: string;
@@ -2048,7 +2243,7 @@ export interface components {
         };
         PayFeeDto: {
             /** @enum {string} */
-            method: "TRANSFER" | "CASH" | "DEPOSIT";
+            method: "TRANSFER" | "QRIS" | "CASH" | "DEPOSIT";
             /** @description File purpose "payment_proof" */
             proofFileId?: string;
         };
@@ -2067,10 +2262,10 @@ export interface components {
         };
         CreatePaymentDto: {
             /**
-             * @description TRANSFER: bukti diverifikasi dulu. CASH: langsung Paid.
+             * @description TRANSFER/QRIS: bukti diverifikasi dulu. CASH: langsung Paid.
              * @enum {string}
              */
-            method: "TRANSFER" | "CASH" | "DEPOSIT";
+            method: "TRANSFER" | "QRIS" | "CASH" | "DEPOSIT";
             /** @description File purpose "payment_proof"; wajib untuk transfer */
             proofFileId?: string;
         };
@@ -2165,6 +2360,11 @@ export interface components {
         PortalProofDto: {
             /** @description Id file dari /portal/files/presign yang sudah dikonfirmasi */
             proofFileId: string;
+            /**
+             * @default TRANSFER
+             * @enum {string}
+             */
+            method: "TRANSFER" | "QRIS";
         };
         CreateTicketDto: {
             /** @enum {string} */
@@ -2390,6 +2590,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PushUnsubscribeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_tenantLogin_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantLoginDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_forgotPassword_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordDto"];
             };
         };
         responses: {
@@ -2667,6 +2909,29 @@ export interface operations {
             };
         };
     };
+    UsersController_setPassword_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUserPasswordDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     UsersController_passwordLink_v1: {
         parameters: {
             query?: never;
@@ -2698,6 +2963,46 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SetAssignmentsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantAccountsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantAccountsController_setPassword_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUserPasswordDto"];
             };
         };
         responses: {
@@ -2984,6 +3289,29 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PropertyRoomsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                propertyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteRoomsDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -3299,6 +3627,25 @@ export interface operations {
             path: {
                 id: string;
                 kind: "ktp" | "selfie";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TenantsController_sendPortalPassword_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };
@@ -4563,6 +4910,23 @@ export interface operations {
             };
         };
     };
+    PortalController_qris_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     PortalController_ticketList_v1: {
         parameters: {
             query?: never;
@@ -4716,6 +5080,23 @@ export interface operations {
             path: {
                 id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicController_catalog_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

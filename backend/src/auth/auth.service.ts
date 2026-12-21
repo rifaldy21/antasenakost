@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AppException } from '../common/http/http-exception.filter';
 import type { Env } from '../config/env';
+import { MailService } from '../mail/mail.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUserLoader, PORTAL_CONTRACT_STATUSES } from './auth-user.loader';
@@ -26,6 +27,13 @@ import {
   otpMatches,
   otpRetryAfter,
 } from './otp-rules';
+import {
+  generatePassword,
+  recentWithin,
+  RESET_MAX_PER_EMAIL,
+  RESET_MAX_PER_IP,
+  RESET_WINDOW_MS,
+} from './password-rules';
 
 export const sha256 = (v: string) =>
   createHash('sha256').update(v).digest('hex');
@@ -44,12 +52,18 @@ export interface TenantSession {
 }
 
 const PASSWORD_TOKEN_TTL_H = { INVITE: 72, RESET: 2 } as const;
+type PasswordPurpose = keyof typeof PASSWORD_TOKEN_TTL_H;
+/** Pemilik token reset password: pengguna (pengelola) atau penghuni. */
+export type PasswordOwner = { userId: string } | { tenantId: string };
 
 @Injectable()
 export class AuthService {
   private readonly limiter: LoginLimiter;
   /** Waktu permintaan OTP per IP (memori; satu instance). */
   private readonly otpByIp = new Map<string, Date[]>();
+  /** Waktu permintaan "lupa password" per email/IP (memori; satu instance). */
+  private readonly resetRequests = new Map<string, Date[]>();
+  private readonly appUrl: string;
   private readonly otpSecret: string;
   /** Development dengan WA_PROVIDER=log: kode OTP ikut dikembalikan agar bisa login tanpa WA. */
   private readonly otpEcho: boolean;
@@ -63,8 +77,10 @@ export class AuthService {
     private readonly loader: AuthUserLoader,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly mail: MailService,
     config: ConfigService<Env, true>,
   ) {
+    this.appUrl = config.get('APP_URL', { infer: true });
     this.otpSecret = config.get('JWT_SECRET', { infer: true });
     this.otpEcho =
       config.get('NODE_ENV', { infer: true }) !== 'production' &&
@@ -121,7 +137,192 @@ export class AuthService {
     return this.issue(user.id);
   }
 
-  // ─── Login penghuni dengan OTP WhatsApp (S7-01) ───
+  // ─── Login penghuni dengan email + password ───
+
+  async tenantLogin(
+    email: string,
+    password: string,
+    ip: string,
+  ): Promise<TenantSession> {
+    const key = `penghuni:${email}`;
+    const locked = this.limiter.lockedMinutes(key, ip);
+    if (locked)
+      throw new AppException(
+        429,
+        'LOGIN_LOCKED',
+        `Terlalu banyak percobaan gagal. Coba lagi dalam ${locked} menit.`,
+      );
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { email },
+      select: { id: true, passwordHash: true, status: true },
+    });
+    const ok = await argon2.verify(
+      tenant?.passwordHash ?? (await this.dummyHash),
+      password,
+    );
+    if (!tenant || !tenant.passwordHash || !ok) {
+      this.limiter.fail(key, ip);
+      throw new AppException(
+        401,
+        'INVALID_CREDENTIALS',
+        'Email atau password salah.',
+      );
+    }
+    if (tenant.status === 'BLACKLISTED')
+      throw new AppException(
+        403,
+        'ACCOUNT_INACTIVE',
+        'Akses portal tidak tersedia. Hubungi pengelola.',
+      );
+    this.limiter.succeed(key);
+    const session = await this.issueTenant(tenant.id);
+    await this.audit.record({
+      actor: { id: null, label: session.tenant.label },
+      action: 'Login portal',
+      entity: 'Tenant',
+      entityId: tenant.id,
+      summary: `${session.tenant.name} masuk ke portal penghuni`,
+      ip,
+    });
+    return session;
+  }
+
+  /**
+   * Buat password acak untuk penghuni, simpan hash-nya, dan cabut sesi lama.
+   * Kembalikan password mentah untuk dikirim lewat email ({@link sendTenantPassword}) setelah transaksi selesai.
+   */
+  async issueTenantPassword(
+    tenantId: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    const password = generatePassword();
+    await db.tenant.update({
+      where: { id: tenantId },
+      data: { passwordHash: await argon2.hash(password) },
+    });
+    await db.refreshToken.updateMany({
+      where: { tenantId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return password;
+  }
+
+  sendTenantPassword(email: string, name: string, password: string) {
+    return this.mail.send({
+      to: email,
+      subject: 'Akun portal penghuni Antasena Smart Kost',
+      text: [
+        `Halo ${name},`,
+        '',
+        'Akun portal penghuni Antasena Smart Kost Anda sudah siap. Gunakan data berikut untuk masuk:',
+        '',
+        `Email    : ${email}`,
+        `Password : ${password}`,
+        '',
+        `Masuk di: ${this.appUrl}/login?as=penghuni`,
+        '',
+        'Portal bisa dipakai selama kontrak sewa Anda berjalan. Demi keamanan, ganti password lewat "Lupa password?" di halaman masuk, lalu ikuti tautan yang kami kirim ke email ini.',
+        '',
+        'Abaikan email ini bila Anda tidak merasa menyewa kamar di Antasena.',
+      ].join('\n'),
+    });
+  }
+
+  // ─── Lupa password (pengelola & penghuni) ───
+
+  /**
+   * Kirim tautan reset ke email bila terdaftar. Respons selalu sama (cegah enumerasi akun).
+   * Batas: 3 email per alamat per 15 menit (diam-diam) dan 10 permintaan per IP (429).
+   */
+  async forgotPassword(email: string, ip: string) {
+    const now = new Date();
+    const ipKey = `ip:${ip}`;
+    const ipRecent = recentWithin(
+      this.resetRequests.get(ipKey) ?? [],
+      now,
+      RESET_WINDOW_MS,
+    );
+    if (ipRecent.length >= RESET_MAX_PER_IP)
+      throw new AppException(
+        429,
+        'RESET_RATE_LIMITED',
+        'Terlalu banyak permintaan. Coba lagi dalam 15 menit.',
+      );
+    this.resetRequests.set(ipKey, [...ipRecent, now]);
+    const response = { sent: true as const };
+
+    const emailKey = `email:${email}`;
+    const emailRecent = recentWithin(
+      this.resetRequests.get(emailKey) ?? [],
+      now,
+      RESET_WINDOW_MS,
+    );
+    if (emailRecent.length >= RESET_MAX_PER_EMAIL) return response;
+    this.resetRequests.set(emailKey, [...emailRecent, now]);
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, name: true, isActive: true },
+    });
+    if (user?.isActive) {
+      const token = await this.createPasswordToken(
+        { userId: user.id },
+        'RESET',
+      );
+      await this.sendPasswordLink(email, user.name, token, 'RESET');
+      await this.audit.record({
+        actor: { id: user.id, label: user.name },
+        action: 'Minta reset password',
+        entity: 'User',
+        entityId: user.id,
+        summary: `${email} meminta tautan reset password`,
+        ip,
+      });
+      return response;
+    }
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { email },
+      select: { id: true, fullName: true, status: true },
+    });
+    if (tenant && tenant.status !== 'BLACKLISTED') {
+      const token = await this.createPasswordToken(
+        { tenantId: tenant.id },
+        'RESET',
+      );
+      await this.sendPasswordLink(email, tenant.fullName, token, 'RESET');
+      await this.audit.record({
+        actor: { id: null, label: `${tenant.fullName} (penghuni)` },
+        action: 'Minta reset password',
+        entity: 'Tenant',
+        entityId: tenant.id,
+        summary: `${email} meminta tautan reset password portal`,
+        ip,
+      });
+    }
+    return response;
+  }
+
+  sendPasswordLink(
+    email: string,
+    name: string,
+    token: string,
+    purpose: PasswordPurpose,
+  ) {
+    const link = `${this.appUrl}/set-password?token=${token}`;
+    return this.mail.send({
+      to: email,
+      subject:
+        purpose === 'INVITE'
+          ? 'Undangan akun Antasena Smart Kost'
+          : 'Atur ulang password Antasena Smart Kost',
+      text:
+        purpose === 'INVITE'
+          ? `Halo ${name},\n\nAnda ditambahkan sebagai pengguna Antasena Smart Kost. Buat password Anda lewat tautan berikut (berlaku 72 jam):\n${link}\n\nAbaikan email ini bila Anda tidak merasa didaftarkan.`
+          : `Halo ${name},\n\nGunakan tautan berikut untuk mengatur ulang password Anda (berlaku 2 jam):\n${link}\n\nAbaikan email ini bila Anda tidak meminta reset password.`,
+    });
+  }
+
+  // ─── Login penghuni dengan OTP WhatsApp (S7-01, tidak dipakai di UI; menunggu keputusan penyedia WA) ───
 
   /**
    * Respons sama untuk nomor terdaftar maupun tidak (cegah enumerasi). Nomor tidak terdaftar
@@ -307,19 +508,19 @@ export class AuthService {
 
   /** Buat token undangan/reset; kembalikan token mentah untuk dikirim lewat email. */
   async createPasswordToken(
-    userId: string,
-    purpose: keyof typeof PASSWORD_TOKEN_TTL_H,
+    owner: PasswordOwner,
+    purpose: PasswordPurpose,
     db: Prisma.TransactionClient | PrismaService = this.prisma,
   ) {
     const token = newToken();
     // Token lama yang belum dipakai otomatis tidak berlaku.
     await db.passwordToken.updateMany({
-      where: { userId, usedAt: null },
+      where: { ...owner, usedAt: null },
       data: { usedAt: new Date() },
     });
     await db.passwordToken.create({
       data: {
-        userId,
+        ...owner,
         purpose,
         tokenHash: sha256(token),
         expiresAt: new Date(
@@ -333,44 +534,70 @@ export class AuthService {
   async setPassword(token: string, password: string, ip: string) {
     const row = await this.prisma.passwordToken.findUnique({
       where: { tokenHash: sha256(token) },
-      include: { user: true },
+      include: {
+        user: { select: { id: true, name: true, email: true, isActive: true } },
+        tenant: {
+          select: { id: true, fullName: true, email: true, status: true },
+        },
+      },
     });
-    if (
-      !row ||
-      row.usedAt ||
-      row.expiresAt < new Date() ||
-      !row.user.isActive
-    ) {
+    const ownerOk = row?.user
+      ? row.user.isActive
+      : !!row?.tenant?.email && row.tenant.status !== 'BLACKLISTED';
+    if (!row || row.usedAt || row.expiresAt < new Date() || !ownerOk) {
       throw new AppException(
         400,
         'TOKEN_INVALID',
-        'Tautan tidak berlaku atau sudah dipakai. Minta tautan baru ke Super Admin.',
+        'Tautan tidak berlaku atau sudah dipakai. Minta tautan baru lewat "Lupa password?" di halaman masuk.',
       );
     }
     const passwordHash = await argon2.hash(password);
+    const action =
+      row.purpose === 'INVITE' ? 'Aktivasi akun' : 'Reset password';
     await this.prisma.$transaction(async (tx) => {
       await tx.passwordToken.update({
         where: { id: row.id },
         data: { usedAt: new Date() },
       });
-      await tx.user.update({
-        where: { id: row.userId },
-        data: { passwordHash },
-      });
-      await this.revokeAll(row.userId, tx);
-      await this.audit.record(
-        {
-          actor: { id: row.userId, label: `${row.user.name}` },
-          action: row.purpose === 'INVITE' ? 'Aktivasi akun' : 'Reset password',
-          entity: 'User',
-          entityId: row.userId,
-          summary: `${row.user.email} mengatur password`,
-          ip,
-        },
-        tx,
-      );
+      if (row.user) {
+        const u = row.user;
+        await tx.user.update({ where: { id: u.id }, data: { passwordHash } });
+        await this.revokeAll(u.id, tx);
+        await this.audit.record(
+          {
+            actor: { id: u.id, label: u.name },
+            action,
+            entity: 'User',
+            entityId: u.id,
+            summary: `${u.email} mengatur password`,
+            ip,
+          },
+          tx,
+        );
+      } else if (row.tenant) {
+        const t = row.tenant;
+        await tx.tenant.update({ where: { id: t.id }, data: { passwordHash } });
+        await tx.refreshToken.updateMany({
+          where: { tenantId: t.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await this.audit.record(
+          {
+            actor: { id: null, label: `${t.fullName} (penghuni)` },
+            action,
+            entity: 'Tenant',
+            entityId: t.id,
+            summary: `${t.email} mengatur password portal`,
+            ip,
+          },
+          tx,
+        );
+      }
     });
-    return { email: row.user.email };
+    return {
+      email: row.user?.email ?? row.tenant?.email ?? '',
+      audience: row.user ? ('staff' as const) : ('tenant' as const),
+    };
   }
 
   private async issueTenant(tenantId: string): Promise<TenantSession> {

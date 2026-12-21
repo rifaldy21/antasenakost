@@ -95,6 +95,17 @@ export class UpdateRoomTypeDto {
   defaultDaily?: number;
 }
 
+/** Hapus permanen kamar yang belum pernah dipakai (mis. saat mengurangi jumlah lantai). */
+export class DeleteRoomsDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Pilih minimal satu kamar.' })
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  roomIds!: string[];
+}
+
 /** Tetapkan kamar yang sudah ada ke tipe ini (pindah dari tipe lain di properti yang sama). */
 export class AssignRoomTypeDto {
   @ApiProperty({ type: [String] })
@@ -134,7 +145,7 @@ export class CreateRoomsDto {
   @Matches(ROOM_NUMBER_RE, {
     each: true,
     message:
-      'Nomor kamar 3–4 digit, boleh diakhiri huruf (mis. 118 atau 118A).',
+      'Nomor kamar 1–5 karakter, huruf atau angka saja (mis. 118, 118A, A1).',
   })
   numbers!: string[];
 

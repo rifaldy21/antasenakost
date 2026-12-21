@@ -1,4 +1,4 @@
-// Portal penghuni (S7-03 – S7-05). Semua data milik penghuni yang login (token OTP).
+// Portal penghuni (S7-03 – S7-05). Semua data milik penghuni yang login (login email + password).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import type { NotificationItem } from './notification';
@@ -6,6 +6,10 @@ import type { NotificationItem } from './notification';
 export type InvoiceStatus = 'UNPAID' | 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED';
 
 export interface PortalBank { name: string; accountNo: string; accountName: string }
+/** QRIS merchant properti; gambarnya diambil dari GET /portal/qris. */
+export interface PortalQris { propertyName: string; propertyCode: string }
+export type PortalPayMethod = 'TRANSFER' | 'QRIS';
+export interface PortalInvoiceList { items: PortalInvoice[]; bank: PortalBank | null; qris: PortalQris | null }
 
 export interface PortalInvoice {
   id: string;
@@ -69,13 +73,13 @@ export interface PortalMe {
 export const usePortalMe = () => useQuery({ queryKey: ['portal', 'me'], queryFn: () => api<PortalMe>('/portal/me') });
 export const usePortalContract = () => useQuery({ queryKey: ['portal', 'contract'], queryFn: () => api<PortalContract>('/portal/contract') });
 export const usePortalInvoices = () =>
-  useQuery({ queryKey: ['portal', 'invoices'], queryFn: () => api<{ items: PortalInvoice[]; bank: PortalBank | null }>('/portal/invoices') });
+  useQuery({ queryKey: ['portal', 'invoices'], queryFn: () => api<PortalInvoiceList>('/portal/invoices') });
 
 export function useSubmitProof() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, proofFileId }: { id: string; proofFileId: string }) =>
-      api<{ items: PortalInvoice[]; bank: PortalBank | null }>(`/portal/invoices/${id}/proof`, { method: 'POST', body: { proofFileId } }),
+    mutationFn: ({ id, proofFileId, method }: { id: string; proofFileId: string; method: PortalPayMethod }) =>
+      api<PortalInvoiceList>(`/portal/invoices/${id}/proof`, { method: 'POST', body: { proofFileId, method } }),
     onSuccess: (data) => {
       qc.setQueryData(['portal', 'invoices'], data);
       void qc.invalidateQueries({ queryKey: ['portal', 'me'] });

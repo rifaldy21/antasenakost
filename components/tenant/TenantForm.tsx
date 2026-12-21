@@ -30,7 +30,7 @@ export default function TenantForm({
 }) {
   const qc = useQueryClient();
   const [propertyId, setPropertyId] = useState(defaultPropertyId ?? properties[0]?.id ?? '');
-  const [form, setForm] = useState({ fullName: '', nik: '', phone: '', emergencyName: '', emergencyPhone: '' });
+  const [form, setForm] = useState({ fullName: '', nik: '', phone: '', email: '', emergencyName: '', emergencyPhone: '' });
   const [ktp, setKtp] = useState<string>();
   const [selfie, setSelfie] = useState<string>();
   const [uploadKey, setUploadKey] = useState(0);
@@ -63,11 +63,12 @@ export default function TenantForm({
 
   const save = useMutation({
     mutationFn: () =>
-      api<{ id: string }>('/tenants', {
+      api<{ id: string; portalPasswordSent: boolean }>('/tenants', {
         method: 'POST',
         body: {
           propertyId,
           ...form,
+          email: form.email.trim() || undefined,
           emergencyName: form.emergencyName || undefined,
           emergencyPhone: form.emergencyPhone || undefined,
           ktpPhotoId: ktp,
@@ -77,7 +78,7 @@ export default function TenantForm({
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['tenants'] });
       onCreated({ id: r.id, fullName: form.fullName, blacklisted: false });
-      setForm({ fullName: '', nik: '', phone: '', emergencyName: '', emergencyPhone: '' });
+      setForm({ fullName: '', nik: '', phone: '', email: '', emergencyName: '', emergencyPhone: '' });
       setKtp(undefined);
       setSelfie(undefined);
       setUploadKey((k) => k + 1);
@@ -90,6 +91,7 @@ export default function TenantForm({
     if (form.nik.length !== 16) return setError('NIK harus 16 digit.');
     if (check?.registered) return setError('NIK sudah terdaftar. Gunakan data tenant yang ada.');
     if (!/^(\+?62|0)8\d{8,12}$/.test(form.phone.replace(/[\s-]/g, ''))) return setError('No. HP harus diawali 08 dan berisi 10–14 digit.');
+    if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) return setError('Format email tidak valid.');
     if (!ktp || !selfie) return setError('Unggah foto KTP dan foto diri terlebih dahulu.');
     setError('');
     save.mutate();
@@ -116,6 +118,11 @@ export default function TenantForm({
           <span className="small muted">{form.nik.length}/16{checking ? ' · memeriksa…' : check && !check.registered ? ' · NIK belum terdaftar ✓' : ''}</span>
         </label>
         <label className="field">No. HP<input inputMode="tel" value={form.phone} onChange={set('phone')} placeholder="08xx" autoComplete="off" /></label>
+        <label className="field">
+          Email (login portal)
+          <input type="email" value={form.email} onChange={set('email')} placeholder="nama@email.com" autoComplete="off" />
+          <span className="small muted">Password portal dikirim otomatis ke email ini.</span>
+        </label>
         <label className="field">Kontak darurat (nama)<input value={form.emergencyName} onChange={set('emergencyName')} placeholder="Nama & hubungan" /></label>
         <label className="field">Kontak darurat (no. HP)<input inputMode="tel" value={form.emergencyPhone} onChange={set('emergencyPhone')} placeholder="08xx" /></label>
       </div>

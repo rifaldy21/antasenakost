@@ -3,13 +3,13 @@ import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api/client';
 
-/** Tautan dari email undangan / reset password (S1-03). */
+/** Tautan dari email reset password (pengelola maupun penghuni). */
 function SetPasswordForm() {
   const token = useSearchParams().get('token') ?? '';
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<null | 'staff' | 'tenant'>(null);
   const [loading, setLoading] = useState(false);
 
   const weak = password.length > 0 && (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password));
@@ -21,8 +21,8 @@ function SetPasswordForm() {
     setError('');
     setLoading(true);
     try {
-      await api('/auth/password', { method: 'POST', body: { token, password } });
-      setDone(true);
+      const r = await api<{ audience: 'staff' | 'tenant' }>('/auth/password', { method: 'POST', body: { token, password } });
+      setDone(r.audience);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -35,7 +35,7 @@ function SetPasswordForm() {
     return (
       <div className="stack">
         <div className="alert ok" role="status">Password berhasil disimpan. Silakan masuk dengan password baru.</div>
-        <a className="btn primary" href="/login">Ke halaman masuk</a>
+        <a className="btn primary" href={done === 'tenant' ? '/login?as=penghuni' : '/login'}>Ke halaman masuk</a>
       </div>
     );
 

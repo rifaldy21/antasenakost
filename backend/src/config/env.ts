@@ -57,6 +57,14 @@ export const envSchema = z
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(1025),
     SMTP_FROM: z.string().default('Antasena Smart Kost <no-reply@antasena.id>'),
+    /** Akun email pengirim (mis. Gmail + App Password). Kosongkan untuk Mailpit lokal. */
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
+    /** true untuk port 465 (SSL). Port 587 memakai STARTTLS (false). */
+    SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
 
     /** Q-04 (menunggu keputusan Owner): apakah Super Admin boleh menyetujui permintaan. */
     APPROVAL_ALLOW_SUPERADMIN: z

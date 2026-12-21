@@ -12,8 +12,9 @@ import FileUpload from '@/components/FileUpload';
 import { MoneyInput } from '@/components/property/fields';
 import { RoomFacilityPicker } from '@/components/room/facilities';
 import { useRole } from '@/components/RoleProvider';
+import RoomNumberEditor, { roomNumberProblems } from '@/components/room/RoomNumberEditor';
 
-const ROOM_NO = /^\d{3,4}[A-Z]?$/;
+const ROOM_NO = /^[A-Z0-9]{1,5}$/;
 type Result = { created: { number: string }[]; monthlyPrice: number; priceApproval: string | null };
 
 export default function TambahKamar() {
@@ -32,6 +33,9 @@ export default function TambahKamar() {
   const [floor, setFloor] = useState(1);
   const [start, setStart] = useState(1);
   const [count, setCount] = useState(5);
+  // Nomor hasil pola (lantai + urutan) yang diubah manual, per posisi. Direset bila lantai/urutan awal berubah.
+  const [edits, setEdits] = useState<Record<number, string>>({});
+  useEffect(() => setEdits({}), [floor, start]);
   const [typeId, setTypeId] = useState('');
   const [area, setArea] = useState(12);
   const [monthly, setMonthly] = useState(0);
@@ -58,7 +62,8 @@ export default function TambahKamar() {
   }, [types.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const existing = useMemo(() => new Set((rooms.data ?? []).map((r) => r.number)), [rooms.data]);
-  const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: Math.max(0, Math.min(30, count)) }, (_, i) => `${floor}${String(start + i).padStart(2, '0')}`);
+  const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: Math.max(0, Math.min(30, count)) }, (_, i) => edits[i] ?? `${floor}${String(start + i).padStart(2, '0')}`);
+  const problems = useMemo(() => roomNumberProblems(numbers, existing), [numbers.join(','), existing]); // eslint-disable-line react-hooks/exhaustive-deps
   const dupes = numbers.filter((n) => existing.has(n));
   const priceChanged = !!type && (monthly !== type.defaultMonthly || daily !== type.defaultDaily);
   const needApproval = priceChanged && !!prop && !can('room.price', prop.code);
@@ -85,9 +90,10 @@ export default function TambahKamar() {
   const submit = () => {
     setSaved(null);
     if (!numbers.length) return setError('Isi nomor kamar.');
-    if (numbers.some((n) => !ROOM_NO.test(n))) return setError('Nomor kamar 3–4 digit, boleh diakhiri huruf (mis. 118 atau 118A).');
+    if (numbers.some((n) => !ROOM_NO.test(n))) return setError('Nomor kamar 1–5 karakter, huruf atau angka saja (mis. 118, 118A, A1).');
     if (floor < 1 || floor > prop.floors) return setError(`${prop.name} hanya punya ${prop.floors} lantai.`);
     if (dupes.length) return setError(`Nomor ${dupes.join(', ')} sudah ada di ${prop.name}.`);
+    if (new Set(numbers).size !== numbers.length) return setError('Ada nomor kamar yang ganda.');
     if (!typeId) return setError('Pilih tipe kamar.');
     if (monthly < 100_000) return setError('Harga bulanan minimal Rp 100.000.');
     if (meter !== 'INCLUDED' && meterNo && !/^\d{6,20}$/.test(meterNo)) return setError('No. meter 6–20 digit angka.');
@@ -130,11 +136,14 @@ export default function TambahKamar() {
                 </>
               )}
             </div>
-            {numbers.length > 0 && (
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} aria-label="Pratinjau nomor kamar">
-                {numbers.map((n) => <span key={n} className="chip" style={{ background: existing.has(n) ? '#FDE2E2' : 'var(--sand)', color: existing.has(n) ? 'var(--red)' : 'var(--wood-dark)' }}>{n}{existing.has(n) ? ' · sudah ada' : ''}</span>)}
+            {mode === 'bulk' && numbers.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                <span className="small muted">Nomor bisa diubah satu per satu. Merah = format salah, ganda, atau sudah ada.</span>
+                <RoomNumberEditor label="Nomor kamar baru" numbers={numbers} problems={problems}
+                  onChange={(next) => setEdits(Object.fromEntries(next.map((n, i) => [i, n])))} />
               </div>
             )}
+            {mode === 'single' && no && existing.has(no) && <span className="small" style={{ color: 'var(--red)' }}>Nomor {no} sudah ada di {prop.name}.</span>}
           </div>
 
           <div className="card stack">

@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
@@ -7,12 +8,29 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { PASSWORD_MIN, PASSWORD_MSG, PASSWORD_RE } from './password-rules';
+
+const trimLower = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Aturan password baru (dipakai di atur password, tambah pengguna, ubah password). */
+export const IsNewPassword = () =>
+  applyDecorators(
+    ApiProperty({
+      example: 'RahasiaKuat2027',
+      description: 'Minimal 8 karakter, mengandung huruf dan angka',
+    }),
+    IsString(),
+    MinLength(PASSWORD_MIN, {
+      message: `Password minimal ${PASSWORD_MIN} karakter.`,
+    }),
+    MaxLength(200),
+    Matches(PASSWORD_RE, { message: PASSWORD_MSG }),
+  );
 
 export class LoginDto {
   @ApiProperty({ example: 'budi@antasena.id' })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
+  @Transform(trimLower)
   @IsEmail({}, { message: 'Format email tidak valid.' })
   email!: string;
 
@@ -24,22 +42,23 @@ export class LoginDto {
 }
 
 export class SetPasswordDto {
-  @ApiProperty({ description: 'Token dari tautan email undangan/reset' })
+  @ApiProperty({ description: 'Token dari tautan email reset password' })
   @IsString()
   @MinLength(20)
   token!: string;
 
-  @ApiProperty({
-    example: 'RahasiaKuat2027',
-    description: 'Minimal 8 karakter, mengandung huruf dan angka',
-  })
-  @IsString()
-  @MinLength(8, { message: 'Password minimal 8 karakter.' })
-  @MaxLength(200)
-  @Matches(/(?=.*[A-Za-z])(?=.*\d)/, {
-    message: 'Password harus mengandung huruf dan angka.',
-  })
+  @IsNewPassword()
   password!: string;
+}
+
+/** Login portal penghuni: email + password yang dikirim lewat email. */
+export class TenantLoginDto extends LoginDto {}
+
+export class ForgotPasswordDto {
+  @ApiProperty({ example: 'john@penghuni.id' })
+  @Transform(trimLower)
+  @IsEmail({}, { message: 'Format email tidak valid.' })
+  email!: string;
 }
 
 const phone = ({ value }: { value: unknown }) =>

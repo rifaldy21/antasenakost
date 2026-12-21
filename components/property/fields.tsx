@@ -1,6 +1,9 @@
 'use client';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import FileUpload from '@/components/FileUpload';
 import { parseRupiah, type PropertySettings } from '@/lib/api/property';
+import { fileUrl } from '@/lib/api/upload';
 
 /** Input Rupiah berformat 1.500.000. `nullable` = kosong berarti "tidak diatur" (null). */
 export function MoneyInput({
@@ -50,7 +53,26 @@ export const DEFAULT_SETTINGS: PropertySettings = {
   bankName: 'BCA',
   accountNo: '',
   accountName: 'PT Antasena Tropical',
+  qrisFileId: null,
 };
+
+/** QRIS merchant properti: pratinjau gambar saat ini, ganti, atau hapus. Disimpan bersama pengaturan. */
+function QrisField({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const [uploadKey, setUploadKey] = useState(0);
+  const url = useQuery({ queryKey: ['file-url', value], queryFn: () => fileUrl(value!), enabled: !!value, staleTime: 4 * 60_000 });
+  return (
+    <div className="qris-field">
+      <div className="qris-preview" aria-label="Pratinjau QRIS">
+        {value ? (url.data ? <img src={url.data.url} alt="QRIS merchant" /> : <span className="small muted">Memuat…</span>) : <span className="small muted">Belum ada QRIS</span>}
+      </div>
+      <div className="stack" style={{ gap: 8, flex: 1, minWidth: 220 }}>
+        <FileUpload key={uploadKey} label={value ? 'Ganti gambar QRIS' : 'Unggah gambar QRIS'} purpose="qris" accept="image/png,image/jpeg,image/webp" onChange={(ids) => ids[0] && onChange(ids[0])} />
+        <span className="small muted">Gambar QRIS statis dari bank/penyedia (PNG/JPG, maks. 5 MB). Penghuni bisa melihat dan mengunduhnya di halaman tagihan, lalu mengisi nominal sesuai tagihan.</span>
+        {value && <button type="button" className="btn sm danger" style={{ alignSelf: 'flex-start' }} onClick={() => { onChange(null); setUploadKey((k) => k + 1); }}>Hapus QRIS</button>}
+      </div>
+    </div>
+  );
+}
 
 const BANKS = ['BCA', 'Mandiri', 'BRI', 'BNI', 'BSI', 'CIMB Niaga', 'Permata'];
 
@@ -96,6 +118,8 @@ export function SettingsFields({
         <label className="field">No. rekening *<input inputMode="numeric" value={s.accountNo ?? ''} onChange={(e) => set('accountNo', e.target.value.replace(/\D/g, ''))} />{err('accountNo')}</label>
         <label className="field">Atas nama *<input value={s.accountName ?? ''} onChange={(e) => set('accountName', e.target.value)} />{err('accountName')}</label>
       </div>
+      <h3 style={{ margin: 0 }}>QRIS merchant (opsional)</h3>
+      <QrisField value={s.qrisFileId ?? null} onChange={(id) => set('qrisFileId', id)} />
     </>
   );
 }

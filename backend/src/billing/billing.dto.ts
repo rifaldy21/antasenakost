@@ -77,7 +77,7 @@ export class PropertyQueryDto {
 export class CreatePaymentDto {
   @ApiProperty({
     enum: PaymentMethod,
-    description: 'TRANSFER: bukti diverifikasi dulu. CASH: langsung Paid.',
+    description: 'TRANSFER/QRIS: bukti diverifikasi dulu. CASH: langsung Paid.',
   })
   @IsEnum(PaymentMethod)
   method!: PaymentMethod;

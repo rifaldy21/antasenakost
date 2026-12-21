@@ -5,9 +5,10 @@ import { can, propertyScope, type AuthUser } from '../auth/auth-user';
 import { AppException } from '../common/http/http-exception.filter';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { generateRoomNumbers } from '../rooms/room-rules';
+import { generateRoomNumbers, layoutRooms } from '../rooms/room-rules';
 import {
   DEFAULT_ROOM_TYPES,
+  type AutoRoomsDto,
   type CreatePropertyDto,
   type PropertySettingsDto,
   type UpdatePropertyDto,
@@ -57,6 +58,7 @@ const SETTING_KEYS = [
   'bankName',
   'accountNo',
   'accountName',
+  'qrisFileId',
 ] as const;
 
 type Occupancy = {
@@ -107,6 +109,21 @@ export class PropertiesService {
   }
 
   /** FR-M2-02–04: properti, pengaturan, tipe kamar default, dan N kamar dalam satu transaksi. */
+  /** Nomor kamar awal: susunan manual per lantai (layout) atau pola otomatis (perFloor × numbering). */
+  private roomNumbers(floors: number, rooms: AutoRoomsDto) {
+    if (!rooms.layout)
+      return generateRoomNumbers(floors, rooms.perFloor!, rooms.numbering!);
+    const { rooms: list, errors } = layoutRooms(rooms.layout, floors);
+    if (errors.length)
+      throw new AppException(
+        422,
+        'VALIDATION_FAILED',
+        'Susunan kamar per lantai tidak valid.',
+        errors,
+      );
+    return list;
+  }
+
   async create(actor: AuthUser, dto: CreatePropertyDto, ip?: string) {
     const missing = (['bankName', 'accountNo', 'accountName'] as const).filter(
       (k) => !dto.settings[k],
@@ -126,11 +143,11 @@ export class PropertiesService {
       );
     await this.assertPic(dto.picUserId);
     await this.files.assertAttachable(dto.photoIds, 'property_photo');
+    if (dto.settings.qrisFileId)
+      await this.files.assertAttachable([dto.settings.qrisFileId], 'qris');
 
     const { settings, rooms, ...data } = dto;
-    const numbers = rooms
-      ? generateRoomNumbers(data.floors, rooms.perFloor, rooms.numbering)
-      : [];
+    const numbers = rooms ? this.roomNumbers(data.floors, rooms) : [];
     const roomCapacity =
       data.roomCapacity ?? (rooms ? numbers.length : undefined);
     if (!roomCapacity)
@@ -278,6 +295,8 @@ export class PropertiesService {
     });
     if (!before)
       throw new AppException(404, 'NOT_FOUND', 'Properti tidak ditemukan.');
+    if (dto.qrisFileId && dto.qrisFileId !== before.qrisFileId)
+      await this.files.assertAttachable([dto.qrisFileId], 'qris');
     return this.prisma.$transaction(async (tx) => {
       const after = await tx.propertySetting.update({
         where: { propertyId: id },

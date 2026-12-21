@@ -19,6 +19,7 @@ import {
   CeilingDto,
   CreateUserDto,
   SetAssignmentsDto,
+  SetUserPasswordDto,
   UpdateUserDto,
 } from './users.dto';
 import { UsersService } from './users.service';
@@ -53,7 +54,18 @@ export class UsersController {
     return this.users.update(actor, id, dto, req.ip);
   }
 
-  /** Kirim ulang undangan (belum aktivasi) atau tautan reset password. */
+  /** Super Admin mengisi password baru secara langsung. */
+  @Put(':id/password')
+  setPassword(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetUserPasswordDto,
+    @Req() req: Request,
+  ) {
+    return this.users.setPassword(actor, id, dto.password, req.ip);
+  }
+
+  /** Kirim ulang undangan (belum aktivasi) atau tautan reset password lewat email. */
   @Post(':id/password-link')
   @HttpCode(200)
   passwordLink(
@@ -72,6 +84,29 @@ export class UsersController {
     @Req() req: Request,
   ) {
     return this.users.setAssignments(actor, id, dto, req.ip);
+  }
+}
+
+/** Akun portal penghuni: Super Admin bisa melihat dan mengganti password secara manual. */
+@ApiTags('users')
+@Controller('tenant-accounts')
+@RequirePerm('users.manage')
+export class TenantAccountsController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get()
+  list() {
+    return this.users.listTenantAccounts();
+  }
+
+  @Put(':id/password')
+  setPassword(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetUserPasswordDto,
+    @Req() req: Request,
+  ) {
+    return this.users.setTenantPassword(actor, id, dto.password, req.ip);
   }
 }
 

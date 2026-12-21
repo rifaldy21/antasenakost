@@ -3,6 +3,7 @@ import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsEmail,
   IsEnum,
   IsIn,
   IsOptional,
@@ -23,6 +24,10 @@ const phone = ({ value }: { value: unknown }) =>
   typeof value === 'string'
     ? value.replace(/[^\d+]/g, '').replace(/^\+?62/, '0')
     : value;
+/** Email penghuni: huruf kecil; string kosong = tidak ada email. */
+const email = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() || null : value;
+const EMAIL_MSG = 'Format email tidak valid.';
 const digits = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.replace(/\D/g, '') : value;
 const NotNullIfPresent = () =>
@@ -69,6 +74,17 @@ export class CreateTenantDto {
   @Matches(PHONE_RE, { message: PHONE_MSG })
   phone: string;
 
+  @ApiPropertyOptional({
+    example: 'nadia@gmail.com',
+    description:
+      'Email login portal penghuni. Bila diisi, password awal dikirim ke email ini.',
+  })
+  @IsOptional()
+  @Transform(email)
+  @IsEmail({}, { message: EMAIL_MSG })
+  @MaxLength(200)
+  email?: string | null;
+
   @ApiPropertyOptional({ example: 'Andre (kakak)' })
   @IsOptional()
   @Transform(trim)
@@ -111,6 +127,17 @@ export class UpdateTenantDto {
   @Transform(phone)
   @Matches(PHONE_RE, { message: PHONE_MSG })
   phone?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Ubah email login portal. Email baru menerima password baru; null mencabut akses portal.',
+  })
+  @IsOptional()
+  @Transform(email)
+  @IsEmail({}, { message: EMAIL_MSG })
+  @MaxLength(200)
+  email?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()

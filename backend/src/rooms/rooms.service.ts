@@ -9,12 +9,17 @@ import { jakartaDate, JAKARTA_TZ } from '../common/time/jakarta';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PropertiesService } from '../properties/properties.service';
-import { manualTargets, ROOM_STATUS_LABEL } from './room-rules';
+import {
+  manualTargets,
+  ROOM_STATUS_LABEL,
+  roomDeleteBlockers,
+} from './room-rules';
 import type {
   AssignRoomTypeDto,
   ChangeStatusDto,
   CreateRoomTypeDto,
   CreateRoomsDto,
+  DeleteRoomsDto,
   PriceChangeDto,
   UpdateRoomDto,
   UpdateRoomTypeDto,
@@ -314,6 +319,103 @@ export class RoomsService implements OnModuleInit {
         },
         tx,
       );
+    });
+  }
+
+  /**
+   * Hapus permanen kamar yang belum pernah dipakai, satu atau banyak sekaligus (semua atau tidak sama sekali).
+   * Ditolak bila ada kamar yang terisi/dipesan, punya kontrak, catatan meter, keluhan, atau pengajuan
+   * yang menunggu persetujuan; pesan menyebut nomor kamar dan alasannya.
+   */
+  async deleteRooms(
+    actor: AuthUser,
+    propertyId: string,
+    dto: DeleteRoomsDto,
+    ip?: string,
+  ) {
+    PropertiesService.assertCan(actor, 'property.manage', propertyId);
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM rooms WHERE id = ANY(${dto.roomIds}::uuid[]) AND property_id = ${propertyId}::uuid FOR UPDATE`;
+      if (locked.length !== dto.roomIds.length)
+        throw new AppException(
+          404,
+          'NOT_FOUND',
+          'Sebagian kamar tidak ditemukan di properti ini.',
+        );
+      const rooms = await tx.room.findMany({
+        where: { id: { in: dto.roomIds } },
+        orderBy: [{ floor: 'asc' }, { number: 'asc' }],
+        include: {
+          roomType: { select: { name: true } },
+          property: { select: { name: true } },
+          _count: {
+            select: { contracts: true, meterReadings: true, tickets: true },
+          },
+        },
+      });
+      const pending = await tx.approvalRequest.findMany({
+        where: { propertyId, status: 'PENDING', subjectType: 'Room' },
+        select: { subjectId: true, payload: true },
+      });
+      // Pengajuan harga bisa mencakup beberapa kamar sekaligus (payload.roomIds).
+      const payloadRooms = (payload: unknown): unknown[] => {
+        const ids = (payload as { roomIds?: unknown } | null)?.roomIds;
+        return Array.isArray(ids) ? ids : [];
+      };
+      const pendingFor = (id: string) =>
+        pending.filter(
+          (a) => a.subjectId === id || payloadRooms(a.payload).includes(id),
+        ).length;
+      const blocked = rooms
+        .map((r) => ({
+          number: r.number,
+          reasons: roomDeleteBlockers({
+            number: r.number,
+            status: r.status,
+            contracts: r._count.contracts,
+            meterReadings: r._count.meterReadings,
+            tickets: r._count.tickets,
+            pendingApprovals: pendingFor(r.id),
+          }),
+        }))
+        .filter((b) => b.reasons.length);
+      if (blocked.length)
+        throw new AppException(
+          409,
+          'ROOM_IN_USE',
+          `${blocked.length} kamar tidak bisa dihapus karena sudah dipakai. Ubah statusnya menjadi Perbaikan bila tidak ingin disewakan.`,
+          blocked.map((b) => `${b.number}: ${b.reasons.join(', ')}`),
+        );
+
+      await tx.room.deleteMany({ where: { id: { in: dto.roomIds } } });
+      const numbers = rooms.map((r) => r.number);
+      await this.audit.record(
+        {
+          actor,
+          action: 'Hapus kamar',
+          entity: 'Room',
+          entityId: rooms[0].id,
+          summary: `${numbers.length > 1 ? `${numbers.length} kamar (${numbers.join(', ')})` : `Kamar ${numbers[0]}`} · ${rooms[0].property.name}`,
+          before: rooms.map((r) => ({
+            id: r.id,
+            number: r.number,
+            floor: r.floor,
+            roomType: r.roomType.name,
+            area: r.area,
+            monthlyPrice: r.monthlyPrice,
+            dailyPrice: r.dailyPrice,
+            status: r.status,
+            facilities: r.facilities,
+            photoIds: r.photoIds,
+          })),
+          propertyId,
+          ip,
+        },
+        tx,
+      );
+      return { deleted: rooms.length, numbers };
     });
   }
 

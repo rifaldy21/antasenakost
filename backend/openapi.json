@@ -275,6 +275,54 @@
         ]
       }
     },
+    "/api/v1/auth/tenant/login": {
+      "post": {
+        "operationId": "AuthController_tenantLogin_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/forgot": {
+      "post": {
+        "operationId": "AuthController_forgotPassword_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/otp/request": {
       "post": {
         "operationId": "AuthController_requestOtp_v1",
@@ -635,6 +683,39 @@
         ]
       }
     },
+    "/api/v1/users/{id}/password": {
+      "put": {
+        "operationId": "UsersController_setPassword_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/v1/users/{id}/password-link": {
       "post": {
         "operationId": "UsersController_passwordLink_v1",
@@ -677,6 +758,53 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SetAssignmentsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/tenant-accounts": {
+      "get": {
+        "operationId": "TenantAccountsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/tenant-accounts/{id}/password": {
+      "put": {
+        "operationId": "TenantAccountsController_setPassword_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserPasswordDto"
               }
             }
           }
@@ -1016,6 +1144,39 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/properties/{propertyId}/rooms/delete": {
+      "post": {
+        "operationId": "PropertyRoomsController_remove_v1",
+        "parameters": [
+          {
+            "name": "propertyId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRoomsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -1467,6 +1628,29 @@
                 "ktp",
                 "selfie"
               ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "tenants"
+        ]
+      }
+    },
+    "/api/v1/tenants/{id}/portal-password": {
+      "post": {
+        "operationId": "TenantsController_sendPortalPassword_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3316,6 +3500,20 @@
         ]
       }
     },
+    "/api/v1/portal/qris": {
+      "get": {
+        "operationId": "PortalController_qris_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "portal"
+        ]
+      }
+    },
     "/api/v1/portal/tickets": {
       "get": {
         "operationId": "PortalController_ticketList_v1",
@@ -3525,6 +3723,20 @@
           "portal"
         ]
       }
+    },
+    "/api/v1/public/properties": {
+      "get": {
+        "operationId": "PublicController_catalog_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
     }
   },
   "info": {
@@ -3613,6 +3825,35 @@
           "endpoint"
         ]
       },
+      "TenantLoginDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "budi@antasena.id"
+          },
+          "password": {
+            "type": "string",
+            "example": "demo1234"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "ForgotPasswordDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "john@penghuni.id"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
       "OtpRequestDto": {
         "type": "object",
         "properties": {
@@ -3666,7 +3907,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "Token dari tautan email undangan/reset"
+            "description": "Token dari tautan email reset password"
           },
           "password": {
             "type": "string",
@@ -3720,12 +3961,18 @@
           "phone": {
             "type": "string",
             "example": "081234567890"
+          },
+          "password": {
+            "type": "string",
+            "example": "RahasiaKuat2027",
+            "description": "Minimal 8 karakter, mengandung huruf dan angka"
           }
         },
         "required": [
           "name",
           "email",
-          "role"
+          "role",
+          "password"
         ]
       },
       "UpdateUserDto": {
@@ -3749,6 +3996,19 @@
             "type": "boolean"
           }
         }
+      },
+      "SetUserPasswordDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "example": "RahasiaKuat2027",
+            "description": "Minimal 8 karakter, mengandung huruf dan angka"
+          }
+        },
+        "required": [
+          "password"
+        ]
       },
       "AssignmentDto": {
         "type": "object",
@@ -3893,23 +4153,62 @@
           "accountName": {
             "type": "string",
             "example": "PT Antasena Tropical"
+          },
+          "qrisFileId": {
+            "type": "object",
+            "nullable": true,
+            "description": "Gambar QRIS merchant (file purpose \"qris\"). null = hapus QRIS."
           }
         }
+      },
+      "FloorLayoutDto": {
+        "type": "object",
+        "properties": {
+          "floor": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "numbers": {
+            "example": [
+              "101",
+              "102",
+              "102A"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "floor",
+          "numbers"
+        ]
       },
       "AutoRoomsDto": {
         "type": "object",
         "properties": {
+          "layout": {
+            "description": "Susunan manual: jumlah & nomor kamar per lantai. Bila diisi, perFloor & numbering diabaikan.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorLayoutDto"
+            }
+          },
           "perFloor": {
             "type": "number",
             "minimum": 1,
-            "maximum": 50
+            "maximum": 50,
+            "description": "Wajib bila layout kosong"
           },
           "numbering": {
             "type": "string",
             "enum": [
               "FLOOR",
               "SEQ"
-            ]
+            ],
+            "description": "Wajib bila layout kosong"
           },
           "roomType": {
             "type": "string",
@@ -3927,8 +4226,6 @@
           }
         },
         "required": [
-          "perFloor",
-          "numbering",
           "roomType",
           "monthlyPrice",
           "dailyPrice"
@@ -4124,6 +4421,20 @@
           "roomIds"
         ]
       },
+      "DeleteRoomsDto": {
+        "type": "object",
+        "properties": {
+          "roomIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "roomIds"
+        ]
+      },
       "UpdateRoomDto": {
         "type": "object",
         "properties": {
@@ -4308,6 +4619,7 @@
               "meter_photo",
               "room_photo",
               "property_photo",
+              "qris",
               "ticket_attachment"
             ],
             "example": "payment_proof"
@@ -4392,6 +4704,11 @@
             "type": "string",
             "example": "081200005507"
           },
+          "email": {
+            "type": "object",
+            "example": "nadia@gmail.com",
+            "description": "Email login portal penghuni. Bila diisi, password awal dikirim ke email ini."
+          },
           "emergencyName": {
             "type": "string",
             "example": "Andre (kakak)"
@@ -4430,6 +4747,11 @@
           },
           "phone": {
             "type": "string"
+          },
+          "email": {
+            "type": "object",
+            "nullable": true,
+            "description": "Ubah email login portal. Email baru menerima password baru; null mencabut akses portal."
           },
           "emergencyName": {
             "type": "object",
@@ -4585,6 +4907,7 @@
             "type": "string",
             "enum": [
               "TRANSFER",
+              "QRIS",
               "CASH",
               "DEPOSIT"
             ]
@@ -4649,10 +4972,11 @@
             "type": "string",
             "enum": [
               "TRANSFER",
+              "QRIS",
               "CASH",
               "DEPOSIT"
             ],
-            "description": "TRANSFER: bukti diverifikasi dulu. CASH: langsung Paid."
+            "description": "TRANSFER/QRIS: bukti diverifikasi dulu. CASH: langsung Paid."
           },
           "proofFileId": {
             "type": "string",
@@ -4929,6 +5253,14 @@
           "proofFileId": {
             "type": "string",
             "description": "Id file dari /portal/files/presign yang sudah dikonfirmasi"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "QRIS"
+            ],
+            "default": "TRANSFER"
           }
         },
         "required": [

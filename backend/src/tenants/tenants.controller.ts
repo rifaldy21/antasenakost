@@ -84,6 +84,18 @@ export class TenantsController {
     return this.tenants.update(user, id, dto, req.ip);
   }
 
+  /** Buat password portal baru dan kirim ke email penghuni. */
+  @Post(':id/portal-password')
+  @HttpCode(200)
+  @RequirePerm('tenant.create')
+  sendPortalPassword(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    return this.tenants.sendPortalPassword(user, id, req.ip);
+  }
+
   /** Owner/Super Admin: langsung. Staff (`tenant.blacklist.request`): diajukan ke Owner. */
   @Post(':id/blacklist')
   @HttpCode(200)

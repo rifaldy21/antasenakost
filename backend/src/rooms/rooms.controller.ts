@@ -20,6 +20,7 @@ import {
   ChangeStatusDto,
   CreateRoomsDto,
   CreateRoomTypeDto,
+  DeleteRoomsDto,
   PriceChangeDto,
   RoomTypeQueryDto,
   UpdateRoomDto,
@@ -95,6 +96,19 @@ export class PropertyRoomsController {
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
   ) {
     return this.rooms.listByProperty(user, propertyId);
+  }
+
+  /** Hapus permanen kamar yang belum pernah dipakai, mis. sebelum mengurangi jumlah lantai. */
+  @Post('delete')
+  @HttpCode(200)
+  @RequirePerm('property.manage')
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: DeleteRoomsDto,
+    @Req() req: Request,
+  ) {
+    return this.rooms.deleteRooms(user, propertyId, dto, req.ip);
   }
 }
 

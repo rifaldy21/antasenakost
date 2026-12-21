@@ -42,6 +42,8 @@ export interface TenantItem {
   fullName: string;
   nikMasked: string;
   phone: string;
+  /** Email login portal penghuni. */
+  email: string | null;
   status: ApiTenantStatus;
   blacklistReason: string | null;
   blacklistedAt: string | null;
@@ -64,6 +66,8 @@ export interface TenantDetail extends TenantItem {
   emergencyPhone: string | null;
   hasKtpPhoto: boolean;
   hasSelfiePhoto: boolean;
+  /** Sudah punya password portal (dikirim lewat email). */
+  portalAccess: boolean;
   updatedAt: string;
   contracts: { id: string; number: string; status: ContractStatus; startDate: string; endDate: string; monthlyRent: number; room: { id: string; number: string; property: PropertyRef } }[];
   pendingBlacklist: { id: string; number: string } | null;

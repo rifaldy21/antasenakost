@@ -386,7 +386,7 @@ Validasi: nama, kode, kota, alamat (min. 10 karakter), PIC, dan nomor rekening w
 | BR-20 | Petugas tiket hanya boleh dipilih dari staff yang punya `ticket.handle` di properti tiket. |
 | BR-21 | Tiket hanya menjadi Ditutup setelah dikonfirmasi tenant (rating), atau ditutup otomatis setelah N hari tanpa respons (N perlu dikonfirmasi). |
 | BR-22 | Audit log bersifat append-only. |
-| BR-23 | Nomor kamar unik per properti. Format 3–4 digit, boleh diakhiri satu huruf. |
+| BR-23 | Nomor kamar unik per properti. Bebas 1–5 karakter huruf/angka (mis. 118, 118A, A1). |
 | BR-24 | Kode properti 3 huruf kapital, unik, dan tidak dapat diubah. |
 
 ---

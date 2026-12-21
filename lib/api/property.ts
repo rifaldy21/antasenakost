@@ -59,7 +59,19 @@ export interface PropertySettings {
   bankName: string | null;
   accountNo: string | null;
   accountName: string | null;
+  /** Gambar QRIS merchant (file purpose "qris"); null = belum ada. */
+  qrisFileId: string | null;
 }
+
+/** Field yang diterima PUT /properties/:id/settings. Respons GET berisi kolom lain (propertyId, updatedAt) yang ditolak validasi. */
+export const SETTING_KEYS = [
+  'checkInTime', 'checkOutTime', 'holdHours', 'dueDay', 'invoiceLeadDays', 'lateFeePerDay', 'lateFeeGraceDays', 'lateFeeCap',
+  'defaultDeposit', 'discountCap', 'refundApprovalCap', 'electricityTariff', 'waterFlatFee', 'monthlyTarget', 'bankName', 'accountNo', 'accountName', 'qrisFileId',
+] as const satisfies readonly (keyof PropertySettings)[];
+
+/** Ambil hanya field pengaturan yang boleh dikirim ke API. */
+export const settingsBody = (s: PropertySettings): PropertySettings =>
+  Object.fromEntries(SETTING_KEYS.map((k) => [k, s[k]])) as unknown as PropertySettings;
 
 export interface RoomType {
   id: string;

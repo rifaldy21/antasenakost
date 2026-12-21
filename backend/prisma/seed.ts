@@ -41,7 +41,15 @@ import {
 import { PiiCipher } from '../src/common/crypto/pii';
 import { jakartaDate } from '../src/common/time/jakarta';
 import { addMonths as addMonthsIso } from '../src/contracts/contract-rules';
+import {
+  CreateBucketCommand,
+  HeadBucketCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const prisma = new PrismaClient();
 const pii = new PiiCipher(
@@ -74,6 +82,7 @@ const PROPERTIES = [
     name: 'Kost Living Bogor',
     city: 'Bogor, Jawa Barat',
     address: 'Jl. Pajajaran No. 18',
+    phone: '081211180018', // WhatsApp admin properti (tombol "Hubungi Kami" di /kost)
     floors: 3,
     capacity: 30,
     target: 42_000_000,
@@ -86,6 +95,7 @@ const PROPERTIES = [
     name: 'Kost Living Ciledug',
     city: 'Tangerang, Banten',
     address: 'Jl. HOS Cokroaminoto No. 7',
+    phone: '081277720007',
     floors: 2,
     capacity: 18,
     target: 26_000_000,
@@ -166,6 +176,8 @@ interface NamedTenant {
   name: string;
   nik: string;
   phone: string;
+  /** Email login portal (password demo1234). */
+  email?: string;
   emergency: [string, string];
   status: 'ACTIVE' | 'RESERVED' | 'CHECKED_OUT' | 'BLACKLISTED';
   /** Properti asal untuk tenant tanpa kontrak. */
@@ -189,6 +201,7 @@ const TENANTS: NamedTenant[] = [
     name: 'John',
     nik: '3271000000000012',
     phone: '081200004410',
+    email: 'john@penghuni.id',
     emergency: ['Maria (istri)', '081300009921'],
     status: 'ACTIVE',
     contract: {
@@ -585,6 +598,71 @@ async function reset() {
   ]);
 }
 
+/**
+ * QRIS contoh (QR berisi teks "bukan untuk pembayaran") untuk setiap properti, agar alur bayar QRIS
+ * di portal bisa dicoba. Gambar diunggah sungguhan ke storage; bila storage tidak bisa diakses, dilewati.
+ */
+async function attachDummyQris(props: Record<string, string>) {
+  const env = process.env;
+  const bucket = env.S3_BUCKET;
+  if (!bucket || !env.S3_ACCESS_KEY || !env.S3_SECRET_KEY) {
+    console.warn('QRIS contoh dilewati: konfigurasi S3 belum lengkap.');
+    return;
+  }
+  const s3 = new S3Client({
+    region: env.S3_REGION ?? 'ap-southeast-3',
+    endpoint: env.S3_ENDPOINT || undefined,
+    forcePathStyle: env.S3_FORCE_PATH_STYLE === 'true',
+    credentials: {
+      accessKeyId: env.S3_ACCESS_KEY,
+      secretAccessKey: env.S3_SECRET_KEY,
+    },
+  });
+  const bytes = readFileSync(join(__dirname, 'seed-assets', 'qris-dummy.png'));
+  try {
+    await s3.send(new HeadBucketCommand({ Bucket: bucket }));
+  } catch {
+    await s3
+      .send(new CreateBucketCommand({ Bucket: bucket }))
+      .catch(() => undefined);
+  }
+  for (const [code, propertyId] of Object.entries(props)) {
+    const id = randomUUID();
+    const key = `seed/qris/${id}.png`;
+    try {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: bytes,
+          ContentType: 'image/png',
+        }),
+      );
+    } catch (e) {
+      console.warn(
+        `QRIS contoh dilewati: storage tidak bisa diakses (${(e as Error).message}).`,
+      );
+      return;
+    }
+    await prisma.file.create({
+      data: {
+        id,
+        key,
+        originalName: `QRIS-${code}-contoh.png`,
+        contentType: 'image/png',
+        size: bytes.length,
+        purpose: 'qris',
+        visibility: 'INTERNAL',
+        uploadedAt: new Date(),
+      },
+    });
+    await prisma.propertySetting.update({
+      where: { propertyId },
+      data: { qrisFileId: id },
+    });
+  }
+}
+
 async function main() {
   await reset();
 
@@ -617,6 +695,7 @@ async function main() {
         name: p.name,
         city: p.city,
         address: p.address,
+        phone: p.phone,
         floors: p.floors,
         roomCapacity: p.capacity,
         facilities: ['WiFi', 'CCTV', 'Parkir', 'AC'],
@@ -674,6 +753,8 @@ async function main() {
     }
   }
 
+  await attachDummyQris(props);
+
   // Penugasan staff
   for (const u of USERS) {
     if (!('assign' in u)) continue;
@@ -720,6 +801,7 @@ async function main() {
     name: string;
     nik: string;
     phone: string;
+    email?: string;
     emergency: [string, string];
     status: NamedTenant['status'];
     blacklistReason?: string;
@@ -734,6 +816,8 @@ async function main() {
         nikHash: pii.blindIndex(t.nik),
         nikLast4: t.nik.slice(-4),
         phone: t.phone,
+        email: t.email,
+        passwordHash: t.email ? passwordHash : undefined,
         emergencyName: t.emergency[0],
         emergencyPhone: t.emergency[1],
         status: t.status,
@@ -1317,7 +1401,7 @@ async function main() {
     });
   }
 
-  // S7: pemberitahuan contoh di portal John (login OTP 081200004410).
+  // S7: pemberitahuan contoh di portal John (login john@penghuni.id / demo1234).
   const john = await prisma.tenant.findUniqueOrThrow({
     where: { phone: '081200004410' },
     select: { id: true },

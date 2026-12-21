@@ -15,6 +15,7 @@ import {
   CONTRACT_MONTHS,
   CONTRACT_STATUS_LABEL,
 } from '../contracts/contract-rules';
+import { FILE_PURPOSES } from '../files/file-rules';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PORTAL_PURPOSES } from '../tickets/tickets.dto';
@@ -70,6 +71,7 @@ const CONTRACT_SELECT = {
               bankName: true,
               accountNo: true,
               accountName: true,
+              qrisFileId: true,
               waterFlatFee: true,
             },
           },
@@ -228,6 +230,31 @@ export class PortalService {
     return {
       items: rows.map((r) => this.presentInvoice(r)),
       bank: contract ? this.bank(contract) : null,
+      qris: contract ? this.qrisInfo(contract) : null,
+    };
+  }
+
+  /** Isi gambar QRIS merchant properti tempat penghuni menyewa. */
+  async qris(t: TenantPrincipal) {
+    const contract = await this.currentContract(t.id);
+    const id = contract?.room.property.setting?.qrisFileId;
+    const file = id
+      ? await this.files.readObject(id, {
+          types: [...FILE_PURPOSES.qris.types],
+          maxBytes: FILE_PURPOSES.qris.maxBytes,
+          timeoutMs: 5000,
+        })
+      : null;
+    if (!contract || !file)
+      throw new AppException(
+        404,
+        'NOT_FOUND',
+        'QRIS belum tersedia. Gunakan transfer bank atau hubungi pengelola.',
+      );
+    const ext = file.contentType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+    return {
+      ...file,
+      fileName: `QRIS-${contract.room.property.code}.${ext}`,
     };
   }
 
@@ -261,6 +288,15 @@ export class PortalService {
       select: CONTRACT_SELECT,
     });
     return rows.find((c) => c.status === 'RUNNING') ?? rows[0] ?? null;
+  }
+
+  private qrisInfo(c: ContractRow) {
+    return c.room.property.setting?.qrisFileId
+      ? {
+          propertyName: c.room.property.name,
+          propertyCode: c.room.property.code,
+        }
+      : null;
   }
 
   private bank(c: ContractRow) {

@@ -192,36 +192,43 @@ describe('API (e2e)', () => {
   });
 
   describe('S1-03/04/05 pengguna, penugasan, batas izin', () => {
-    it('tambah pengguna → email undangan, set password, lalu bisa login', async () => {
+    it('tambah pengguna dengan password langsung → bisa login tanpa email undangan', async () => {
       const admin = await login('admin');
+      const sentBefore = mail.outbox.length;
+      const weak = await admin
+        .post('/api/v1/users')
+        .send({
+          name: 'Sinta',
+          email: 'sinta@antasena.id',
+          role: 'STAFF',
+          password: 'rahasiaku',
+        })
+        .expect(422);
+      expect(body(weak).error?.code).toBe('VALIDATION_FAILED');
+
       const res = await admin
         .post('/api/v1/users')
-        .send({ name: 'Sinta', email: 'sinta@antasena.id', role: 'STAFF' })
+        .send({
+          name: 'Sinta',
+          email: 'sinta@antasena.id',
+          role: 'STAFF',
+          password: 'rahasia99',
+        })
         .expect(201);
-      expect(body(res).data).toMatchObject({
-        activated: false,
-        isActive: true,
-      });
+      expect(body(res).data).toMatchObject({ activated: true, isActive: true });
+      expect(body(res).data).not.toHaveProperty('passwordHash');
+      expect(mail.outbox.length).toBe(sentBefore);
 
       const dup = await admin
         .post('/api/v1/users')
-        .send({ name: 'Sinta 2', email: 'SINTA@antasena.id', role: 'STAFF' })
+        .send({
+          name: 'Sinta 2',
+          email: 'SINTA@antasena.id',
+          role: 'STAFF',
+          password: 'rahasia99',
+        })
         .expect(409);
       expect(body(dup).error?.code).toBe('EMAIL_TAKEN');
-
-      const sent = mail.outbox.find((m) => m.to === 'sinta@antasena.id')!;
-      const token = /token=([\w-]+)/.exec(sent.text)![1];
-
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/password')
-        .send({ token, password: 'rahasia99' })
-        .expect(200);
-      // Token sekali pakai.
-      const again = await request(app.getHttpServer())
-        .post('/api/v1/auth/password')
-        .send({ token, password: 'rahasia99' })
-        .expect(400);
-      expect(body(again).error?.code).toBe('TOKEN_INVALID');
 
       await request(app.getHttpServer())
         .post('/api/v1/auth/login')

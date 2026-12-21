@@ -12,6 +12,8 @@ import { MoneyInput } from '@/components/property/fields';
 import FileUpload from '@/components/FileUpload';
 import { useRole } from '@/components/RoleProvider';
 
+const PAY_METHOD_LABEL = { TRANSFER: 'Transfer', QRIS: 'QRIS', CASH: 'Tunai', DEPOSIT: 'Potong deposit' } as const;
+
 type Adjust = 'cancel' | 'waive' | 'discount' | 'credit';
 const ADJUST: Record<Adjust, { path: string; direct: string; request: string; done: string; requested: string; amount: boolean }> = {
   cancel: { path: 'cancel', direct: 'Batalkan invoice', request: 'Ajukan batal', done: 'Invoice dibatalkan. Tercatat di audit log.', requested: 'Pengajuan pembatalan dikirim ke Owner.', amount: false },
@@ -276,7 +278,7 @@ export default function InvoicePanel({ id }: { id: string }) {
           {inv.payments.map((p) => (
             <div key={p.id} className="row between" style={{ borderBottom: '1px solid var(--row)', paddingBottom: 6, alignItems: 'flex-start' }}>
               <span>
-                {p.method === 'CASH' ? 'Tunai' : 'Transfer'} · {rupiah(p.amount)} · {dateTimeWib(p.createdAt)}
+                {PAY_METHOD_LABEL[p.method]} · {rupiah(p.amount)} · {dateTimeWib(p.createdAt)}
                 <br />
                 <span className="muted">
                   {PAYMENT_LABEL[p.status]}

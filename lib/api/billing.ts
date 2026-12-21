@@ -50,7 +50,7 @@ export interface InvoiceDetail extends InvoiceItem {
   lateFee: { days: number; perDay: number; graceDays: number; cap: number | null; fee: number; waived: number };
   payments: {
     id: string;
-    method: 'TRANSFER' | 'CASH';
+    method: 'TRANSFER' | 'QRIS' | 'CASH' | 'DEPOSIT';
     amount: number;
     status: 'PENDING' | 'APPROVED' | 'REJECTED';
     rejectReason: string | null;

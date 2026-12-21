@@ -262,6 +262,7 @@ export default function Kamar() {
           ? <><Link href={`/kamar/atur?p=${property.code}`} className="btn">Pengaturan kamar</Link><Link href={`/kamar/baru?p=${property.code}`} className="btn primary">+ Tambah kamar</Link></>
           : <span className="readonly">{can('room.status', property.code) ? 'Tambah kamar: tidak diizinkan di properti ini' : `Mode lihat · ${def.label}`}</span>)}
       </PageHead>
+      {params.get('dihapus') && <div className="alert ok small" role="status" style={{ marginBottom: 12 }}>Kamar {params.get('dihapus')} sudah dihapus dan tercatat di audit log.</div>}
       <QueryState query={props} empty={{ when: (d) => d.length === 0, title: 'Belum ada properti dalam cakupan Anda' }}>
         {(list) => (
           <>

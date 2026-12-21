@@ -18,7 +18,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { MIN_MONTHLY_PRICE } from '../rooms/room-rules';
+import { MAX_ROOMS_PER_FLOOR, MIN_MONTHLY_PRICE } from '../rooms/room-rules';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -153,6 +153,15 @@ export class PropertySettingsDto {
   @MinLength(3)
   @MaxLength(100)
   accountName?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Gambar QRIS merchant (file purpose "qris"). null = hapus QRIS.',
+  })
+  @IsOptional()
+  @IsUUID()
+  qrisFileId?: string | null;
 }
 
 export const DEFAULT_ROOM_TYPES = [
@@ -177,16 +186,52 @@ export const DEFAULT_ROOM_TYPES = [
 ] as const;
 
 /** FR-M2-04: kamar awal dibuat otomatis lantai × kamar per lantai. */
-export class AutoRoomsDto {
-  @ApiProperty({ minimum: 1, maximum: 50 })
+/** Nomor kamar satu lantai (jumlah & nomor bebas). Format nomor dicek di layoutRooms(). */
+export class FloorLayoutDto {
+  @ApiProperty({ minimum: 1, maximum: 20 })
   @IsInt()
   @Min(1)
-  @Max(50)
-  perFloor!: number;
+  @Max(20)
+  floor!: number;
 
-  @ApiProperty({ enum: ['FLOOR', 'SEQ'] })
+  @ApiProperty({ type: [String], example: ['101', '102', '102A'] })
+  @IsArray()
+  @ArrayMaxSize(MAX_ROOMS_PER_FLOOR)
+  @IsString({ each: true })
+  numbers!: string[];
+}
+
+export class AutoRoomsDto {
+  @ApiPropertyOptional({
+    type: [FloorLayoutDto],
+    description:
+      'Susunan manual: jumlah & nomor kamar per lantai. Bila diisi, perFloor & numbering diabaikan.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => FloorLayoutDto)
+  layout?: FloorLayoutDto[];
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    maximum: 50,
+    description: 'Wajib bila layout kosong',
+  })
+  @ValidateIf((o: AutoRoomsDto) => !o.layout)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_ROOMS_PER_FLOOR)
+  perFloor?: number;
+
+  @ApiPropertyOptional({
+    enum: ['FLOOR', 'SEQ'],
+    description: 'Wajib bila layout kosong',
+  })
+  @ValidateIf((o: AutoRoomsDto) => !o.layout)
   @IsIn(['FLOOR', 'SEQ'])
-  numbering!: 'FLOOR' | 'SEQ';
+  numbering?: 'FLOOR' | 'SEQ';
 
   @ApiProperty({ enum: DEFAULT_ROOM_TYPES.map((t) => t.name) })
   @IsIn(DEFAULT_ROOM_TYPES.map((t) => t.name))

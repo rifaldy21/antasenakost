@@ -138,6 +138,42 @@ export class FilesService implements OnModuleInit {
   }
 
   /**
+   * URL bertanda tangan untuk foto yang boleh tampil ke publik (katalog /kost).
+   * Hanya file dengan `purpose` yang diizinkan dan sudah terunggah; sisanya diabaikan diam-diam,
+   * sehingga id file lain (KTP, bukti bayar, dll.) tidak pernah menghasilkan URL.
+   * @returns peta id → URL, berlaku DOWNLOAD_TTL_S detik.
+   */
+  async publicPhotoUrls(
+    ids: string[],
+    purposes: readonly string[] = ['room_photo', 'property_photo'],
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Map();
+    const files = await this.prisma.file.findMany({
+      where: {
+        id: { in: unique },
+        purpose: { in: [...purposes] },
+        uploadedAt: { not: null },
+      },
+      select: { id: true, key: true },
+    });
+    const signed = await Promise.all(
+      files.map(
+        async (f) =>
+          [
+            f.id,
+            await getSignedUrl(
+              this.s3,
+              new GetObjectCommand({ Bucket: this.bucket, Key: f.key }),
+              { expiresIn: DOWNLOAD_TTL_S },
+            ),
+          ] as const,
+      ),
+    );
+    return new Map(signed);
+  }
+
+  /**
    * @param requester diisi oleh endpoint umum GET /files/:id/url. Foto KTP/selfie hanya boleh
    *   dibuka pengunggahnya di sini; selebihnya lewat GET /tenants/:id/documents/:kind yang dicatat di audit.
    *   File PRIVATE lain hanya untuk pengunggahnya, peran global, atau staff properti pemilik data (S8-07).

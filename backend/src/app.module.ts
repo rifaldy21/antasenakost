@@ -16,6 +16,7 @@ import { PdfModule } from './pdf/pdf.service';
 import { PortalModule } from './portal/portal.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PropertiesModule } from './properties/properties.module';
+import { PublicModule } from './public/public.module';
 import { ReportsModule } from './reports/reports.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { TenantsModule } from './tenants/tenants.module';
@@ -48,6 +49,7 @@ import { UsersModule } from './users/users.module';
     ReportsModule,
     TicketsModule,
     PortalModule,
+    PublicModule,
   ],
   controllers: [HealthController],
 })

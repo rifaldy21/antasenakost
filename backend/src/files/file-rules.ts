@@ -28,6 +28,8 @@ export const FILE_PURPOSES = {
   meter_photo: { types: IMAGE, maxBytes: 10 * MB, visibility: 'INTERNAL' },
   room_photo: { types: IMAGE, maxBytes: 10 * MB, visibility: 'INTERNAL' },
   property_photo: { types: IMAGE, maxBytes: 10 * MB, visibility: 'INTERNAL' },
+  /** Gambar QRIS merchant properti (PNG/JPG asli, tidak dikompres agar tetap terbaca). */
+  qris: { types: IMAGE, maxBytes: 5 * MB, visibility: 'INTERNAL' },
   ticket_attachment: {
     types: [...IMAGE, ...VIDEO],
     maxBytes: 50 * MB,
