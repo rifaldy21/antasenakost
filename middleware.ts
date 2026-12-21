@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { ROLES, allowed, isRoleId } from '@/lib/roles';
 
-const PUBLIC = ['/login', '/logout', '/offline'];
+const PUBLIC = ['/login', '/logout', '/offline', '/kost', '/lupa-password'];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -17,4 +17,4 @@ export function middleware(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ['/((?!_next/|icons/|sw\\.js|manifest\\.webmanifest|emblem\\.png|logo\\.jpg|favicon\\.ico).*)'] };
+export const config = { matcher: ['/((?!_next/|icons/|sw\\.js|manifest\\.webmanifest|emblem\\.png|qris-dummy\\.png|logo\\.jpg|favicon\\.ico).*)'] };

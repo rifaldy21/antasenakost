@@ -1,12 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState, type ReactNode } from 'react';
-import { properties, type RoomType } from '@/lib/data';
+import { properties, type Property, type RoomType } from '@/lib/data';
 import { rupiah } from '@/lib/format';
 import { addRoomType, assignRoomType, deleteRoomType, isTypeNameTaken, roomKey, updateRoomType, useRoomStore } from '@/lib/room-store';
 import { PageHead } from '@/components/ui';
 import Modal from '@/components/Modal';
 import { useRole } from '@/components/RoleProvider';
+import DeleteRoomsDialog from '@/components/room/DeleteRoomsDialog';
 
 type Msg = { text: string; err?: boolean } | null;
 const Note = ({ msg }: { msg: Msg }) => (msg ? <div className={'alert small ' + (msg.err ? 'red' : 'ok')} role="status">{msg.text}</div> : null);
@@ -39,8 +40,17 @@ function AssignRooms({ type, types, onClose, onMsg }: { type: RoomType; types: R
   const added = list.filter((r) => picked.has(roomKey(r)) && !own.has(roomKey(r)));
   const from = Object.entries(added.reduce<Record<string, number>>((m, r) => ({ ...m, [r.type]: (m[r.type] ?? 0) + 1 }), {}));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  /** Kamar di lantai `f` yang bisa dipindah ke tipe ini (bukan yang sudah bertipe ini). */
+  const floorIds = (f: number) => list.filter((r) => r.floor === f && !own.has(roomKey(r))).map(roomKey);
+  /** Tombol per lantai: label sesuai aksi berikutnya; nonaktif bila semua kamar lantai itu sudah bertipe ini. */
+  const floorButton = (f: number) => {
+    const ids = floorIds(f);
+    if (!ids.length) return { label: `Semua sudah ${type.name}`, disabled: true };
+    if (ids.every((id) => picked.has(id))) return { label: 'Lepas pilihan lantai ini', disabled: false };
+    return { label: `Pilih semua lantai ${f} (${ids.length})`, disabled: false };
+  };
   const pickFloor = (f: number) => setPicked((s) => {
-    const ids = list.filter((r) => r.floor === f && !own.has(roomKey(r))).map(roomKey);
+    const ids = floorIds(f);
     const all = ids.every((id) => s.has(id));
     const n = new Set(s);
     ids.forEach((id) => (all ? n.delete(id) : n.add(id)));
@@ -74,11 +84,11 @@ function AssignRooms({ type, types, onClose, onMsg }: { type: RoomType; types: R
         <p className="small muted" style={{ margin: 0 }}>
           Kamar bertanda emas sudah bertipe {type.name}. Untuk mengeluarkannya, buka &ldquo;Atur kamar&rdquo; pada tipe tujuannya.
         </p>
-        {floors.map((f) => (
+        {floors.map((f) => { const fb = floorButton(f); return (
           <div key={f} className="stack" style={{ gap: 8 }}>
             <div className="row between">
               <span className="small" style={{ fontWeight: 600 }}>Lantai {f}</span>
-              <button type="button" className="btn sm" onClick={() => pickFloor(f)}>Pilih/lepas satu lantai</button>
+              <button type="button" className="btn sm" disabled={fb.disabled} onClick={() => pickFloor(f)}>{fb.label}</button>
             </div>
             <div className="assign-grid">
               {list.filter((r) => r.floor === f).map((r) => {
@@ -96,7 +106,7 @@ function AssignRooms({ type, types, onClose, onMsg }: { type: RoomType; types: R
               })}
             </div>
           </div>
-        ))}
+        ); })}
         <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
           <input type="checkbox" checked={applyArea} onChange={(e) => setApplyArea(e.target.checked)} />
           Samakan luas semua kamar tipe {type.name} menjadi {type.area} m²
@@ -211,6 +221,47 @@ function RoomTypesCard({ propertyId, capacity }: { propertyId: string; capacity:
   );
 }
 
+/** Data properti. Mengurangi lantai: kamar di lantai yang ditiadakan harus dihapus dulu. */
+function InfoCard({ p }: { p: Property }) {
+  const { can } = useRole();
+  const { rooms } = useRoomStore();
+  const [floors, setFloors] = useState(p.floors);
+  const [deleting, setDeleting] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  const above = rooms.filter((r) => r.propertyId === p.id && r.floor > floors).sort((a, b) => a.floor - b.floor || a.no.localeCompare(b.no));
+  const aboveFloors = [...new Set(above.map((r) => r.floor))];
+  const floorsLabel = aboveFloors.length > 1 ? `lantai ${aboveFloors[0]}–${aboveFloors.at(-1)}` : `lantai ${aboveFloors[0]}`;
+  return (
+    <section className="card stack">
+      <div className="row between">
+        <h2>Data properti</h2>
+        {can('room.create', p.id) && <Link href={`/kamar/atur?p=${p.id}`} className="btn sm">Pengaturan kamar</Link>}
+      </div>
+      <div className="grid g2">
+        <label className="field">Nama properti<input defaultValue={p.name} /></label>
+        <label className="field">Kode<input value={p.id} readOnly /></label>
+        <label className="field">Alamat<input defaultValue={p.address} /></label>
+        <label className="field">Kota<input defaultValue={p.city} /></label>
+        <label className="field">Jumlah lantai<input type="number" min={1} max={20} value={floors} onChange={(e) => { setMsg(null); setFloors(Number(e.target.value)); }} /></label>
+        <label className="field">Kapasitas kamar<input type="number" defaultValue={p.rooms} /></label>
+      </div>
+      {above.length > 0 && (
+        <div className="alert red small" role="alert" style={{ flexDirection: 'column', gap: 8 }}>
+          <span>Jumlah lantai tidak bisa {floors} karena {floorsLabel} masih punya {above.length} kamar ({above.map((r) => r.no).join(', ')}). Hapus kamar tersebut dulu, atau kembalikan jumlah lantai.</span>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn sm danger" onClick={() => setDeleting(true)}>Hapus {above.length} kamar di {floorsLabel}</button>
+            <button type="button" className="btn sm" onClick={() => setFloors(Math.max(...above.map((r) => r.floor)))}>Batalkan pengurangan lantai</button>
+          </div>
+        </div>
+      )}
+      <Note msg={msg} />
+      <div className="row"><button type="button" className="btn primary" disabled={above.length > 0 || floors < 1 || floors > 20} onClick={() => setMsg({ text: `Data ${p.name} tersimpan (${floors} lantai) dan tercatat di audit log.` })}>Simpan data properti</button></div>
+      <DeleteRoomsDialog open={deleting} rooms={above} onClose={() => setDeleting(false)}
+        onDeleted={(numbers) => { setDeleting(false); setMsg({ text: `${numbers.length} kamar (${numbers.join(', ')}) dihapus. Klik “Simpan data properti” untuk menyimpan jumlah lantai ${floors}.` }); }} />
+    </section>
+  );
+}
+
 export default function UbahProperti({ params }: { params: { id: string } }) {
   const { can } = useRole();
   const p = properties.find((x) => x.id === params.id);
@@ -225,20 +276,7 @@ export default function UbahProperti({ params }: { params: { id: string } }) {
         <div className="alert red" role="alert">Anda tidak punya izin mengubah {p.name}.</div>
       ) : (
         <>
-          <section className="card stack">
-            <div className="row between">
-              <h2>Data properti</h2>
-              {can('room.create', p.id) && <Link href={`/kamar/atur?p=${p.id}`} className="btn sm">Pengaturan kamar</Link>}
-            </div>
-            <div className="grid g2">
-              <label className="field">Nama properti<input defaultValue={p.name} /></label>
-              <label className="field">Kode<input value={p.id} readOnly /></label>
-              <label className="field">Alamat<input defaultValue={p.address} /></label>
-              <label className="field">Kota<input defaultValue={p.city} /></label>
-              <label className="field">Jumlah lantai<input type="number" defaultValue={p.floors} /></label>
-              <label className="field">Kapasitas kamar<input type="number" defaultValue={p.rooms} /></label>
-            </div>
-          </section>
+          <InfoCard p={p} />
           <RoomTypesCard propertyId={p.id} capacity={p.rooms} />
         </>
       )}

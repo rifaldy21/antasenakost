@@ -9,7 +9,7 @@ interface Notif { id: string; title: string; body: string; ago: string; link?: s
 
 /** Notifikasi contoh per peran. Di sistem nyata data berasal dari API notifikasi (in-app, push, WhatsApp). */
 const STAFF: Notif[] = [
-  { id: 's1', title: 'Bukti transfer menunggu verifikasi', body: 'Fajar Nugroho · INV-BGR-2612-210 · Rp 1.755.000', ago: '5 menit lalu', link: '/tagihan' },
+  { id: 's1', title: 'Pembayaran Anda diteruskan ke Owner', body: 'Tingkat 1 disetujui · Fajar Nugroho · INV-BGR-2612-210', ago: '5 menit lalu', link: '/tagihan' },
   { id: 's2', title: 'Check-in hari ini pukul 09.00', body: 'Nadia Putri · Kamar 302 Bogor', ago: '1 jam lalu', link: '/checkin' },
   { id: 's3', title: 'Keluhan baru: AC tidak dingin', body: 'Kamar 205 Bogor · prioritas tinggi · SLA 24 jam', ago: '2 jam lalu', link: '/keluhan' },
   { id: 's4', title: 'Invoice lewat jatuh tempo', body: 'Dimas Pratama · Kamar 205 · terlambat 9 hari', ago: '3 jam lalu', link: '/tagihan' },
@@ -17,6 +17,7 @@ const STAFF: Notif[] = [
   { id: 's6', title: 'Meter listrik Desember tercatat', body: 'Lantai 1–3 Bogor sudah lengkap', ago: '2 hari lalu', link: '/tagihan', read: true },
 ];
 const OWNER: Notif[] = [
+  { id: 'o0', title: 'Pembayaran menunggu persetujuan Anda', body: 'Tingkat 2/2 · Fajar Nugroho · INV-BGR-2612-210 · disetujui Budi', ago: '3 menit lalu', link: '/tagihan' },
   { id: 'o1', title: 'Persetujuan diskon diminta', body: 'Booking Nadia Putri · diskon Rp 150.000 · oleh Budi', ago: '10 menit lalu', link: '/persetujuan' },
   { id: 'o2', title: 'Persetujuan perubahan harga', body: 'Kamar 305 Bogor · Rp 1.600.000 → Rp 1.800.000', ago: '1 jam lalu', link: '/persetujuan' },
   { id: 'o3', title: 'Pengajuan blacklist', body: 'Hendra K. · tunggakan & kerusakan fasilitas', ago: '2 jam lalu', link: '/persetujuan' },
@@ -31,7 +32,12 @@ const TENANT: Notif[] = [
   { id: 't2', title: 'Laporan kerusakan diproses', body: 'Keran kamar mandi bocor · teknisi datang besok 10.00', ago: 'kemarin', link: '/portal/laporan' },
   { id: 't3', title: 'Pembayaran Desember diterima', body: 'Kuitansi KWT-BGR-2612-101 siap diunduh', ago: '2 minggu lalu', link: '/portal/tagihan', read: true },
 ];
-const BY_ROLE: Record<RoleId, Notif[]> = { superadmin: OWNER, owner: OWNER, staff: STAFF, tenant: TENANT };
+const FINANCE: Notif[] = [
+  { id: 'f1', title: 'Bukti transfer menunggu verifikasi', body: 'Tingkat 1/2 · Gilang R. · INV-CLD-2612-109 · Rp 1.390.000', ago: '8 menit lalu', link: '/tagihan' },
+  { id: 'f2', title: 'Tunggakan naik', body: '4 invoice lewat jatuh tempo · total Rp 6,7 jt', ago: '5 jam lalu', link: '/laporan' },
+  { id: 'f3', title: 'Laporan pendapatan November siap', body: 'Rp 60,6 jt · naik 0,5% dari Oktober', ago: '2 hari lalu', link: '/laporan', read: true },
+];
+const BY_ROLE: Record<RoleId, Notif[]> = { superadmin: OWNER, owner: OWNER, staff: STAFF, finance: FINANCE, tenant: TENANT };
 
 /** Lonceng di topbar: jumlah belum dibaca, daftar terbaru, tandai dibaca, buka halaman terkait. */
 export default function NotificationBell() {

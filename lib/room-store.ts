@@ -67,3 +67,16 @@ export function isTypeNameTaken(propertyId: string, name: string, exceptId?: str
   const n = name.trim().toLowerCase();
   return state.types.some((t) => t.propertyId === propertyId && t.id !== exceptId && t.name.toLowerCase() === n);
 }
+
+/** Kamar yang sedang/pernah dipakai (terisi, dipesan, atau punya penghuni) tidak boleh dihapus. */
+export const roomInUse = (r: Room) => r.status === 'Occupied' || r.status === 'Reserved' || !!r.tenant;
+
+/** Hapus kamar permanen. Ditolak semuanya bila ada yang sedang dipakai; mengembalikan nomor yang menghalangi. */
+export function deleteRooms(keys: string[]): { deleted: string[]; blocked: string[] } {
+  const pick = new Set(keys);
+  const target = state.rooms.filter((r) => pick.has(roomKey(r)));
+  const blocked = target.filter(roomInUse).map((r) => r.no);
+  if (blocked.length) return { deleted: [], blocked };
+  set((s) => ({ ...s, rooms: s.rooms.filter((r) => !pick.has(roomKey(r))) }));
+  return { deleted: target.map((r) => r.no), blocked: [] };
+}

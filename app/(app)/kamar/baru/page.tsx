@@ -1,11 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { properties } from '@/lib/data';
 import { useRoomStore } from '@/lib/room-store';
 import { RoomFacilityPicker } from '@/components/room/facilities';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
+import RoomNumberEditor, { ROOM_NUMBER_RE, normalizeRoomNo, roomNumberProblems } from '@/components/room/RoomNumberEditor';
 import { useRole } from '@/components/RoleProvider';
 
 const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
@@ -32,12 +33,16 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
   const [fac, setFac] = useState<string[]>(['AC', 'WiFi', 'Kamar mandi dalam', 'Kasur single', 'Lemari', 'Meja kerja', 'Kursi']);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<string[]>([]);
+  // Nomor hasil pola (lantai + urutan) yang diubah manual, per posisi. Direset bila lantai/urutan awal berubah.
+  const [edits, setEdits] = useState<Record<number, string>>({});
+  useEffect(() => setEdits({}), [floor, start]);
 
   if (!props.length) return <div className="alert red">Anda tidak punya izin menambah kamar di properti mana pun.</div>;
 
   const prop = properties.find((p) => p.id === pid)!;
   const existing = new Set(rooms.filter((r) => r.propertyId === pid).map((r) => r.no).concat(saved));
-  const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: count }, (_, i) => `${floor}${String(start + i).padStart(2, '0')}`);
+  const numbers = mode === 'single' ? (no ? [no] : []) : Array.from({ length: Math.max(0, Math.min(30, count)) }, (_, i) => edits[i] ?? `${floor}${String(start + i).padStart(2, '0')}`);
+  const problems = roomNumberProblems(numbers, existing);
   const dupes = numbers.filter((n) => existing.has(n));
   const cur = TYPES[type] ?? Object.values(TYPES)[0];
   const priceChanged = !!cur && (monthly !== cur.monthly || daily !== cur.daily);
@@ -46,7 +51,8 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
   const pickType = (t: string) => { setType(t); setArea(TYPES[t].area); setMonthly(TYPES[t].monthly); setDaily(TYPES[t].daily); };
   const submit = () => {
     if (!numbers.length) return setError('Isi nomor kamar.');
-    if (mode === 'single' && !/^\d{3,4}[A-Z]?$/.test(no)) return setError('Nomor kamar 3–4 digit, boleh diakhiri huruf (mis. 118 atau 118A).');
+    if (numbers.some((n) => !ROOM_NUMBER_RE.test(n))) return setError('Nomor kamar 1–5 karakter, huruf atau angka saja (mis. 118, 118A, A1).');
+    if (new Set(numbers).size !== numbers.length) return setError('Ada nomor kamar yang ganda.');
     if (floor < 1 || floor > prop.floors) return setError(`${prop.name} hanya punya ${prop.floors} lantai.`);
     if (dupes.length) return setError(`Nomor ${dupes.join(', ')} sudah ada di ${prop.name}.`);
     if (monthly < 100_000) return setError('Harga bulanan tidak wajar.');
@@ -75,17 +81,19 @@ export default function TambahKamar({ searchParams }: { searchParams: { p?: stri
             <div className="grid g3">
               <label className="field">Lantai<input type="number" min={1} max={prop.floors} value={floor} onChange={(e) => setFloor(Number(e.target.value))} /></label>
               {mode === 'single' ? (
-                <label className="field">Nomor kamar *<input value={no} onChange={(e) => setNo(e.target.value.toUpperCase())} placeholder={`${floor}11`} /></label>
+                <label className="field">Nomor kamar *<input value={no} maxLength={5} onChange={(e) => setNo(normalizeRoomNo(e.target.value))} placeholder={`${floor}11`} /><span className="small muted" style={{ fontWeight: 400 }}>1–5 huruf/angka, mis. 118A atau A1.</span></label>
               ) : (<>
                 <label className="field">Mulai dari urutan<input type="number" min={1} max={99} value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
                 <label className="field">Jumlah kamar<input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Math.min(30, Number(e.target.value)))} /></label>
               </>)}
             </div>
-            {numbers.length > 0 && (
-              <div className="row" style={{ gap: 6 }} aria-label="Pratinjau nomor kamar">
-                {numbers.map((n) => <span key={n} className="chip" style={{ background: existing.has(n) ? '#FDE2E2' : 'var(--sand)', color: existing.has(n) ? 'var(--red)' : 'var(--wood-dark)' }}>{n}{existing.has(n) ? ' · sudah ada' : ''}</span>)}
+            {mode === 'bulk' && numbers.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                <span className="small muted">Nomor bisa diubah satu per satu. Merah = format salah, ganda, atau sudah ada.</span>
+                <RoomNumberEditor label="Nomor kamar baru" numbers={numbers} problems={problems} onChange={(next) => setEdits(Object.fromEntries(next.map((n, i) => [i, n])))} />
               </div>
             )}
+            {mode === 'single' && no && existing.has(no) && <span className="small" style={{ color: 'var(--red)' }}>Nomor {no} sudah ada di {prop.name}.</span>}
           </div>
 
           <div className="card stack">

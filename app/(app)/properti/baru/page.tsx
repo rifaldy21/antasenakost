@@ -1,9 +1,32 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { properties } from '@/lib/data';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
+import RoomNumberEditor, { roomNumberProblems } from '@/components/room/RoomNumberEditor';
+
+type Numbering = 'floor' | 'seq';
+const MAX_PER_FLOOR = 50;
+const seqNo = (n: number) => String(n).padStart(3, '0');
+const floorNo = (floor: number, i: number) => `${floor}${String(i).padStart(2, '0')}`;
+/** Nomor berurutan untuk semua lantai dengan jumlah kamar per lantai `counts`. */
+const generate = (counts: number[], numbering: Numbering) => {
+  let seq = 0;
+  return counts.map((c, k) => Array.from({ length: c }, (_, i) => (numbering === 'floor' ? floorNo(k + 1, i + 1) : seqNo(++seq))));
+};
+/** `count` nomor baru untuk lantai `floor` yang belum dipakai di mana pun. */
+const nextNumbers = (layout: string[][], floor: number, count: number, numbering: Numbering) => {
+  const used = new Set(layout.flat());
+  const out: string[] = [];
+  let i = numbering === 'floor' ? 1 : Math.max(0, ...layout.flat().map((n) => (/^\d+$/.test(n) ? Number(n) : 0))) + 1;
+  while (out.length < count && i < 10_000) {
+    const n = numbering === 'floor' ? floorNo(floor, i) : seqNo(i);
+    if (!used.has(n)) { out.push(n); used.add(n); }
+    i++;
+  }
+  return out;
+};
 
 const FACILITIES = ['WiFi', 'Parkir motor', 'Parkir mobil', 'Dapur bersama', 'Laundry', 'CCTV 24 jam', 'Akses kartu', 'Ruang tamu', 'Rooftop / jemuran', 'Musala'];
 const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
@@ -21,9 +44,40 @@ export default function TambahProperti() {
   const [saved, setSaved] = useState(false);
   const set = (k: keyof typeof f, v: string | number | boolean) => { setSaved(false); setF((x) => ({ ...x, [k]: v })); };
 
-  const total = f.floors * f.perFloor;
-  const roomNo = (floor: number, i: number) => (f.prefix === 'floor' ? `${floor}${String(i).padStart(2, '0')}` : String((floor - 1) * f.perFloor + i).padStart(3, '0'));
-  const sample = Array.from({ length: Math.min(f.floors, 3) }, (_, k) => `Lt ${k + 1}: ${roomNo(k + 1, 1)}–${roomNo(k + 1, f.perFloor)}`);
+  // Nomor kamar per lantai (indeks 0 = lantai 1). Jumlah & nomor bisa diubah per lantai.
+  const [layout, setLayout] = useState<string[][]>(() => generate([10, 10, 10], 'floor'));
+  const numbering = f.prefix as Numbering;
+  const total = layout.reduce((n, l) => n + l.length, 0);
+  // Masalah nomor dihitung lintas lantai (nomor ganda di lantai berbeda juga ditandai).
+  const problems = useMemo(() => {
+    const flat = roomNumberProblems(layout.flat());
+    let offset = 0;
+    return layout.map((l) => {
+      const m = new Map<number, string>();
+      l.forEach((_, i) => { const x = flat.get(offset + i); if (x) m.set(i, x); });
+      offset += l.length;
+      return m;
+    });
+  }, [layout]);
+  const problemCount = problems.reduce((n, m) => n + m.size, 0);
+  const fillAll = (floors: number, perFloor: number, nb: Numbering) => setLayout(generate(Array(Math.max(0, Math.min(20, floors))).fill(Math.max(0, Math.min(MAX_PER_FLOOR, perFloor))), nb));
+  const setFloors = (floors: number) => {
+    set('floors', floors);
+    if (floors < 1 || floors > 20) return;
+    setLayout((l) => {
+      if (floors <= l.length) return l.slice(0, floors);
+      const next = [...l];
+      for (let k = l.length; k < floors; k++) next.push(nextNumbers(next, k + 1, f.perFloor, numbering));
+      return next;
+    });
+  };
+  const setFloorCount = (k: number, count: number) => setLayout((l) => {
+    const c = Math.max(0, Math.min(MAX_PER_FLOOR, count || 0));
+    const cur = l[k];
+    const nums = c <= cur.length ? cur.slice(0, c) : [...cur, ...nextNumbers(l, k + 1, c - cur.length, numbering)];
+    return l.map((x, i) => (i === k ? nums : x));
+  });
+  const setFloorNumbers = (k: number, nums: string[]) => { setSaved(false); setLayout((l) => l.map((x, i) => (i === k ? nums : x))); };
 
   const submit = () => {
     const e: Record<string, string> = {};
@@ -34,7 +88,8 @@ export default function TambahProperti() {
     if (f.address.trim().length < 10) e.address = 'Tulis alamat lengkap.';
     if (!f.pic.trim()) e.pic = 'PIC wajib diisi.';
     if (f.floors < 1 || f.floors > 20) e.floors = 'Jumlah lantai 1–20.';
-    if (f.perFloor < 1 || f.perFloor > 50) e.perFloor = 'Kamar per lantai 1–50.';
+    if (f.autoRooms && total < 1) e.rooms = 'Isi minimal satu kamar.';
+    else if (f.autoRooms && problemCount) e.rooms = `${problemCount} nomor kamar perlu diperbaiki (ditandai merah).`;
     if (!f.account) e.account = 'Nomor rekening wajib diisi untuk invoice.';
     setErrors(e);
     if (Object.keys(e).length === 0) { setSaved(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }
@@ -71,9 +126,9 @@ export default function TambahProperti() {
           <div className="card stack">
             <h2>2. Struktur bangunan & kamar awal</h2>
             <div className="grid g3">
-              <label className="field">Jumlah lantai *<input type="number" min={1} max={20} value={f.floors} onChange={(e) => set('floors', Number(e.target.value))} />{err('floors')}</label>
-              <label className="field">Kamar per lantai *<input type="number" min={1} max={50} value={f.perFloor} onChange={(e) => set('perFloor', Number(e.target.value))} />{err('perFloor')}</label>
-              <label className="field">Format nomor kamar<select value={f.prefix} onChange={(e) => set('prefix', e.target.value)}><option value="floor">Lantai + urut (101, 102…)</option><option value="seq">Urut (001, 002…)</option></select></label>
+              <label className="field">Jumlah lantai *<input type="number" min={1} max={20} value={f.floors} onChange={(e) => setFloors(Number(e.target.value))} />{err('floors')}</label>
+              <label className="field">Kamar per lantai (isi semua)<input type="number" min={1} max={MAX_PER_FLOOR} value={f.perFloor} onChange={(e) => { const v = Number(e.target.value); set('perFloor', v); fillAll(f.floors, v, numbering); }} /><span className="small muted" style={{ fontWeight: 400 }}>Jumlah per lantai bisa diubah di bawah.</span></label>
+              <label className="field">Format nomor kamar<select value={f.prefix} onChange={(e) => { const v = e.target.value as Numbering; set('prefix', v); setLayout((l) => generate(l.map((x) => x.length), v)); }}><option value="floor">Lantai + urut (101, 102…)</option><option value="seq">Urut (001, 002…)</option></select></label>
             </div>
             <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.autoRooms} onChange={(e) => set('autoRooms', e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--wood)' }} />Buat {total} kamar otomatis (bisa diubah satu per satu nanti)</label>
             {f.autoRooms && (
@@ -83,7 +138,26 @@ export default function TambahProperti() {
                 <label className="field">Harga harian<input inputMode="numeric" value={f.daily.toLocaleString('id-ID')} onChange={(e) => set('daily', num(e.target.value))} /></label>
               </div>
             )}
-            <div className="small muted">Pratinjau nomor: {sample.join(' · ')}{f.floors > 3 ? ' · …' : ''}</div>
+            {f.autoRooms && (
+              <div className="stack" style={{ gap: 10 }}>
+                <div className="row between">
+                  <span className="small" style={{ fontWeight: 600 }}>Kamar per lantai · {total} kamar</span>
+                  <button type="button" className="btn sm" onClick={() => setLayout((l) => generate(l.map((x) => x.length), numbering))}>Isi ulang semua nomor</button>
+                </div>
+                <p className="small muted" style={{ margin: 0 }}>Atur jumlah kamar tiap lantai, lalu ubah nomornya bila perlu (1–5 karakter huruf/angka, mis. 118A atau A1).</p>
+                {layout.map((nums, k) => (
+                  <div key={k} className="floor-layout">
+                    <label className="floor-layout-head">
+                      <b>Lantai {k + 1}</b>
+                      <input type="number" min={0} max={MAX_PER_FLOOR} value={nums.length} onChange={(e) => setFloorCount(k, Number(e.target.value))} aria-label={`Jumlah kamar lantai ${k + 1}`} />
+                      <span className="small muted">kamar</span>
+                    </label>
+                    <RoomNumberEditor label={`Nomor kamar lantai ${k + 1}`} numbers={nums} problems={problems[k] ?? new Map()} onChange={(next) => setFloorNumbers(k, next)} />
+                  </div>
+                ))}
+                {err('rooms')}
+              </div>
+            )}
           </div>
 
           <div className="card stack">
@@ -129,7 +203,7 @@ export default function TambahProperti() {
             <span className="muted">Nama</span><span>{f.name || '—'}</span>
             <span className="muted">Kode</span><span>{f.code || '—'}</span>
             <span className="muted">Kota</span><span>{f.city || '—'}</span>
-            <span className="muted">Kamar</span><span>{f.floors} lantai × {f.perFloor} = {total}</span>
+            <span className="muted">Kamar</span><span>{f.autoRooms ? `${f.floors} lantai · ${total} kamar` : `${f.floors} lantai`}</span>
             <span className="muted">Harga default</span><span>{f.autoRooms ? rupiah(f.monthly) + '/bln' : 'diatur per kamar'}</span>
             <span className="muted">Check-in / out</span><span>{f.checkIn} / {f.checkOut}</span>
             <span className="muted">Jatuh tempo</span><span>tgl {f.dueDay}, denda {rupiah(f.lateFee)}/hari</span>

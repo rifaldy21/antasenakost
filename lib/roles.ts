@@ -1,6 +1,6 @@
 // Konfigurasi peran: menu, cakupan properti, dan hak akses. Dipakai di middleware (server) dan komponen (client).
 
-export type RoleId = 'superadmin' | 'owner' | 'staff' | 'tenant';
+export type RoleId = 'superadmin' | 'owner' | 'staff' | 'finance' | 'tenant';
 export type Perm =
   | 'property.manage' | 'room.status' | 'room.price' | 'tenant.create' | 'tenant.blacklist' | 'tenant.blacklist.request'
   | 'booking.create' | 'checkin' | 'payment.verify' | 'payment.cancel' | 'payment.cancel.request' | 'approve'
@@ -15,10 +15,34 @@ export interface RoleDef {
   scope: string[]; home: string; nav: { name: string; items: NavItem[] }[];
   mobile: { href: string; label: string; icon: IconName }[]; perms: Perm[]; summary: string;
   uid?: string; assign?: Assignment[];
+  /** Peran kustom buatan Super Admin (bukan bawaan sistem). */
+  custom?: boolean;
 }
 
 /** Semua izin staff (dipakai untuk staff penuh di satu properti). */
 export const STAFF_FULL: Perm[] = ['room.status', 'room.create', 'tenant.create', 'tenant.blacklist.request', 'booking.create', 'checkin', 'payment.verify', 'payment.cancel.request', 'ticket.handle'];
+
+/** Katalog semua izin (label sama dengan backend). `property` = bisa dipakai peran per properti. */
+export const PERM_CATALOG: { perm: Perm; label: string; property: boolean }[] = [
+  { perm: 'property.manage', label: 'Kelola properti', property: false },
+  { perm: 'room.create', label: 'Tambah & atur kamar', property: true },
+  { perm: 'room.status', label: 'Ubah status kamar', property: true },
+  { perm: 'room.price', label: 'Ubah harga kamar', property: false },
+  { perm: 'tenant.create', label: 'Daftar & ubah tenant', property: true },
+  { perm: 'tenant.blacklist', label: 'Blacklist tenant', property: false },
+  { perm: 'tenant.blacklist.request', label: 'Ajukan blacklist', property: true },
+  { perm: 'booking.create', label: 'Booking & kontrak', property: true },
+  { perm: 'checkin', label: 'Check-in / check-out', property: true },
+  { perm: 'payment.verify', label: 'Catat & verifikasi pembayaran', property: true },
+  { perm: 'payment.cancel', label: 'Batalkan invoice / diskon / credit note', property: false },
+  { perm: 'payment.cancel.request', label: 'Ajukan batal invoice / diskon', property: true },
+  { perm: 'ticket.handle', label: 'Tangani keluhan', property: true },
+  { perm: 'approve', label: 'Memutus persetujuan', property: false },
+  { perm: 'report.revenue', label: 'Laporan pendapatan', property: false },
+  { perm: 'audit.view', label: 'Lihat audit log', property: false },
+  { perm: 'users.manage', label: 'Kelola pengguna & peran', property: false },
+];
+export const PERM_LABEL = Object.fromEntries(PERM_CATALOG.map((x) => [x.perm, x.label])) as Record<Perm, string>;
 
 /** Label izin staff untuk layar Pengguna & Akses. */
 export const STAFF_PERM_LABELS: { perm: Perm; label: string }[] = [
@@ -53,7 +77,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     nav: [
       { name: 'Ringkasan', items: [{ href: '/dashboard', label: 'Dashboard' }, { href: '/persetujuan', label: 'Persetujuan', badge: '4' }, { href: '/laporan', label: 'Laporan' }] },
       { name: 'Data properti', items: [
-        { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Kontrak' }, { href: '/tagihan', label: 'Tagihan' },
+        { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Kontrak' }, { href: '/tagihan', label: 'Tagihan', badge: '1' },
       ] },
       { name: 'Kontrol', items: [{ href: '/keluhan', label: 'Keluhan penghuni' }, { href: '/audit', label: 'Audit Log' }] },
     ],
@@ -81,9 +105,21 @@ export const ROLES: Record<RoleId, RoleDef> = {
     ],
     perms: STAFF_FULL,
   },
+  finance: {
+    id: 'finance', label: 'Finance', user: 'Fina Aulia', initials: 'FA', title: 'Finance · semua properti', email: 'fina@antasena.id', custom: true,
+    scope: ['BGR', 'CLD'], home: '/dashboard', summary: 'Contoh peran kustom: mencatat & memverifikasi pembayaran dan melihat laporan keuangan.',
+    nav: [
+      { name: 'Keuangan', items: [{ href: '/dashboard', label: 'Dashboard' }, { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: '1' }, { href: '/laporan', label: 'Laporan' }] },
+      { name: 'Kontrol', items: [{ href: '/audit', label: 'Audit Log' }] },
+    ],
+    mobile: [
+      { href: '/dashboard', label: 'Beranda', icon: 'home' }, { href: '/tagihan', label: 'Tagihan', icon: 'bill' }, { href: '/laporan', label: 'Laporan', icon: 'chart' }, { href: '/menu', label: 'Lainnya', icon: 'more' },
+    ],
+    perms: ['payment.verify', 'report.revenue', 'audit.view'],
+  },
   tenant: {
-    id: 'tenant', label: 'Tenant', user: 'John', initials: 'J', title: 'Penghuni · Kamar 101 Bogor', email: '0812-xxxx-4410',
-    scope: ['BGR'], home: '/portal', summary: 'Melihat tagihan, mengunggah bukti bayar, dan melaporkan kerusakan kamar.',
+    id: 'tenant', label: 'Tenant', user: 'John', initials: 'J', title: 'Penghuni · Kamar 101 Bogor', email: 'john@contoh.id',
+    scope: ['BGR'], home: '/portal', summary: 'Melihat tagihan, membayar lewat transfer atau QRIS, dan melaporkan kerusakan kamar.',
     nav: [{ name: 'Portal penghuni', items: [{ href: '/portal', label: 'Beranda' }, { href: '/portal/tagihan', label: 'Tagihan' }, { href: '/portal/laporan', label: 'Lapor kerusakan' }, { href: '/portal/kontrak', label: 'Kontrak & aturan' }] }],
     mobile: [{ href: '/portal', label: 'Beranda', icon: 'home' }, { href: '/portal/tagihan', label: 'Tagihan', icon: 'bill' }, { href: '/portal/laporan', label: 'Lapor', icon: 'tool' }, { href: '/portal/kontrak', label: 'Kontrak', icon: 'doc' }],
     perms: [],
@@ -104,7 +140,8 @@ export const ACCOUNTS: Account[] = [
     { propertyId: 'BGR', perms: ['room.status', 'checkin', 'ticket.handle'] },
     { propertyId: 'CLD', perms: ['room.status', 'ticket.handle'] },
   ] },
-  { uid: 'john', role: 'tenant', user: 'John', initials: 'J', title: 'Penghuni · Kamar 101 Bogor', email: '0812-xxxx-4410' },
+  { uid: 'fina', role: 'finance', user: 'Fina Aulia', initials: 'FA', title: 'Finance · semua properti', email: 'fina@antasena.id' },
+  { uid: 'john', role: 'tenant', user: 'John', initials: 'J', title: 'Penghuni · Kamar 101 Bogor', email: 'john@contoh.id' },
 ];
 export const accountsOf = (role: RoleId) => ACCOUNTS.filter((a) => a.role === role);
 

@@ -11,7 +11,7 @@ import { Gallery } from '@/components/room/Gallery';
 
 const statuses: RoomStatus[] = ['Available', 'Reserved', 'Occupied', 'Maintenance', 'Cleaning'];
 
-export default function Kamar({ searchParams }: { searchParams: { p?: string; r?: string } }) {
+export default function Kamar({ searchParams }: { searchParams: { p?: string; r?: string; dihapus?: string } }) {
   const { def, can } = useRole();
   const myProps = properties.filter((p) => def.scope.includes(p.id));
   const { rooms } = useRoomStore();
@@ -41,6 +41,7 @@ export default function Kamar({ searchParams }: { searchParams: { p?: string; r?
         {can('room.create', pid) && <Link href={`/kamar/atur?p=${pid}`} className="btn">Pengaturan kamar</Link>}
         {can('room.create', pid) ? <Link href={`/kamar/baru?p=${pid}`} className="btn primary">+ Tambah kamar</Link> : <span className="readonly">{can('room.status', pid) ? 'Tambah kamar: tidak diizinkan di properti ini' : `Mode lihat · ${def.label}`}</span>}
       </PageHead>
+      {searchParams.dihapus && <div className="alert ok small" role="status" style={{ marginBottom: 12 }}>Kamar {searchParams.dihapus} sudah dihapus dan tercatat di audit log.</div>}
       <div className="tabs" role="tablist" aria-label="Properti">
         {myProps.map((p) => (
           <button key={p.id} role="tab" aria-selected={pid === p.id} className={'tab' + (pid === p.id ? ' on' : '')} onClick={() => { setPid(p.id); setSel(rooms.find((r) => r.propertyId === p.id)!.no); }}>{p.name}</button>

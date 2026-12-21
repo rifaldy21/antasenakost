@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { StaticImageData } from 'next/image';
@@ -103,7 +104,7 @@ export default function Login() {
               {STAFF_ROLES.map((id) => (
                 <button type="button" key={id} className={'role-card' + (role === id ? ' on' : '')} aria-pressed={role === id} onClick={() => pick(id)}>
                   <span className="avatar" aria-hidden="true">{ROLES[id].initials}</span>
-                  <span><b>{ROLES[id].label}</b> <span className="small muted">· {ROLES[id].user}</span><span className="small muted" style={{ display: 'block' }}>{ROLES[id].summary}</span></span>
+                  <span><b>{ROLES[id].label}</b>{ROLES[id].custom && <span className="chip" style={{ marginLeft: 6, background: 'var(--gold-soft)', color: 'var(--gold-ink)' }}>peran kustom</span>} <span className="small muted">· {ROLES[id].user}</span><span className="small muted" style={{ display: 'block' }}>{ROLES[id].summary}</span></span>
                 </button>
               ))}
             </fieldset>
@@ -123,22 +124,16 @@ export default function Login() {
             </fieldset>
           )}
 
-          {tenantMode ? (
-            <>
-              <label className="field">Nomor WhatsApp<input type="tel" value={def.email} readOnly /></label>
-              <label className="field">Kode masuk<input inputMode="numeric" defaultValue="482915" maxLength={6} style={{ fontSize: 22, letterSpacing: '.4em', textAlign: 'center' }} /></label>
-            </>
-          ) : (
-            <>
-              <label className="field">Email<input type="email" value={def.email} readOnly /></label>
-              <label className="field">Password<input type="password" defaultValue="demo1234" /></label>
-            </>
-          )}
+          <label className="field">Email<input type="email" value={def.email} readOnly /></label>
+          <label className="field">Password<input type="password" defaultValue="demo1234" /></label>
+          {tenantMode && <p className="small muted" style={{ margin: 0 }}>Password penghuni dikirim lewat email saat kontrak dibuat.</p>}
+          <Link href="/lupa-password" className="small lg-forgot">Lupa password?</Link>
           <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Memproses…' : `Masuk sebagai ${def.label}`}</button>
           <p className="small muted" style={{ margin: 0, textAlign: 'center' }}>
-            Mockup: pilih peran untuk melihat menu dan hak akses masing-masing. Sistem nyata memakai login JWT dan OTP WhatsApp untuk penghuni.
+            Mockup: pilih peran untuk melihat menu dan hak akses masing-masing. Sistem nyata memakai login email & password (JWT); lupa password direset lewat link email.
           </p>
         </form>
+        <Link href="/kost" className="lg-browse">Lihat kamar tersedia →</Link>
       </div>
     </main>
   );

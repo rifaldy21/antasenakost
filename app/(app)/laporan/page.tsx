@@ -1,9 +1,10 @@
 'use client';
 import { useState } from 'react';
-import { invoices, invoiceTotal, properties, revenueReport, rooms } from '@/lib/data';
+import { invoices, invoiceTotal, propName, properties, revenueReport, rooms } from '@/lib/data';
 import { rupiah } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 import { useRole } from '@/components/RoleProvider';
+import { saveBlob, tableXlsx, type ReportTable } from '@/lib/report-xlsx';
 
 type Kind = 'pendapatan' | 'okupansi' | 'aging';
 const kinds: { id: Kind; label: string; sub: string }[] = [
@@ -12,11 +13,9 @@ const kinds: { id: Kind; label: string; sub: string }[] = [
   { id: 'aging', label: 'Tunggakan', sub: 'aging & status' },
 ];
 
-function download(name: string, rows: (string | number)[][]) {
-  const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
-}
+const JT = 1_000_000;
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const printedAt = () => new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' }) + ' WIB';
 
 export default function Laporan() {
   const { def, can } = useRole();
@@ -26,17 +25,34 @@ export default function Laporan() {
   const occ = properties.filter((p) => def.scope.includes(p.id)).map((p) => { const rs = rooms.filter((r) => r.propertyId === p.id); const o = rs.filter((r) => r.status === 'Occupied').length; return { name: p.name, total: rs.length, o, pct: Math.round((o / rs.length) * 1000) / 10 }; });
   const aging = invoices.filter((i) => def.scope.includes(i.propertyId) && (i.status === 'Overdue' || i.status === 'Unpaid'));
 
-  const exportCsv = () => {
-    if (kind === 'pendapatan') download('laporan-pendapatan.csv', [['Bulan', 'Sewa (jt)', 'Listrik (jt)', 'Air (jt)', 'Denda (jt)', 'Lain (jt)', 'Total (jt)'], ...rev.map((r) => [r.month, r.rent, r.electricity, r.water, r.lateFee, r.other, r.total])]);
-    if (kind === 'okupansi') download('laporan-okupansi.csv', [['Properti', 'Kamar', 'Terisi', 'Okupansi (%)'], ...occ.map((o) => [o.name, o.total, o.o, o.pct])]);
-    if (kind === 'aging') download('laporan-tunggakan.csv', [['Invoice', 'Tenant', 'Kamar', 'Jatuh tempo', 'Total', 'Status'], ...aging.map((i) => [i.no, i.tenant, i.room, i.due, invoiceTotal(i), i.status])]);
+  const [busy, setBusy] = useState(false);
+  const scopeLine = `Properti: ${properties.filter((p) => def.scope.includes(p.id)).map((p) => p.name).join(', ')}`;
+  const table = (): ReportTable => {
+    if (kind === 'pendapatan') {
+      const rows = rev.map((r) => [r.month, r.rent * JT, r.electricity * JT, r.water * JT, r.lateFee * JT, r.other * JT, r.total * JT]);
+      return { title: 'Laporan Pendapatan', fileBase: 'laporan-pendapatan-2026-10_2026-12', meta: [scopeLine, 'Periode: Oktober – Desember 2026'], head: ['Bulan', 'Sewa', 'Listrik', 'Air', 'Denda', 'Lain-lain', 'Total'], money: [1, 2, 3, 4, 5, 6], rows, footer: ['Total', ...[1, 2, 3, 4, 5, 6].map((i) => sum(rows.map((r) => r[i] as number)))] };
+    }
+    if (kind === 'okupansi') {
+      const total = sum(occ.map((o) => o.total)), filled = sum(occ.map((o) => o.o));
+      return { title: 'Laporan Okupansi', fileBase: 'laporan-okupansi-2026-12', meta: [scopeLine, 'Posisi: saat ini'], head: ['Properti', 'Kamar', 'Terisi', 'Kosong', 'Okupansi %'], money: [], rows: occ.map((o) => [o.name, o.total, o.o, o.total - o.o, o.pct]), footer: ['Total', total, filled, total - filled, Math.round((filled / total) * 1000) / 10] };
+    }
+    return { title: 'Laporan Tunggakan', fileBase: 'laporan-tunggakan-2026-12', meta: [scopeLine, 'Invoice Unpaid & Overdue'], head: ['Invoice', 'Tenant', 'Kamar', 'Properti', 'Jatuh tempo', 'Denda', 'Total', 'Status'], money: [5, 6], rows: aging.map((i) => [i.no, i.tenant, i.room, propName(i.propertyId), i.due, i.lateFee, invoiceTotal(i), i.status]), footer: ['Total', `${aging.length} invoice`, null, null, null, sum(aging.map((i) => i.lateFee)), sum(aging.map(invoiceTotal)), null] };
+  };
+  const exportXlsx = async () => {
+    setBusy(true);
+    try {
+      const t = table();
+      saveBlob(await tableXlsx(t, printedAt()), `${t.fileBase}.xlsx`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <>
-      <PageHead title={can('report.revenue') ? 'Laporan' : 'Laporan operasional'} sub={can('report.revenue') ? 'Pilih laporan, lalu ekspor ke Excel (CSV) atau cetak ke PDF' : 'Okupansi dan tunggakan properti Anda. Laporan pendapatan hanya untuk Owner dan Super Admin.'}>
+      <PageHead title={can('report.revenue') ? 'Laporan' : 'Laporan operasional'} sub={can('report.revenue') ? 'Pilih laporan, lalu ekspor ke Excel (.xlsx berformat) atau cetak ke PDF' : 'Okupansi dan tunggakan properti Anda. Laporan pendapatan hanya untuk Owner dan Super Admin.'}>
         <button className="btn" onClick={() => window.print()}>Cetak / PDF</button>
-        <button className="btn primary" onClick={exportCsv}>Ekspor Excel</button>
+        <button className="btn primary" onClick={exportXlsx} disabled={busy}>{busy ? 'Menyiapkan…' : 'Ekspor Excel (.xlsx)'}</button>
       </PageHead>
       <div className="grid g3">
         {myKinds.map((k) => (

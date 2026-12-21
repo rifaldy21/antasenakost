@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { METER_LABEL, properties, type MeterType, type Room } from '@/lib/data';
 import { roomKey, updateRoom, useRoomStore } from '@/lib/room-store';
@@ -8,6 +9,7 @@ import { useRole } from '@/components/RoleProvider';
 import { RoomFacilityPicker } from '@/components/room/facilities';
 import { photoSrc } from '@/components/room/photos';
 import RoomPreview from '@/components/room/RoomPreview';
+import DeleteRoomsDialog from '@/components/room/DeleteRoomsDialog';
 
 const MAX_PHOTOS = 20;
 type Msg = { text: string; err?: boolean } | null;
@@ -29,7 +31,9 @@ function PhotoTile({ photo, index, count, onMove, onCover, onRemove }: { photo: 
   );
 }
 
-function RoomForm({ room, propertyName }: { room: Room; propertyName: string }) {
+function RoomForm({ room, propertyName, canDelete }: { room: Room; propertyName: string; canDelete: boolean }) {
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const { types } = useRoomStore();
   const myTypes = types.filter((t) => t.propertyId === room.propertyId);
   const [typeId, setTypeId] = useState(room.typeId);
@@ -113,6 +117,15 @@ function RoomForm({ room, propertyName }: { room: Room; propertyName: string }) 
           <button type="button" className="btn primary" onClick={submit}>Simpan detail kamar</button>
           <Link href={`/kamar?p=${room.propertyId}&r=${room.no}`} className="btn">Kembali ke denah</Link>
         </div>
+
+        {canDelete && (
+          <div className="card stack" style={{ borderColor: '#f3c7c7' }}>
+            <h2>Hapus kamar</h2>
+            <p className="small muted" style={{ margin: 0 }}>Untuk kamar yang salah dibuat atau lantai yang ditiadakan. Hanya kamar yang belum pernah dipakai (tanpa kontrak, catatan meter, atau keluhan) yang bisa dihapus.</p>
+            <div className="row"><button type="button" className="btn danger" onClick={() => setDeleting(true)}>Hapus kamar {room.no}</button></div>
+            <DeleteRoomsDialog open={deleting} rooms={[room]} onClose={() => setDeleting(false)} onDeleted={() => router.push(`/kamar?p=${room.propertyId}&dihapus=${room.no}`)} />
+          </div>
+        )}
       </div>
 
       <aside className="card stack" style={{ position: 'sticky', top: 16 }} aria-label="Pratinjau kamar">
@@ -142,7 +155,7 @@ export default function UbahKamar({ params }: { params: { id: string } }) {
       ) : !can('room.create', prop.id) ? (
         <div className="alert red" role="alert">Anda tidak punya izin mengatur kamar di {prop.name}.</div>
       ) : (
-        <RoomForm key={roomKey(room)} room={room} propertyName={prop.name} />
+        <RoomForm key={roomKey(room)} room={room} propertyName={prop.name} canDelete={can('property.manage', prop.id)} />
       )}
     </>
   );
