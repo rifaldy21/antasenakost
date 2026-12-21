@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, downloadFile, errorMessage } from '@/lib/api/client';
-import { INVOICE_BADGE, useInvoice, type InvoiceDetail } from '@/lib/api/billing';
+import { INVOICE_BADGE, useInvoice, type InvoiceDetail, type PaymentStep } from '@/lib/api/billing';
 import { dmy } from '@/lib/api/tenant';
 import { dateTimeWib, rupiah } from '@/lib/format';
 import { Badge } from '@/components/ui';
@@ -53,6 +53,33 @@ function ProofPreview({ paymentId }: { paymentId: string }) {
 }
 
 /** Detail invoice & aksi pembayaran (S4-03 – S4-08). */
+/** Tahap persetujuan bertingkat: selesai, sedang ditunggu, atau ditolak. */
+function ApprovalSteps({ steps, compact }: { steps: PaymentStep[]; compact?: boolean }) {
+  const current = steps.find((s) => s.status === 'PENDING')?.step;
+  return (
+    <ol className="approval-steps" style={compact ? { marginTop: 4 } : undefined}>
+      {steps.map((s) => {
+        const cls = s.status === 'APPROVED' ? 'done' : s.status === 'REJECTED' ? 'rejected' : s.step === current ? 'now' : '';
+        return (
+          <li key={s.step} className={cls}>
+            <span className="dot" aria-hidden>{s.status === 'APPROVED' ? '✓' : s.status === 'REJECTED' ? '✕' : s.step}</span>
+            <span>
+              <b>{s.name}</b> <span className="muted">· {s.roles.join(' / ')}</span>
+              {!compact && (
+                <span className="muted" style={{ display: 'block' }}>
+                  {s.status === 'APPROVED' ? `Disetujui ${s.decidedBy ?? ''}${s.decidedAt ? ` · ${dateTimeWib(s.decidedAt)}` : ''}`
+                    : s.status === 'REJECTED' ? `Ditolak ${s.decidedBy ?? ''}${s.note ? ` — ${s.note}` : ''}`
+                      : s.step === current ? 'Menunggu keputusan' : 'Belum dimulai'}
+                </span>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function InvoicePanel({ id }: { id: string }) {
   const qc = useQueryClient();
   const { can: canRole } = useRole();
@@ -91,13 +118,27 @@ export default function InvoicePanel({ id }: { id: string }) {
   const fail = (e: unknown) => setError(errorMessage(e));
   const pay = useMutation({
     mutationFn: (method: 'CASH' | 'TRANSFER') => api<InvoiceDetail>(`/invoices/${id}/payments`, { method: 'POST', body: method === 'CASH' ? { method } : { method, proofFileId: proof } }),
-    onSuccess: (d, method) => done(method === 'CASH' ? `Pembayaran tunai dicatat. Kuitansi ${d.receiptNo} dibuat.` : 'Bukti transfer tersimpan, menunggu verifikasi.')(d),
+    onSuccess: (d, method) => {
+      const w = d.payments[0]?.waiting;
+      done(d.status === 'PAID'
+        ? `Pembayaran tunai dicatat. Kuitansi ${d.receiptNo} dibuat.`
+        : method === 'CASH'
+          ? `Pembayaran tunai dicatat, menunggu ${w ? `${w.name} (tingkat ${w.step} dari ${w.total})` : 'persetujuan'}.`
+          : `Bukti transfer tersimpan, menunggu ${w ? w.name : 'verifikasi'}.`)(d);
+    },
     onError: fail,
   });
   const verify = useMutation({
     mutationFn: ({ paymentId, ok }: { paymentId: string; ok: boolean }) =>
       api<InvoiceDetail>(`/payments/${paymentId}/${ok ? 'approve' : 'reject'}`, { method: 'POST', body: ok ? undefined : { reason: rejectReason } }),
-    onSuccess: (d, v) => done(v.ok ? `Pembayaran diverifikasi. Kuitansi ${d.receiptNo} dibuat.` : `Bukti ditolak. Invoice kembali ${d.status === 'OVERDUE' ? 'Overdue (sudah lewat jatuh tempo)' : 'Unpaid'}.`)(d),
+    onSuccess: (d, v) => {
+      const w = d.payments.find((p) => p.id === v.paymentId)?.waiting;
+      done(!v.ok
+        ? `Bukti ditolak. Invoice kembali ${d.status === 'OVERDUE' ? 'Overdue (sudah lewat jatuh tempo)' : 'Unpaid'}.`
+        : d.status === 'PAID'
+          ? `Pembayaran disetujui. Kuitansi ${d.receiptNo} dibuat.`
+          : `Tingkat Anda disetujui. Menunggu ${w ? `${w.name} (tingkat ${w.step} dari ${w.total})` : 'tingkat berikutnya'}.`)(d);
+    },
     onError: fail,
   });
   const adjust = useMutation({
@@ -197,15 +238,25 @@ export default function InvoicePanel({ id }: { id: string }) {
         </div>
       )}
 
+      {pending && pending.steps.length > 0 && (
+        <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12, gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Alur persetujuan {PAY_METHOD_LABEL[pending.method].toLowerCase()} {rupiah(pending.amount)}</h3>
+          <ApprovalSteps steps={pending.steps} />
+          {!inv.can.verify && <span className="small muted">{inv.verifyBlocked ?? (pending.waiting ? `Menunggu ${pending.waiting.name}. Anda akan bisa memutus bila tingkat Anda tiba.` : '')}</span>}
+        </div>
+      )}
+
       {inv.can.verify && pending && (
         <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
-          <h3 style={{ margin: 0, fontSize: 15 }}>Verifikasi bukti transfer {rupiah(pending.amount)}</h3>
-          <span className="small muted">Diunggah {pending.createdBy?.name ?? ''} · {dateTimeWib(pending.createdAt)}</span>
+          <h3 style={{ margin: 0, fontSize: 15 }}>{pending.waiting && pending.waiting.total > 1 ? `${pending.waiting.name} · tingkat ${pending.waiting.step} dari ${pending.waiting.total}` : `Verifikasi bukti transfer ${rupiah(pending.amount)}`}</h3>
+          <span className="small muted">{pending.method === 'CASH' ? 'Dicatat' : 'Diunggah'} {pending.createdBy?.name ?? 'penghuni'} · {dateTimeWib(pending.createdAt)}</span>
           {pending.hasProof && <ProofPreview paymentId={pending.id} />}
           <label className="field">Alasan bila ditolak<input value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Contoh: nominal tidak sesuai" /></label>
           <div className="row">
             <button className="btn danger" disabled={busy || rejectReason.trim().length < 5} onClick={() => verify.mutate({ paymentId: pending.id, ok: false })}>Tolak</button>
-            <button className="btn primary" style={{ flex: 1 }} disabled={busy} onClick={() => verify.mutate({ paymentId: pending.id, ok: true })}>{verify.isPending ? 'Menyimpan…' : 'Setujui → Paid'}</button>
+            <button className="btn primary" style={{ flex: 1 }} disabled={busy} onClick={() => verify.mutate({ paymentId: pending.id, ok: true })}>
+              {verify.isPending ? 'Menyimpan…' : pending.waiting && pending.waiting.step < pending.waiting.total ? `Setujui → lanjut tingkat ${pending.waiting.step + 1}` : 'Setujui → Paid'}
+            </button>
           </div>
         </div>
       )}
@@ -285,6 +336,7 @@ export default function InvoicePanel({ id }: { id: string }) {
                   {p.verifiedBy ? ` oleh ${p.verifiedBy.name}` : ''}
                   {p.rejectReason ? ` — ${p.rejectReason}` : ''}
                 </span>
+                {p.status !== 'PENDING' && p.steps.length > 1 && <ApprovalSteps steps={p.steps} compact />}
               </span>
               {p.hasProof && <button className="btn sm" onClick={() => void openUrl(`/payments/${p.id}/proof`).catch(fail)}>Bukti</button>}
             </div>

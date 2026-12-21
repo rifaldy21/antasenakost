@@ -260,7 +260,7 @@
 "S6-04.2";"Task";"S6-04";"Sprint 6";"Snapshot okupansi harian (untuk laporan historis)";"BE";"";"Must";"";"";"";"Done"
 "S6-04.3";"Task";"S6-04";"Sprint 6";"Hubungkan halaman `/laporan` dan tambahkan pemilih periode";"FE";"";"Must";"";"";"";"Done"
 "S6-04.4";"Task";"S6-04";"Sprint 6";"Rekonsiliasi angka laporan dengan data invoice";"QA";"";"Must";"";"";"";"Done"
-"S6-05";"Story";"";"Sprint 6";"Ekspor CSV & PDF";"";"3";"Must";"S6-04";"FR-M9-04, FR-M9-05, NFR-14";"- CSV dengan pemisah `;` dan BOM UTF-8 terbuka benar di Excel. PDF laporan memakai kop Antasena.";"Done"
+"S6-05";"Story";"";"Sprint 6";"Ekspor CSV & PDF";"";"3";"Must";"S6-04";"FR-M9-04, FR-M9-05, NFR-14";"- Ekspor Excel berupa file .xlsx berformat (kop, header, angka Rupiah, total, filter) _(sebelumnya CSV)_. PDF laporan memakai kop Antasena.";"Done"
 "S6-05.1";"Task";"S6-05";"Sprint 6";"`GET /reports/:type/export?format=csv|pdf`";"BE";"";"Must";"";"";"";"Done"
 "S6-05.2";"Task";"S6-05";"Sprint 6";"Tombol ""Ekspor Excel"" dan ""Cetak / PDF"" memakai endpoint server";"FE";"";"Must";"";"";"";"Done"
 "S6-06";"Story";"";"Sprint 6";"Pencarian global";"";"3";"Should";"S4-03";"T-17";"- Kolom cari di topbar menemukan kamar, tenant, dan invoice dalam cakupan pengguna.";"Done"

@@ -475,3 +475,23 @@ tr.sel td { background: var(--gold-soft); }
 .qris-field { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .qris-preview { display: grid; place-items: center; width: 160px; height: 160px; border: 1px dashed var(--line-2); border-radius: 12px; background: #fff; overflow: hidden; }
 .qris-preview img { width: 100%; height: 100%; object-fit: contain; }
+
+/* Pengguna & Akses: peran dan persetujuan bertingkat */
+.scope-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.scope-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line-2); background: #fff; cursor: pointer; transition: border-color .18s, box-shadow .18s; }
+.scope-opt input { margin-top: 3px; accent-color: var(--wood); }
+.scope-opt.on { border-color: var(--gold); box-shadow: var(--ring); background: var(--sand); }
+.scope-opt.locked { cursor: not-allowed; }
+.scope-opt.locked:not(.on) { opacity: .5; }
+.perm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; }
+.level-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: none; }
+.level-item { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; border-left: 4px solid var(--gold); }
+.approval-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.approval-steps li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.approval-steps .dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1.5px solid var(--line-2); background: #fff; color: var(--muted, #6f655d); }
+.approval-steps .done .dot { background: var(--green, #2f7a3e); border-color: transparent; color: #fff; }
+.approval-steps .now .dot { border-color: var(--gold); color: var(--wood); box-shadow: var(--ring); }
+.approval-steps .rejected .dot { background: var(--red, #b3261e); border-color: transparent; color: #fff; }
+@media (max-width: 860px) {
+  .scope-opts, .perm-grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -2,12 +2,7 @@ import type { Alignment, Content } from 'pdfmake/interfaces';
 import { formatDmy } from '../common/time/jakarta';
 import { rp } from '../contracts/contract-pdf';
 import { PdfService, type PdfDocument } from '../pdf/pdf.service';
-import {
-  monthLabel,
-  REVENUE_COMPONENTS,
-  REVENUE_LABEL,
-  toCsv,
-} from './report-rules';
+import { monthLabel, REVENUE_COMPONENTS, REVENUE_LABEL } from './report-rules';
 import type { ReportsService } from './reports.service';
 
 type Cell = string | number | null;
@@ -15,13 +10,13 @@ type Revenue = Awaited<ReturnType<ReportsService['revenue']>>;
 type Occupancy = Awaited<ReturnType<ReportsService['occupancy']>>;
 type Aging = Awaited<ReturnType<ReportsService['aging']>>;
 
-/** Satu definisi tabel untuk CSV dan PDF, agar isi ekspor selalu sama. */
+/** Satu definisi tabel untuk Excel dan PDF, agar isi ekspor selalu sama. */
 export interface ReportTable {
   title: string;
   fileBase: string;
   meta: string[];
   head: string[];
-  /** Kolom angka rupiah (rata kanan, diformat di PDF; angka polos di CSV). */
+  /** Kolom angka rupiah (rata kanan, berformat Rp di PDF dan Excel). */
   money: number[];
   rows: Cell[][];
   footer?: Cell[];
@@ -186,19 +181,6 @@ export function agingTable(a: Aging): ReportTable {
       rows: a.buckets.map((b) => [b.label, b.count, b.amount]),
     },
   };
-}
-
-export function tableCsv(t: ReportTable): string {
-  const rows: Cell[][] = [
-    [t.title],
-    ...t.meta.map((m) => [m]),
-    [],
-    t.head,
-    ...t.rows,
-  ];
-  if (t.footer) rows.push(t.footer);
-  if (t.extra) rows.push([], [t.extra.title], t.extra.head, ...t.extra.rows);
-  return toCsv(rows);
 }
 
 function pdfTable(

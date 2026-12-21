@@ -18,7 +18,6 @@ import {
   agingTable,
   occupancyTable,
   revenueTable,
-  tableCsv,
   tablePdf,
 } from './report-export';
 import {
@@ -30,8 +29,11 @@ import {
   type ReportType,
 } from './reports.dto';
 import { ReportsService } from './reports.service';
+import { tableXlsx } from './report-xlsx';
 import { SearchService } from './search.service';
 
+const XLSX_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const printedAt = () =>
   new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
@@ -67,9 +69,9 @@ export class ReportsController {
     return this.reports.aging(user, q);
   }
 
-  /** Ekspor CSV (Excel) atau PDF berkop (FR-M9-04/05). */
+  /** Ekspor Excel (.xlsx) atau PDF berkop (FR-M9-04/05). */
   @Get(':type/export')
-  @ApiProduces('text/csv', 'application/pdf')
+  @ApiProduces(XLSX_TYPE, 'application/pdf')
   async export(
     @CurrentUser() user: AuthUser,
     @Param('type', new ParseEnumPipe(REPORT_TYPES)) type: ReportType,
@@ -98,10 +100,10 @@ export class ReportsController {
         length: buffer.length,
       });
     }
-    const buffer = Buffer.from(tableCsv(table), 'utf-8');
+    const buffer = await tableXlsx(table, printedAt());
     return new StreamableFile(buffer, {
-      type: 'text/csv; charset=utf-8',
-      disposition: `attachment; filename="${table.fileBase}.csv"`,
+      type: XLSX_TYPE,
+      disposition: `attachment; filename="${table.fileBase}.xlsx"`,
       length: buffer.length,
     });
   }

@@ -64,7 +64,8 @@ export default function Tagihan() {
   const props = useProperties();
   const code = params.get('p') ?? 'all';
   const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
-  const [tab, setTab] = useState<'ALL' | ApiInvoiceStatus>('ALL');
+  // ME = pembayaran yang menunggu persetujuan saya (tingkat persetujuan saya sedang aktif).
+  const [tab, setTab] = useState<'ALL' | 'ME' | ApiInvoiceStatus>(params.get('f') === 'me' ? 'ME' : 'ALL');
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -75,12 +76,16 @@ export default function Tagihan() {
     const t = setTimeout(() => setQ(qInput.trim()), 300);
     return () => clearTimeout(t);
   }, [qInput]);
-  useEffect(() => setPage(1), [tab, q, sel]);
+  // Invoice terakhir yang dibuka tetap tampil walau keluar dari daftar (mis. setelah disetujui di tab "Menunggu saya").
+  const [sticky, setSticky] = useState<string>();
+  useEffect(() => { setPage(1); setSticky(undefined); }, [tab, q, sel]);
 
   const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
   const filter = { property: propertyId, q: q || undefined };
-  const list = useInvoices({ ...filter, status: tab === 'ALL' ? undefined : tab, page, pageSize: PAGE_SIZE });
+  const list = useInvoices({ ...filter, status: tab === 'ALL' || tab === 'ME' ? undefined : tab, awaiting: tab === 'ME' ? 'me' : undefined, page, pageSize: PAGE_SIZE });
   const counts = useInvoiceCounts(filter);
+  const mine = useInvoices({ ...filter, awaiting: 'me', page: 1, pageSize: 1 });
+  const mineCount = mine.data?.meta.total ?? 0;
   const select = (id: string) => {
     const next = new URLSearchParams(params.toString());
     next.set('i', id);
@@ -89,7 +94,8 @@ export default function Tagihan() {
 
   const options = (props.data ?? []).map((p) => ({ id: p.code, name: p.name }));
   const items = list.data?.items ?? [];
-  const current = selected ?? items[0]?.id;
+  const current = selected ?? items[0]?.id ?? sticky;
+  useEffect(() => { if (current) setSticky(current); }, [current]);
 
   return (
     <>
@@ -100,6 +106,11 @@ export default function Tagihan() {
       </PageHead>
       {showSchedule && <div style={{ marginBottom: 16 }}><Schedule propertyId={propertyId} onClose={() => setShowSchedule(false)} /></div>}
       <div className="tabs" role="tablist" aria-label="Status invoice">
+        {(mineCount > 0 || tab === 'ME') && (
+          <button role="tab" aria-selected={tab === 'ME'} className={'tab' + (tab === 'ME' ? ' on' : '')} onClick={() => setTab('ME')} title="Pembayaran yang menunggu persetujuan Anda">
+            Menunggu saya {mineCount}
+          </button>
+        )}
         {INVOICE_TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>
             {INVOICE_TAB_LABEL[t]} {counts.data ? counts.data[t] : ''}
@@ -129,7 +140,10 @@ export default function Tagihan() {
                         {i.status === 'OVERDUE' && i.lateDays > 0 && <span className="small" style={{ color: 'var(--red)' }}> · {i.lateDays} hr</span>}
                       </td>
                       <td style={{ fontWeight: 600 }}>{rupiah(i.total)}</td>
-                      <td><Badge s={INVOICE_BADGE[i.status]} /></td>
+                      <td>
+                        <Badge s={INVOICE_BADGE[i.status]} />
+                        {i.status === 'PENDING' && i.approval && i.approval.total > 1 && <span className="small muted" style={{ display: 'block', marginTop: 2 }}>{i.approval.step}/{i.approval.total} · {i.approval.name}</span>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

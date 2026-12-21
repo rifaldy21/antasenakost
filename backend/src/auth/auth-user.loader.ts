@@ -21,6 +21,7 @@ export class AuthUserLoader {
         role: true,
         isActive: true,
         assignments: { select: { propertyId: true, permissions: true } },
+        roleDef: { select: { id: true, name: true, permissions: true } },
       },
     });
     if (!user?.isActive) return null;

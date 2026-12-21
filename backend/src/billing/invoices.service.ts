@@ -58,6 +58,10 @@ import type {
   ReasonDto,
 } from './billing.dto';
 import { receiptPdf, type ReceiptProof } from './receipt-pdf';
+import {
+  DECIDE_MESSAGE,
+  PaymentApprovalService,
+} from './payment-approval.service';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -99,6 +103,11 @@ const LIST_SELECT = {
       tenant: { select: { id: true, fullName: true } },
       room: { select: { id: true, number: true, property: PROPERTY } },
     },
+  },
+  payments: {
+    where: { status: 'PENDING' },
+    take: 1,
+    select: { steps: { select: { step: true, name: true, status: true } } },
   },
 } satisfies Prisma.InvoiceSelect;
 type ListRow = Prisma.InvoiceGetPayload<{ select: typeof LIST_SELECT }>;
@@ -175,6 +184,7 @@ export class InvoicesService implements OnModuleInit {
     private readonly files: FilesService,
     private readonly pdf: PdfService,
     private readonly notifications: NotificationsService,
+    private readonly approval: PaymentApprovalService,
   ) {}
 
   onModuleInit() {
@@ -310,8 +320,13 @@ export class InvoicesService implements OnModuleInit {
   // ─── Daftar, detail, jadwal (S4-03) ───
 
   async list(user: AuthUser, q: InvoiceQueryDto) {
+    const awaiting =
+      q.awaiting === 'me'
+        ? (await this.approval.awaiting(user)).map((p) => p.invoiceId)
+        : null;
     const where: Prisma.InvoiceWhereInput = {
       ...this.where(user, q),
+      ...(awaiting ? { id: { in: awaiting } } : {}),
       ...(q.status?.length ? { status: { in: q.status } } : {}),
       ...(q.contract ? { contractId: q.contract } : {}),
       ...(q.tenant ? { contract: { tenantId: q.tenant } } : {}),
@@ -431,69 +446,113 @@ export class InvoicesService implements OnModuleInit {
       inv = await this.refresh(tx, inv, jakartaDate());
       const cash = dto.method === 'CASH';
       const now = new Date();
-      await tx.payment.create({
+      const payment = await tx.payment.create({
         data: {
           invoiceId: id,
           method: dto.method,
           amount: inv.total,
           proofFileId: cash ? null : dto.proofFileId,
-          status: cash ? 'APPROVED' : 'PENDING',
-          verifiedById: cash ? actor.id : null,
-          verifiedAt: cash ? now : null,
+          status: 'PENDING',
           createdById: actor.id,
         },
       });
-      if (cash) await this.markPaid(tx, inv, now);
-      else
+      let steps = await this.approval.createSteps(tx, payment.id, inv.total);
+      // Tunai diterima langsung oleh pencatat: bila perannya di tingkat pertama, tingkat itu
+      // dianggap disetujui olehnya. Tingkat berikutnya (mis. Owner) tetap menunggu.
+      let paid = false;
+      if (
+        cash &&
+        !(await this.approval.blockFor(
+          actor,
+          { steps },
+          inv.contract.room.propertyId,
+          tx,
+        ))
+      ) {
+        const r = await this.approveStep(
+          tx,
+          actor,
+          inv,
+          payment.id,
+          steps,
+          now,
+        );
+        paid = r.final;
+        steps = r.steps;
+      }
+      if (!paid)
         await tx.invoice.update({
           where: { id },
           data: { status: 'PENDING' },
         });
+      const waiting = PaymentApprovalService.progress(steps);
       await this.audit.record(
         {
           actor,
           action: cash ? 'Catat pembayaran tunai' : 'Unggah bukti transfer',
           entity: 'Invoice',
           entityId: id,
-          summary: `${inv.number} · ${rp(inv.total)}${cash ? ' → Paid' : ' → Pending'}`,
+          summary: `${inv.number} · ${rp(inv.total)}${paid ? ' → Paid' : ` → Pending${waiting ? ` · menunggu ${waiting.name}` : ''}`}`,
           before: { status: inv.status },
-          after: { status: cash ? 'PAID' : 'PENDING', method: dto.method },
+          after: { status: paid ? 'PAID' : 'PENDING', method: dto.method },
           propertyId: inv.contract.room.propertyId,
           ip,
         },
         tx,
       );
-      if (cash) await this.notifyInvoice(tx, id, 'paid');
-      else await this.notifyProof(tx, inv, actor.id);
+      if (paid) await this.notifyInvoice(tx, id, 'paid');
+      else await this.notifyStep(tx, inv, steps, [actor.id]);
       return this.detail(tx, actor, id);
     });
   }
 
+  /**
+   * Setujui pembayaran. Dengan persetujuan bertingkat, setiap panggilan memutus satu tingkat;
+   * invoice baru Paid setelah tingkat terakhir disetujui.
+   */
   async approvePayment(actor: AuthUser, paymentId: string, ip?: string) {
     return this.prisma.$transaction(async (tx) => {
       const { inv, payment } = await this.lockPayment(tx, paymentId);
-      this.assertCan(actor, 'payment.verify', inv);
+      const steps = await this.decidableSteps(tx, actor, inv, paymentId);
       const now = new Date();
-      await tx.payment.update({
-        where: { id: paymentId },
-        data: { status: 'APPROVED', verifiedById: actor.id, verifiedAt: now },
-      });
-      await this.markPaid(tx, inv, now);
+      if (!steps.length) {
+        // Pembayaran lama tanpa tahap: satu kali verifikasi seperti sebelumnya.
+        await tx.payment.update({
+          where: { id: paymentId },
+          data: { status: 'APPROVED', verifiedById: actor.id, verifiedAt: now },
+        });
+        await this.markPaid(tx, inv, now);
+      }
+      const r = steps.length
+        ? await this.approveStep(tx, actor, inv, paymentId, steps, now)
+        : { final: true, steps, decided: null };
+      const next = PaymentApprovalService.progress(r.steps);
       await this.audit.record(
         {
           actor,
-          action: 'Verifikasi pembayaran',
+          action: r.final ? 'Verifikasi pembayaran' : 'Setujui pembayaran',
           entity: 'Invoice',
           entityId: inv.id,
-          summary: `${inv.number} → Paid · ${rp(payment.amount)}`,
+          summary: r.final
+            ? `${inv.number} → Paid · ${rp(payment.amount)}${r.decided ? ` · ${r.decided.name} (tingkat ${r.decided.step} dari ${r.steps.length})` : ''}`
+            : `${inv.number} · ${rp(payment.amount)} · ${r.decided!.name} disetujui (tingkat ${r.decided!.step} dari ${r.steps.length}) → menunggu ${next?.name}`,
           before: { status: inv.status },
-          after: { status: 'PAID', receiptNo: receiptNumber(inv.number) },
+          after: r.final
+            ? { status: 'PAID', receiptNo: receiptNumber(inv.number) }
+            : { status: 'PENDING', step: next?.step },
           propertyId: inv.contract.room.propertyId,
           ip,
         },
         tx,
       );
-      await this.notifyInvoice(tx, inv.id, 'paid');
+      if (r.final) await this.notifyInvoice(tx, inv.id, 'paid');
+      else
+        await this.notifyStep(
+          tx,
+          inv,
+          r.steps,
+          r.steps.map((s) => s.decidedById),
+        );
       return this.detail(tx, actor, inv.id);
     });
   }
@@ -507,14 +566,26 @@ export class InvoicesService implements OnModuleInit {
   ) {
     return this.prisma.$transaction(async (tx) => {
       const { inv } = await this.lockPayment(tx, paymentId);
-      this.assertCan(actor, 'payment.verify', inv);
+      const steps = await this.decidableSteps(tx, actor, inv, paymentId);
+      const now = new Date();
+      const cur = steps.find((s) => s.status === 'PENDING');
+      if (cur)
+        await tx.paymentApprovalStep.update({
+          where: { id: cur.id },
+          data: {
+            status: 'REJECTED',
+            decidedById: actor.id,
+            decidedAt: now,
+            note: dto.reason,
+          },
+        });
       await tx.payment.update({
         where: { id: paymentId },
         data: {
           status: 'REJECTED',
           rejectReason: dto.reason,
           verifiedById: actor.id,
-          verifiedAt: new Date(),
+          verifiedAt: now,
         },
       });
       const today = jakartaDate();
@@ -527,7 +598,7 @@ export class InvoicesService implements OnModuleInit {
           action: 'Tolak bukti transfer',
           entity: 'Invoice',
           entityId: inv.id,
-          summary: `${inv.number} → ${INVOICE_STATUS_LABEL[status]} — ${dto.reason}`,
+          summary: `${inv.number} → ${INVOICE_STATUS_LABEL[status]}${cur ? ` · ditolak di ${cur.name}` : ''} — ${dto.reason}`,
           before: { status: inv.status },
           after: { status, reason: dto.reason },
           propertyId: inv.contract.room.propertyId,
@@ -538,6 +609,65 @@ export class InvoicesService implements OnModuleInit {
       await this.notifyInvoice(tx, inv.id, 'rejected', dto.reason);
       return this.detail(tx, actor, inv.id);
     });
+  }
+
+  /** Tahap pembayaran, setelah memastikan pengguna boleh memutus tahap saat ini. */
+  private async decidableSteps(
+    tx: Tx,
+    actor: AuthUser,
+    inv: CalcInvoice,
+    paymentId: string,
+  ) {
+    this.assertVisible(actor, inv.contract.room.propertyId);
+    const steps = await tx.paymentApprovalStep.findMany({
+      where: { paymentId },
+      orderBy: { step: 'asc' },
+    });
+    const block = await this.approval.blockFor(
+      actor,
+      { steps },
+      inv.contract.room.propertyId,
+      tx,
+    );
+    if (block === 'NO_PROPERTY_ACCESS') throw this.forbidden();
+    if (block)
+      throw new AppException(
+        403,
+        block === 'SAME_APPROVER' ? 'SAME_APPROVER' : 'APPROVAL_STEP',
+        block === 'NOT_YOUR_STEP'
+          ? `${DECIDE_MESSAGE[block]} Saat ini menunggu: ${PaymentApprovalService.progress(steps)?.name ?? '-'}.`
+          : DECIDE_MESSAGE[block],
+      );
+    return steps;
+  }
+
+  /** Setujui tahap saat ini; tahap terakhir → pembayaran Approved dan invoice Paid. */
+  private async approveStep(
+    tx: Tx,
+    actor: AuthUser,
+    inv: CalcInvoice,
+    paymentId: string,
+    steps: { id: string; step: number; status: string }[],
+    now: Date,
+  ) {
+    const cur = steps.find((s) => s.status === 'PENDING')!;
+    const decided = await tx.paymentApprovalStep.update({
+      where: { id: cur.id },
+      data: { status: 'APPROVED', decidedById: actor.id, decidedAt: now },
+    });
+    const all = await tx.paymentApprovalStep.findMany({
+      where: { paymentId },
+      orderBy: { step: 'asc' },
+    });
+    const final = all.every((s) => s.status === 'APPROVED');
+    if (final) {
+      await tx.payment.update({
+        where: { id: paymentId },
+        data: { status: 'APPROVED', verifiedById: actor.id, verifiedAt: now },
+      });
+      await this.markPaid(tx, inv, now);
+    }
+    return { final, steps: all, decided };
   }
 
   async proofUrl(user: AuthUser, paymentId: string) {
@@ -873,7 +1003,7 @@ export class InvoicesService implements OnModuleInit {
       if (inv.contract.tenant.id !== tenant.id) throw this.notFound();
       this.assertOpen(inv, 'mengirim bukti transfer');
       inv = await this.refresh(tx, inv, jakartaDate());
-      await tx.payment.create({
+      const payment = await tx.payment.create({
         data: {
           invoiceId: id,
           method,
@@ -882,6 +1012,7 @@ export class InvoicesService implements OnModuleInit {
           status: 'PENDING',
         },
       });
+      const steps = await this.approval.createSteps(tx, payment.id, inv.total);
       await tx.invoice.update({ where: { id }, data: { status: 'PENDING' } });
       await this.audit.record(
         {
@@ -900,7 +1031,7 @@ export class InvoicesService implements OnModuleInit {
         },
         tx,
       );
-      await this.notifyProof(tx, inv, null);
+      await this.notifyStep(tx, inv, steps, []);
       return { id, status: 'PENDING' as const };
     });
   }
@@ -916,19 +1047,34 @@ export class InvoicesService implements OnModuleInit {
 
   // ─── Notifikasi (S7-07) ───
 
-  /** Bukti transfer masuk → staff yang bisa memverifikasi di properti itu (kecuali pengunggahnya). */
-  private notifyProof(tx: Tx, inv: CalcInvoice, exceptUserId: string | null) {
-    return this.notifications.notifyStaff(
+  /**
+   * Pembayaran menunggu tahap berikutnya → beri tahu pengguna yang boleh memutusnya di properti
+   * itu (kecuali pengunggah dan penyetuju tahap sebelumnya).
+   */
+  private async notifyStep(
+    tx: Tx,
+    inv: CalcInvoice,
+    steps: { step: number; name: string; roleIds: string[]; status: string }[],
+    exceptIds: (string | null)[],
+  ) {
+    const cur = steps.find((s) => s.status === 'PENDING');
+    if (!cur) return;
+    const ids = await this.approval.eligibleUsers(
       tx,
-      'payment.verify',
+      cur.roleIds,
       inv.contract.room.propertyId,
-      {
-        title: `Bukti transfer kamar ${inv.contract.room.number}`,
-        body: `${inv.contract.tenant.fullName} · ${inv.number} · ${rp(inv.total)}. Mohon diverifikasi.`,
-        link: `/tagihan?i=${inv.id}`,
-      },
-      { exceptUserId },
+      exceptIds,
     );
+    const first = cur.step === 1;
+    await this.notifications.notifyUsers(tx, ids, {
+      title: first
+        ? `Bukti transfer kamar ${inv.contract.room.number}`
+        : `Persetujuan pembayaran kamar ${inv.contract.room.number}`,
+      body: first
+        ? `${inv.contract.tenant.fullName} · ${inv.number} · ${rp(inv.total)}. Mohon diverifikasi.`
+        : `${inv.contract.tenant.fullName} · ${inv.number} · ${rp(inv.total)} menunggu ${cur.name} (tingkat ${cur.step} dari ${steps.length}).`,
+      link: `/tagihan?i=${inv.id}`,
+    });
   }
 
   /** Pesan ke penghuni (in-app + WA) tentang invoice-nya. */
@@ -1482,9 +1628,11 @@ export class InvoicesService implements OnModuleInit {
   }
 
   private presentListItem(r: ListRow) {
-    const { contract, ...rest } = r;
+    const { contract, payments, ...rest } = r;
     return {
       ...rest,
+      /** Tingkat persetujuan yang sedang ditunggu (invoice Pending). */
+      approval: PaymentApprovalService.progress(payments[0]?.steps ?? []),
       issueDate: dateOnly(r.issueDate),
       dueDate: dateOnly(r.dueDate),
       statusLabel: INVOICE_STATUS_LABEL[r.status],
@@ -1518,6 +1666,19 @@ export class InvoicesService implements OnModuleInit {
             createdById: true,
             verifiedAt: true,
             verifiedBy: { select: { id: true, name: true } },
+            steps: {
+              orderBy: { step: 'asc' },
+              select: {
+                step: true,
+                name: true,
+                roleIds: true,
+                status: true,
+                decidedById: true,
+                decidedAt: true,
+                note: true,
+                decidedBy: { select: { name: true } },
+              },
+            },
           },
         },
         creditNotes: {
@@ -1574,6 +1735,14 @@ export class InvoicesService implements OnModuleInit {
     const { setting, ...property } = inv.contract.room.property;
     const propertyId = property.id;
     const open = OPEN_STATUSES.includes(inv.status);
+    const pendingPay = inv.payments.find((p) => p.status === 'PENDING');
+    const verifyBlock = pendingPay
+      ? await this.approval.blockFor(user, pendingPay, propertyId, db)
+      : null;
+    const roleNames = await this.approval.roleNames(
+      db,
+      inv.payments.flatMap((p) => p.steps.flatMap((s) => s.roleIds)),
+    );
     const adjustMode = can(user, 'payment.cancel', propertyId)
       ? 'direct'
       : can(user, 'payment.cancel.request', propertyId)
@@ -1605,11 +1774,29 @@ export class InvoicesService implements OnModuleInit {
         fee,
         waived: Math.min(inv.lateFeeWaived, fee),
       },
-      payments: inv.payments.map(({ proofFileId, createdById, ...p }) => ({
-        ...p,
-        hasProof: !!proofFileId,
-        createdBy: creators.find((u) => u.id === createdById) ?? null,
-      })),
+      payments: inv.payments.map(
+        ({ proofFileId, createdById, steps, ...p }) => ({
+          ...p,
+          hasProof: !!proofFileId,
+          createdBy: creators.find((u) => u.id === createdById) ?? null,
+          /** Tahap persetujuan; kosong untuk pembayaran lama dan pembayaran dari deposit. */
+          steps: steps.map((s) => ({
+            step: s.step,
+            name: s.name,
+            status: s.status,
+            decidedAt: s.decidedAt,
+            note: s.note,
+            roles: s.roleIds.map(
+              (id) => roleNames.get(id) ?? '(peran dihapus)',
+            ),
+            decidedBy: s.decidedBy?.name ?? null,
+          })),
+          waiting:
+            p.status === 'PENDING'
+              ? PaymentApprovalService.progress(steps)
+              : null,
+        }),
+      ),
       creditNotes: inv.creditNotes,
       approvals,
       bank:
@@ -1623,13 +1810,19 @@ export class InvoicesService implements OnModuleInit {
       dueDay: inv.contract.dueDay,
       can: {
         pay: open && can(user, 'payment.verify', propertyId),
-        verify:
-          inv.status === 'PENDING' && can(user, 'payment.verify', propertyId),
+        verify: inv.status === 'PENDING' && !!pendingPay && !verifyBlock,
         adjust: open ? adjustMode : null,
         creditNote:
           inv.status === 'PAID' && can(user, 'payment.cancel', propertyId),
         receipt: inv.status === 'PAID',
       },
+      /** Alasan tidak bisa memutus pembayaran yang menunggu (untuk teks di layar). */
+      verifyBlocked:
+        inv.status === 'PENDING' && verifyBlock
+          ? verifyBlock === 'NOT_YOUR_STEP'
+            ? null
+            : DECIDE_MESSAGE[verifyBlock]
+          : null,
     };
   }
 

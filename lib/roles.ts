@@ -1,6 +1,7 @@
 // Konfigurasi peran: menu, cakupan properti, dan hak akses. Dipakai di middleware (server) dan komponen (client).
 
-export type RoleId = 'superadmin' | 'owner' | 'staff' | 'tenant';
+/** `custom` = peran kustom buatan Super Admin yang berlaku di semua properti. */
+export type RoleId = 'superadmin' | 'owner' | 'staff' | 'custom' | 'tenant';
 export type Perm =
   | 'property.manage' | 'room.status' | 'room.price' | 'tenant.create' | 'tenant.blacklist' | 'tenant.blacklist.request'
   | 'booking.create' | 'checkin' | 'payment.verify' | 'payment.cancel' | 'payment.cancel.request' | 'approve'
@@ -55,7 +56,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     nav: [
       { name: 'Ringkasan', items: [{ href: '/dashboard', label: 'Dashboard' }, { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals' }, { href: '/laporan', label: 'Laporan' }] },
       { name: 'Data properti', items: [
-        { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Kontrak' }, { href: '/tagihan', label: 'Tagihan' },
+        { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' }, { href: '/booking', label: 'Kontrak' }, { href: '/tagihan', label: 'Tagihan', badge: 'payments' },
       ] },
       { name: 'Kontrol', items: [{ href: '/keluhan', label: 'Keluhan penghuni', badge: 'tickets' }, { href: '/audit', label: 'Audit Log' }] },
     ],
@@ -83,6 +84,12 @@ export const ROLES: Record<RoleId, RoleDef> = {
     ],
     perms: STAFF_FULL,
   },
+  // Menu peran kustom disaring dari izin pengguna saat login (lihat customNav).
+  custom: {
+    id: 'custom', label: 'Peran kustom', user: '', initials: '', title: 'Semua properti', email: '',
+    scope: [], home: '/dashboard', summary: 'Peran buatan Super Admin; menu mengikuti izin perannya.',
+    nav: [], mobile: [], perms: [],
+  },
   tenant: {
     id: 'tenant', label: 'Tenant', user: 'Penghuni', initials: 'P', title: 'Penghuni', email: '',
     scope: [], home: '/portal', summary: 'Melihat tagihan, mengunggah bukti bayar, dan melaporkan kerusakan kamar.',
@@ -105,11 +112,38 @@ export const DEMO_LOGINS: { email: string; label: string }[] = [
 ];
 
 /** Peran dari API (enum UserRole) → id peran di frontend. */
-export type ApiRole = 'SUPERADMIN' | 'OWNER' | 'STAFF';
-export const ROLE_OF: Record<ApiRole, RoleId> = { SUPERADMIN: 'superadmin', OWNER: 'owner', STAFF: 'staff' };
+export type ApiRole = 'SUPERADMIN' | 'OWNER' | 'STAFF' | 'CUSTOM_GLOBAL';
+export const ROLE_OF: Record<ApiRole, RoleId> = { SUPERADMIN: 'superadmin', OWNER: 'owner', STAFF: 'staff', CUSTOM_GLOBAL: 'custom' };
 
 /** Sesi yang sudah diverifikasi (klaim JWT). Penugasan memakai kode properti (BGR/CLD). */
-export interface SessionInfo { uid?: string; role: RoleId; name: string; email?: string; assign: Assignment[]; }
+export interface SessionInfo { uid?: string; role: RoleId; name: string; email?: string; assign: Assignment[]; /** Nama peran, mis. "Finance". */ roleName?: string; }
+
+/** Menu lengkap; peran kustom global hanya melihat yang izinnya dimiliki. */
+const FULL_NAV: { name: string; items: (NavItem & { need?: Perm })[] }[] = [
+  { name: 'Utama', items: [
+    { href: '/dashboard', label: 'Dashboard' }, { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' },
+    { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' }, { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections', need: 'checkin' },
+    { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: 'payments' }, { href: '/keluhan', label: 'Keluhan penghuni', badge: 'tickets' },
+  ] },
+  { name: 'Kontrol & Sistem', items: [
+    { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals', need: 'approve' }, { href: '/laporan', label: 'Laporan' },
+    { href: '/audit', label: 'Audit Log', need: 'audit.view' }, { href: '/pengaturan', label: 'Pengguna & Akses', need: 'users.manage' },
+  ] },
+];
+
+function customNav(perms: Perm[]): Pick<RoleDef, 'nav' | 'mobile'> {
+  const nav = FULL_NAV
+    .map((g) => ({ name: g.name, items: g.items.filter((i) => !i.need || perms.includes(i.need)).map(({ need: _need, ...i }) => i) }))
+    .filter((g) => g.items.length);
+  const mobile: RoleDef['mobile'] = [
+    { href: '/dashboard', label: 'Beranda', icon: 'home' },
+    { href: '/tagihan', label: 'Tagihan', icon: 'bill' },
+    perms.includes('approve') ? { href: '/persetujuan', label: 'Approval', icon: 'check' } : { href: '/laporan', label: 'Laporan', icon: 'chart' },
+    { href: '/kamar', label: 'Kamar', icon: 'bed' },
+    { href: '/menu', label: 'Lainnya', icon: 'more' },
+  ];
+  return { nav, mobile };
+}
 
 const PROPERTY_SHORT: Record<string, string> = { BGR: 'Bogor', CLD: 'Ciledug' };
 const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
@@ -118,10 +152,13 @@ const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 
 export function defFromSession(s: SessionInfo): RoleDef {
   const base = ROLES[s.role];
   if (s.role === 'tenant') return { ...base, uid: s.uid, user: s.name, initials: initialsOf(s.name), title: 'Penghuni', email: s.email ?? '', assign: [] };
+  const roleName = s.roleName ?? base.label;
   const title = s.role === 'staff'
-    ? `Staff · ${s.assign.map((a) => PROPERTY_SHORT[a.propertyId] ?? a.propertyId).join(' & ') || 'belum ditugaskan'}`
-    : base.title;
-  return { ...base, uid: s.uid, user: s.name, initials: initialsOf(s.name), title, email: s.email ?? '', assign: s.assign, scope: s.assign.map((a) => a.propertyId) };
+    ? `${roleName} · ${s.assign.map((a) => PROPERTY_SHORT[a.propertyId] ?? a.propertyId).join(' & ') || 'belum ditugaskan'}`
+    : s.role === 'custom' ? `${roleName} · semua properti` : base.title;
+  const perms = [...new Set(s.assign.flatMap((a) => a.perms))];
+  const extra = s.role === 'custom' ? { ...customNav(perms), label: roleName, perms } : {};
+  return { ...base, ...extra, uid: s.uid, user: s.name, initials: initialsOf(s.name), title, email: s.email ?? '', assign: s.assign, scope: s.assign.map((a) => a.propertyId) };
 }
 
 /** Cek izin. Dengan propertyId: izin di properti itu. Tanpa propertyId: dimiliki di salah satu properti. */

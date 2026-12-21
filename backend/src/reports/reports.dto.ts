@@ -41,10 +41,10 @@ export const REPORT_TYPES = ['revenue', 'occupancy', 'aging'] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
 export class ExportQueryDto extends PeriodQueryDto {
-  @ApiPropertyOptional({ enum: ['csv', 'pdf'], default: 'csv' })
+  @ApiPropertyOptional({ enum: ['xlsx', 'pdf'], default: 'xlsx' })
   @IsOptional()
-  @IsIn(['csv', 'pdf'])
-  format: 'csv' | 'pdf' = 'csv';
+  @IsIn(['xlsx', 'pdf'])
+  format: 'xlsx' | 'pdf' = 'xlsx';
 }
 
 export class SearchQueryDto {

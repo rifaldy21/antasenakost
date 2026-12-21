@@ -8,6 +8,7 @@ import {
 } from '../auth/auth-user';
 import { jakartaDate } from '../common/time/jakarta';
 import { InspectionsService } from '../inspections/inspections.service';
+import { PaymentApprovalService } from '../billing/payment-approval.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { lastMonths, monthShort } from './report-rules';
 import { ReportsService } from './reports.service';
@@ -25,6 +26,7 @@ export class DashboardService {
     private readonly prisma: PrismaService,
     private readonly reports: ReportsService,
     private readonly inspections: InspectionsService,
+    private readonly approval: PaymentApprovalService,
   ) {}
 
   /**
@@ -92,14 +94,15 @@ export class DashboardService {
     const schedule = await this.inspections.today(user, property, 0);
     const props = await this.reports.properties(user, property);
     const ids = props.map((p) => p.id);
-    const verifyIn = this.allowedIn(user, 'payment.verify', ids);
+    // Pembayaran yang menunggu keputusan pengguna ini (sesuai tingkat persetujuannya).
+    const awaiting = (await this.approval.awaiting(user)).map((p) => p.id);
     const bookIn = this.allowedIn(user, 'booking.create', ids);
     const [payments, rooms, bookings, live, aging] = await Promise.all([
-      verifyIn.length
+      awaiting.length
         ? this.prisma.payment.findMany({
             where: {
-              status: 'PENDING',
-              invoice: { contract: { room: { propertyId: { in: verifyIn } } } },
+              id: { in: awaiting },
+              invoice: { contract: { room: { propertyId: { in: ids } } } },
             },
             orderBy: { createdAt: 'asc' },
             take: 20,
@@ -216,14 +219,7 @@ export class DashboardService {
             room: scopeWhere(user, undefined, 'booking.create'),
           },
         }),
-        this.prisma.payment.count({
-          where: {
-            status: 'PENDING',
-            invoice: {
-              contract: { room: scopeWhere(user, undefined, 'payment.verify') },
-            },
-          },
-        }),
+        this.approval.awaiting(user).then((rows) => rows.length),
         can(user, 'checkin')
           ? this.inspections.today(user, undefined, 0)
           : null,
@@ -244,7 +240,7 @@ export class DashboardService {
       date: today,
       approvals,
       bookings: can(user, 'booking.create') ? bookings : 0,
-      payments: can(user, 'payment.verify') ? payments : 0,
+      payments,
       inspections: schedule
         ? schedule.counts.checkinToday + schedule.counts.checkoutToday
         : 0,

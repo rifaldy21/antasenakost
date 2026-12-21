@@ -160,10 +160,10 @@ function Carousel({ children, label }: { children: React.ReactNode; label: strin
 }
 
 function ListingDetail({ l, onClose }: { l: Listing | null; onClose: () => void }) {
-  if (!l) return <Modal open={false} onClose={onClose} title="" children={null} />;
+  if (!l) return <Modal open={false} onClose={onClose} title="">{null}</Modal>;
   const { p, t } = l;
   return (
-    <Modal open wide onClose={onClose} title={`${p.name} Tipe ${t.name}`} footer={<><button type="button" className="btn" onClick={onClose}>Tutup</button><ContactButton p={p} type={t.name} /></>} children={(
+    <Modal open wide onClose={onClose} title={`${p.name} Tipe ${t.name}`} footer={<><button type="button" className="btn" onClick={onClose}>Tutup</button><ContactButton p={p} type={t.name} /></>}>
       <div className="room-preview">
         <div className="stack" style={{ gap: 6 }}>
           <Gallery urls={l.photos} alt={`${p.name} tipe ${t.name}`} />
@@ -212,7 +212,7 @@ function ListingDetail({ l, onClose }: { l: Listing | null; onClose: () => void 
           {p.contact.name && <span className="small muted">Admin {p.name}: {p.contact.name}</span>}
         </div>
       </div>
-    )} />
+    </Modal>
   );
 }
 

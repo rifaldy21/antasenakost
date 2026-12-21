@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import {
+  RolesController,
   StaffCeilingController,
   TenantAccountsController,
   UsersController,
 } from './users.controller';
+import { RolesService } from './roles.service';
 import { UsersService } from './users.service';
 
 @Module({
@@ -11,7 +13,9 @@ import { UsersService } from './users.service';
     UsersController,
     TenantAccountsController,
     StaffCeilingController,
+    RolesController,
   ],
-  providers: [UsersService],
+  providers: [UsersService, RolesService],
+  exports: [RolesService],
 })
 export class UsersModule {}

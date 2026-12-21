@@ -38,6 +38,8 @@ const profile = (u: AuthUser) => ({
   name: u.name,
   email: u.email,
   role: u.role,
+  roleId: u.roleId,
+  roleName: u.roleName,
   label: u.label,
   isGlobal: u.isGlobal,
   properties: u.access.map((a) => ({

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -14,7 +15,6 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser, RequirePerm } from '../auth/decorators';
-import { STAFF_PERMISSIONS } from '../auth/permissions';
 import {
   CeilingDto,
   CreateUserDto,
@@ -22,6 +22,8 @@ import {
   SetUserPasswordDto,
   UpdateUserDto,
 } from './users.dto';
+import { CreateRoleDto, UpdateRoleDto } from './roles.dto';
+import { RolesService } from './roles.service';
 import { UsersService } from './users.service';
 
 @ApiTags('users')
@@ -110,18 +112,16 @@ export class TenantAccountsController {
   }
 }
 
+/** Batas izin peran Staff (S1-05). Kini sama dengan izin peran bawaan Staff. */
 @ApiTags('users')
 @Controller('roles/staff/ceiling')
 @RequirePerm('users.manage')
 export class StaffCeilingController {
-  constructor(private readonly users: UsersService) {}
+  constructor(private readonly roles: RolesService) {}
 
   @Get()
-  async get() {
-    return {
-      permissions: await this.users.getCeiling(),
-      available: STAFF_PERMISSIONS,
-    };
+  get() {
+    return this.roles.staffCeiling();
   }
 
   @Put()
@@ -130,6 +130,48 @@ export class StaffCeilingController {
     @Body() dto: CeilingDto,
     @Req() req: Request,
   ) {
-    return this.users.setCeiling(actor, dto.permissions, req.ip);
+    return this.roles.setStaffCeiling(actor, dto.permissions, req.ip);
+  }
+}
+
+/** Peran & hak akses: peran bawaan dan peran kustom buatan Super Admin. */
+@ApiTags('users')
+@Controller('roles')
+@RequirePerm('users.manage')
+export class RolesController {
+  constructor(private readonly roles: RolesService) {}
+
+  @Get()
+  list() {
+    return this.roles.list();
+  }
+
+  @Post()
+  create(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateRoleDto,
+    @Req() req: Request,
+  ) {
+    return this.roles.create(actor, dto, req.ip);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoleDto,
+    @Req() req: Request,
+  ) {
+    return this.roles.update(actor, id, dto, req.ip);
+  }
+
+  @Delete(':id')
+  @HttpCode(200)
+  remove(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    return this.roles.remove(actor, id, req.ip);
   }
 }

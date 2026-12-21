@@ -76,20 +76,26 @@ export class NotificationsService {
 
   // ─── Membuat notifikasi ───
 
-  /** Pengguna aktif yang punya izin `perm` di properti (staff yang ditugaskan + peran global). */
+  /**
+   * Pengguna aktif yang punya izin `perm` di properti: peran global yang memuat izin itu
+   * (Super Admin selalu penuh) + peran per properti yang ditugaskan dengan izin itu.
+   */
   async usersWith(db: Db, perm: Permission, propertyId: string) {
-    const roles = (['SUPERADMIN', 'OWNER'] as const).filter(
-      (r) =>
-        ROLE_PERMISSIONS[r].includes(perm) &&
-        !(perm === 'approve' && r === 'SUPERADMIN' && !this.allowSuperadmin),
-    );
+    const superadmin =
+      ROLE_PERMISSIONS.SUPERADMIN.includes(perm) &&
+      !(perm === 'approve' && !this.allowSuperadmin);
     const users = await db.user.findMany({
       where: {
         isActive: true,
         OR: [
-          { role: { in: roles } },
+          ...(superadmin ? [{ role: 'SUPERADMIN' as const }] : []),
+          {
+            role: { in: ['OWNER', 'CUSTOM_GLOBAL'] },
+            roleDef: { permissions: { has: perm } },
+          },
           {
             role: 'STAFF',
+            roleDef: { permissions: { has: perm } },
             assignments: { some: { propertyId, permissions: { has: perm } } },
           },
         ],

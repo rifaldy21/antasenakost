@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return */
+import * as ExcelJS from 'exceljs';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ApprovalType } from '@prisma/client';
@@ -187,22 +188,41 @@ describe('Dashboard, Laporan & Pencarian (e2e)', () => {
   });
 
   describe('S6-05 ekspor', () => {
-    it('CSV: BOM UTF-8 dan pemisah titik koma; tercatat di audit', async () => {
+    it('Excel (.xlsx): kop, header, angka rupiah sebagai angka; tercatat di audit', async () => {
       const res = await (
         await as('rina')
       )
-        .get('/api/v1/reports/aging/export?format=csv')
+        .get('/api/v1/reports/aging/export')
         .buffer(true)
         .parse(binary)
         .expect(200);
-      expect(res.headers['content-type']).toContain('text/csv');
-      expect(res.headers['content-disposition']).toContain(
-        'laporan-tunggakan-',
+      expect(res.headers['content-type']).toContain(
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       );
-      const text = (res.body as Buffer).toString('utf-8');
-      expect(text.charCodeAt(0)).toBe(0xfeff);
-      expect(text).toContain('"Invoice";"Tenant";"Kamar"');
-      expect(text).toContain('"INV-BGR-2612-205"');
+      expect(res.headers['content-disposition']).toMatch(
+        /laporan-tunggakan-.*\.xlsx/,
+      );
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as Buffer);
+      const ws = wb.worksheets[0];
+      const cells: { v: unknown; fmt: string }[] = [];
+      ws.eachRow((row) =>
+        row.eachCell((c) => cells.push({ v: c.value, fmt: c.numFmt })),
+      );
+      expect(ws.getCell('A2').value).toBe('LAPORAN TUNGGAKAN');
+      expect(cells.map((c) => c.v)).toEqual(
+        expect.arrayContaining([
+          'Invoice',
+          'Tenant',
+          'Kamar',
+          'INV-BGR-2612-205',
+        ]),
+      );
+      const money = cells.find(
+        (c) => typeof c.v === 'number' && c.fmt.includes('Rp'),
+      );
+      expect(money).toBeDefined();
+      expect(ws.autoFilter).toBeTruthy();
       expect(
         await prisma.auditLog.count({ where: { action: 'Ekspor laporan' } }),
       ).toBeGreaterThanOrEqual(1);
@@ -223,7 +243,7 @@ describe('Dashboard, Laporan & Pencarian (e2e)', () => {
       await (
         await as('budi')
       )
-        .get('/api/v1/reports/revenue/export?format=csv')
+        .get('/api/v1/reports/revenue/export?format=xlsx')
         .expect(403);
       await (
         await as('rina')

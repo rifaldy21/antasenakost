@@ -183,6 +183,9 @@ function AgingView({ property, enabled }: { property?: string; enabled: boolean 
   );
 }
 
+/** Nama file unduhan, sama dengan nama yang diberikan server. */
+const FILE_BASE: Record<ReportKind, string> = { revenue: 'laporan-pendapatan', occupancy: 'laporan-okupansi', aging: 'laporan-tunggakan' };
+
 export default function Laporan() {
   const { def, can } = useRole();
   const router = useRouter();
@@ -209,8 +212,8 @@ export default function Laporan() {
   };
   const q = { property: propertyId, from, to };
   const dl = useMutation({
-    mutationFn: (format: 'csv' | 'pdf') =>
-      downloadFile(`/reports/${kind}/export`, `laporan-${kind}.${format}`, { format, property: propertyId, ...(kind === 'aging' ? {} : { from, to }) }),
+    mutationFn: (format: 'xlsx' | 'pdf') =>
+      downloadFile(`/reports/${kind}/export`, `${FILE_BASE[kind]}${kind === 'aging' ? '' : `-${from}_${to}`}${sel !== 'all' ? `-${sel}` : ''}.${format}`, { format, property: propertyId, ...(kind === 'aging' ? {} : { from, to }) }),
     onSuccess: () => setError(''),
     onError: (e) => setError(errorMessage(e)),
   });
@@ -218,10 +221,10 @@ export default function Laporan() {
 
   return (
     <>
-      <PageHead title={can('report.revenue') ? 'Laporan' : 'Laporan operasional'} sub={can('report.revenue') ? 'Pilih laporan dan periode, lalu ekspor ke Excel (CSV) atau PDF berkop' : 'Okupansi dan tunggakan properti Anda. Laporan pendapatan hanya untuk Owner dan Super Admin.'}>
+      <PageHead title={can('report.revenue') ? 'Laporan' : 'Laporan operasional'} sub={can('report.revenue') ? 'Pilih laporan dan periode, lalu ekspor ke Excel (.xlsx) atau PDF berkop' : 'Okupansi dan tunggakan properti Anda. Laporan pendapatan hanya untuk Owner dan Super Admin.'}>
         {options.length > 0 && <PropertyFilter options={options} value={sel} />}
         <button className="btn" disabled={dl.isPending} onClick={() => dl.mutate('pdf')}>{dl.isPending && dl.variables === 'pdf' ? 'Membuat PDF…' : 'Cetak / PDF'}</button>
-        <button className="btn primary" disabled={dl.isPending} onClick={() => dl.mutate('csv')}>{dl.isPending && dl.variables === 'csv' ? 'Mengekspor…' : 'Ekspor Excel'}</button>
+        <button className="btn primary" disabled={dl.isPending} onClick={() => dl.mutate('xlsx')}>{dl.isPending && dl.variables === 'xlsx' ? 'Mengekspor…' : 'Ekspor Excel'}</button>
       </PageHead>
       {error && <div className="alert red small" role="alert">{error}</div>}
       <div className="grid g3">

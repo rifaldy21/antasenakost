@@ -17,10 +17,18 @@ datasource db {
 
 // ───────────────────────────── Enum ─────────────────────────────
 
+/// Jenis akses pengguna, diturunkan dari perannya (roles). Dipakai untuk aturan bisnis yang
+/// menyebut peran bawaan (mis. hanya Owner yang langsung mengubah harga).
 enum UserRole {
   SUPERADMIN
   OWNER
-  STAFF
+  STAFF // peran berbasis penugasan per properti (bawaan Staff maupun peran kustom)
+  CUSTOM_GLOBAL // peran kustom yang berlaku di semua properti
+}
+
+enum RoleScope {
+  GLOBAL // izin berlaku di semua properti
+  PROPERTY // izin diberikan per properti lewat penugasan
 }
 
 enum RoomStatus {
@@ -169,7 +177,8 @@ model User {
   email        String    @unique
   phone        String?
   passwordHash String?   @map("password_hash")
-  role         UserRole
+  role         UserRole // jenis akses; selalu sama dengan jenis peran roleId
+  roleId       String    @map("role_id") @db.Uuid
   isActive     Boolean   @default(true) @map("is_active")
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
@@ -178,19 +187,38 @@ model User {
   assignments       StaffAssignment[]
   refreshTokens     RefreshToken[]
   passwordTokens    PasswordToken[]
-  picOf             Property[]          @relation("PropertyPic")
-  approvalsCreated  ApprovalRequest[]   @relation("ApprovalRequester")
-  approvalsDecided  ApprovalRequest[]   @relation("ApprovalDecider")
-  ticketsAssigned   Ticket[]            @relation("TicketAssignee")
+  picOf             Property[]            @relation("PropertyPic")
+  approvalsCreated  ApprovalRequest[]     @relation("ApprovalRequester")
+  approvalsDecided  ApprovalRequest[]     @relation("ApprovalDecider")
+  ticketsAssigned   Ticket[]              @relation("TicketAssignee")
   auditLogs         AuditLog[]
   notifications     Notification[]
   pushSubscriptions PushSubscription[]
   roomStatusChanges RoomStatusHistory[]
-  priceChanges      PriceChange[]       @relation("PriceChangeCreator")
-  paymentsVerified  Payment[]           @relation("PaymentVerifier")
+  priceChanges      PriceChange[]         @relation("PriceChangeCreator")
+  paymentsVerified  Payment[]             @relation("PaymentVerifier")
+  paymentSteps      PaymentApprovalStep[] @relation("PaymentStepDecider")
   inspections       Inspection[]
+  roleDef           Role                  @relation(fields: [roleId], references: [id], onDelete: Restrict)
 
   @@map("users")
+}
+
+/// Peran pengguna (FR-M1). Tiga peran bawaan (key terisi) tidak bisa dihapus; peran lain dibuat
+/// Super Admin. Peran PROPERTY menjadi batas izin tertinggi untuk penugasan per properti.
+model Role {
+  id          String    @id @default(uuid()) @db.Uuid
+  key         UserRole? @unique // SUPERADMIN / OWNER / STAFF untuk peran bawaan; null = peran kustom
+  name        String    @unique
+  description String?
+  scope       RoleScope
+  permissions String[] // nilai dari daftar izin di src/auth/permissions.ts
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  users User[]
+
+  @@map("roles")
 }
 
 /// Penugasan staff per properti; izin bisa berbeda di tiap properti (FR-M1-06).
@@ -206,15 +234,6 @@ model StaffAssignment {
 
   @@id([userId, propertyId])
   @@map("staff_assignments")
-}
-
-/// Batas maksimal izin peran Staff (FR-M1-07). Satu baris global.
-model StaffPermissionCeiling {
-  id          Int      @id @default(1)
-  permissions String[]
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  @@map("staff_permission_ceiling")
 }
 
 model RefreshToken {
@@ -612,12 +631,44 @@ model Payment {
   createdById  String?       @map("created_by_id") @db.Uuid // staff yang mencatat/mengunggah atas nama tenant
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
-  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  verifiedBy User?   @relation("PaymentVerifier", fields: [verifiedById], references: [id])
+  invoice    Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  verifiedBy User?                 @relation("PaymentVerifier", fields: [verifiedById], references: [id])
+  steps      PaymentApprovalStep[]
 
   @@index([status])
   @@index([invoiceId])
   @@map("payments")
+}
+
+/// Kebijakan persetujuan bertingkat pembayaran. Satu baris global (id = 1).
+/// levels: [{ name, roleIds, minAmount }] berurutan; tingkat berlaku bila nominal >= minAmount.
+model PaymentApprovalPolicy {
+  id                Int      @id @default(1)
+  levels            Json
+  distinctApprovers Boolean  @default(true) @map("distinct_approvers") // satu orang hanya satu tingkat
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("payment_approval_policy")
+}
+
+/// Tahap persetujuan satu pembayaran, disalin dari kebijakan saat pembayaran dibuat
+/// agar perubahan kebijakan tidak mengubah pembayaran yang sedang berjalan.
+model PaymentApprovalStep {
+  id          String        @id @default(uuid()) @db.Uuid
+  paymentId   String        @map("payment_id") @db.Uuid
+  step        Int // 1, 2, 3, ...
+  name        String
+  roleIds     String[]      @map("role_ids") @db.Uuid
+  status      PaymentStatus @default(PENDING)
+  decidedById String?       @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?     @map("decided_at") @db.Timestamptz
+  note        String?
+
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  decidedBy User?   @relation("PaymentStepDecider", fields: [decidedById], references: [id])
+
+  @@unique([paymentId, step])
+  @@map("payment_approval_steps")
 }
 
 /// Koreksi invoice Paid (BR-14). Mengurangi invoice berikutnya kontrak yang sama;

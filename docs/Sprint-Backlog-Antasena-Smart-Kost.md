@@ -661,7 +661,7 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
 #### S6-05 · Ekspor CSV & PDF
 **SP:** 3 · **Prioritas:** Must · **Bergantung:** S6-04 · **Ref:** FR-M9-04, FR-M9-05, NFR-14
 - Kriteria penerimaan:
-  - CSV dengan pemisah `;` dan BOM UTF-8 terbuka benar di Excel. PDF laporan memakai kop Antasena.
+  - Ekspor Excel berupa file .xlsx berformat (kop, header, angka Rupiah, total, filter) _(sebelumnya CSV)_. PDF laporan memakai kop Antasena.
 - Task:
   - [x] S6-05.1 [BE] `GET /reports/:type/export?format=csv|pdf`
   - [x] S6-05.2 [FE] Tombol "Ekspor Excel" dan "Cetak / PDF" memakai endpoint server

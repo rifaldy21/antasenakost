@@ -2,7 +2,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
+  IsBoolean,
+  IsIn,
   IsEnum,
   IsInt,
   IsOptional,
@@ -13,6 +17,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { InvoiceStatus, PaymentMethod } from '@prisma/client';
 import { ListQueryDto } from '../common/http/pagination';
@@ -47,6 +52,12 @@ export class InvoiceQueryDto extends ListQueryDto {
   @IsOptional()
   @IsUUID()
   tenant?: string;
+
+  /** `me` = hanya invoice dengan pembayaran yang menunggu persetujuan pengguna ini. */
+  @ApiPropertyOptional({ enum: ['me'] })
+  @IsOptional()
+  @IsIn(['me'])
+  awaiting?: 'me';
 }
 
 /** Hitungan per tab status (FR-M7-04): filter sama dengan daftar, tanpa status & halaman. */
@@ -158,4 +169,44 @@ export class MeterReadingDto {
   @IsOptional()
   @IsUUID()
   photoId?: string;
+}
+
+/** Satu tingkat persetujuan pembayaran. */
+export class ApprovalLevelDto {
+  @ApiProperty({ example: 'Persetujuan Owner' })
+  @Transform(trim)
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  name!: string;
+
+  @ApiProperty({ type: [String], format: 'uuid' })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Pilih minimal satu peran penyetuju.' })
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  roleIds!: string[];
+
+  /** Tingkat berlaku bila nominal pembayaran >= nilai ini. 0 = semua nominal. */
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000_000)
+  minAmount!: number;
+}
+
+export class PaymentApprovalPolicyDto {
+  @ApiProperty({ type: [ApprovalLevelDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => ApprovalLevelDto)
+  levels!: ApprovalLevelDto[];
+
+  /** Satu orang hanya boleh menyetujui satu tingkat pada pembayaran yang sama. */
+  @ApiProperty()
+  @IsBoolean()
+  distinctApprovers!: boolean;
 }

@@ -164,7 +164,7 @@ export default function TambahProperti() {
               <label className="field">PIC / penanggung jawab *
                 <select value={f.picUserId} onChange={(e) => set('picUserId', e.target.value)}>
                   <option value="">{users.isPending ? 'Memuat…' : 'Pilih pengguna'}</option>
-                  {users.data?.filter((u) => u.isActive).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.role === 'STAFF' ? 'Staff' : u.role === 'OWNER' ? 'Owner' : 'Super Admin'}</option>)}
+                  {users.data?.filter((u) => u.isActive).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.roleName}</option>)}
                 </select>
                 {err('picUserId')}
               </label>

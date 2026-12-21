@@ -15,7 +15,11 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IsNewPassword } from '../auth/auth.dto';
-import { STAFF_PERMISSIONS, type Permission } from '../auth/permissions';
+import {
+  PROPERTY_PERMISSIONS,
+  STAFF_PERMISSIONS,
+  type Permission,
+} from '../auth/permissions';
 
 const ROLES = ['SUPERADMIN', 'OWNER', 'STAFF'] as const;
 const trimLower = ({ value }: { value: unknown }) =>
@@ -36,9 +40,17 @@ export class CreateUserDto {
   @IsEmail({}, { message: 'Format email tidak valid.' })
   email!: string;
 
-  @ApiProperty({ enum: ROLES })
+  /** Peran dari GET /roles. Wajib diisi salah satu: roleId atau role (peran bawaan). */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  roleId?: string;
+
+  /** Kompatibilitas: kunci peran bawaan. */
+  @ApiPropertyOptional({ enum: ROLES })
+  @IsOptional()
   @IsIn(ROLES)
-  role!: (typeof ROLES)[number];
+  role?: (typeof ROLES)[number];
 
   @ApiPropertyOptional({ example: '081234567890' })
   @IsOptional()
@@ -64,6 +76,12 @@ export class UpdateUserDto {
   @MaxLength(100)
   name?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  roleId?: string;
+
+  /** Kompatibilitas: kunci peran bawaan. */
   @ApiPropertyOptional({ enum: ROLES })
   @IsOptional()
   @IsIn(ROLES)
@@ -85,10 +103,10 @@ export class AssignmentDto {
   @IsUUID()
   propertyId!: string;
 
-  @ApiProperty({ enum: STAFF_PERMISSIONS, isArray: true })
+  @ApiProperty({ enum: PROPERTY_PERMISSIONS, isArray: true })
   @IsArray()
   @ArrayUnique()
-  @IsIn(STAFF_PERMISSIONS, { each: true })
+  @IsIn(PROPERTY_PERMISSIONS, { each: true })
   permissions!: Permission[];
 }
 

@@ -1,5 +1,10 @@
 import type { UserRole } from '@prisma/client';
-import { ROLE_PERMISSIONS, type Permission } from './permissions';
+import {
+  ROLE_PERMISSIONS,
+  STAFF_PERMISSIONS,
+  toPermissions,
+  type Permission,
+} from './permissions';
 
 /** Penugasan efektif pengguna di satu properti. */
 export interface PropertyAccess {
@@ -11,17 +16,23 @@ export interface PropertyAccess {
 
 /**
  * Pengguna yang sedang login, dimuat ulang dari database di setiap request (JwtAuthGuard),
- * sehingga perubahan izin dan penonaktifan akun berlaku seketika.
+ * sehingga perubahan izin, peran, dan penonaktifan akun berlaku seketika.
  */
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  /** Jenis akses (SUPERADMIN / OWNER / STAFF / CUSTOM_GLOBAL). */
   role: UserRole;
+  roleId: string;
+  /** Nama peran, mis. "Staff" atau peran kustom "Finance". */
+  roleName: string;
   /** "Budi (Staff)" — dipakai di audit log dan riwayat. */
   label: string;
-  /** Super Admin & Owner: izin berlaku di semua properti. */
+  /** Peran global: izin berlaku di semua properti. */
   isGlobal: boolean;
+  /** Izin peran. Untuk peran per properti ini batas atasnya; izin efektif ada di `access`. */
+  permissions: Permission[];
   access: PropertyAccess[];
 }
 
@@ -29,30 +40,71 @@ export const ROLE_LABEL: Record<UserRole, string> = {
   SUPERADMIN: 'Super Admin',
   OWNER: 'Owner',
   STAFF: 'Staff',
+  CUSTOM_GLOBAL: 'Peran kustom',
 };
 
+/** Peran yang dimuat bersama pengguna. */
+export interface RoleInfo {
+  id: string;
+  name: string;
+  permissions: string[];
+}
+
+/** Izin efektif sebuah peran: Super Admin selalu penuh, sisanya dari database. */
+export function rolePermissions(
+  kind: UserRole,
+  stored: string[],
+): Permission[] {
+  return kind === 'SUPERADMIN'
+    ? ROLE_PERMISSIONS.SUPERADMIN
+    : toPermissions(stored);
+}
+
+/** Peran bawaan sesuai jenis, untuk pemanggil yang belum memuat peran (mis. unit test). */
+const defaultRole = (kind: UserRole): RoleInfo => ({
+  id: kind,
+  name: ROLE_LABEL[kind],
+  permissions:
+    kind === 'SUPERADMIN' || kind === 'OWNER'
+      ? ROLE_PERMISSIONS[kind]
+      : kind === 'STAFF'
+        ? STAFF_PERMISSIONS
+        : [],
+});
+
 export function buildAuthUser(
-  user: { id: string; name: string; email: string; role: UserRole },
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+    roleDef?: RoleInfo;
+  },
   properties: { id: string; code: string; name: string }[],
   assignments: { propertyId: string; permissions: string[] }[],
 ): AuthUser {
+  const role = user.roleDef ?? defaultRole(user.role);
   const isGlobal = user.role !== 'STAFF';
+  const permissions = rolePermissions(user.role, role.permissions);
   const access: PropertyAccess[] = isGlobal
     ? properties.map((p) => ({
         propertyId: p.id,
         code: p.code,
         name: p.name,
-        permissions: ROLE_PERMISSIONS[user.role as Exclude<UserRole, 'STAFF'>],
+        permissions,
       }))
     : assignments.flatMap((a) => {
         const p = properties.find((x) => x.id === a.propertyId);
+        // Izin penugasan tidak pernah melebihi izin perannya.
         return p
           ? [
               {
                 propertyId: p.id,
                 code: p.code,
                 name: p.name,
-                permissions: a.permissions as Permission[],
+                permissions: toPermissions(a.permissions).filter((x) =>
+                  permissions.includes(x),
+                ),
               },
             ]
           : [];
@@ -62,8 +114,11 @@ export function buildAuthUser(
     name: user.name,
     email: user.email,
     role: user.role,
-    label: `${user.name} (${ROLE_LABEL[user.role]})`,
+    roleId: role.id,
+    roleName: role.name,
+    label: `${user.name} (${role.name})`,
     isGlobal,
+    permissions,
     access,
   };
 }
@@ -78,10 +133,7 @@ export function can(
   perm: Permission,
   propertyId?: string | null,
 ): boolean {
-  if (user.isGlobal)
-    return ROLE_PERMISSIONS[user.role as Exclude<UserRole, 'STAFF'>].includes(
-      perm,
-    );
+  if (user.isGlobal) return user.permissions.includes(perm);
   return user.access.some(
     (a) =>
       (!propertyId || a.propertyId === propertyId) &&

@@ -3,11 +3,12 @@ import type { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { AuditService } from '../audit/audit.service';
 import { PORTAL_CONTRACT_STATUSES } from '../auth/auth-user.loader';
-import { ROLE_LABEL, type AuthUser } from '../auth/auth-user';
+import { rolePermissions, type AuthUser } from '../auth/auth-user';
 import { AuthService } from '../auth/auth.service';
-import { STAFF_PERMISSIONS, type Permission } from '../auth/permissions';
+import { PERMISSION_LABEL, type Permission } from '../auth/permissions';
 import { AppException } from '../common/http/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
+import { RolesService } from './roles.service';
 import type {
   CreateUserDto,
   SetAssignmentsDto,
@@ -20,6 +21,8 @@ const USER_SELECT = {
   email: true,
   phone: true,
   role: true,
+  roleId: true,
+  roleDef: { select: { name: true, scope: true } },
   isActive: true,
   lastLoginAt: true,
   createdAt: true,
@@ -36,8 +39,11 @@ const USER_SELECT = {
 type UserRow = Prisma.UserGetPayload<{ select: typeof USER_SELECT }>;
 
 /** Bentuk respons: tanpa hash password, dengan status aktivasi. */
-const present = ({ passwordHash, assignments, ...u }: UserRow) => ({
+const present = ({ passwordHash, assignments, roleDef, ...u }: UserRow) => ({
   ...u,
+  roleName: roleDef.name,
+  /** GLOBAL = semua properti; PROPERTY = sesuai penugasan. */
+  roleScope: roleDef.scope,
   activated: passwordHash !== null,
   assignments: assignments.map((a) => ({
     propertyId: a.propertyId,
@@ -53,6 +59,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
+    private readonly roles: RolesService,
   ) {}
 
   async list() {
@@ -73,11 +80,18 @@ export class UsersService {
         'EMAIL_TAKEN',
         `Email ${dto.email} sudah dipakai.`,
       );
-    const { password, ...data } = dto;
-    const passwordHash = await argon2.hash(password);
+    const role = await this.resolveRole(dto);
+    const passwordHash = await argon2.hash(dto.password);
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { ...data, passwordHash },
+        data: {
+          name: dto.name,
+          email: dto.email,
+          phone: dto.phone,
+          passwordHash,
+          roleId: role.id,
+          role: this.roles.kindOf(role),
+        },
         select: USER_SELECT,
       });
       await this.audit.record(
@@ -86,7 +100,7 @@ export class UsersService {
           action: 'Tambah pengguna',
           entity: 'User',
           entityId: user.id,
-          summary: `${user.name} · ${ROLE_LABEL[user.role]} · ${user.email}`,
+          summary: `${user.name} · ${user.roleDef.name} · ${user.email}`,
           after: present(user),
           ip,
         },
@@ -236,10 +250,10 @@ export class UsersService {
 
   async update(actor: AuthUser, id: string, dto: UpdateUserDto, ip?: string) {
     const before = await this.get(id);
-    if (
-      id === actor.id &&
-      (dto.isActive === false || (dto.role && dto.role !== before.role))
-    ) {
+    const role = dto.roleId || dto.role ? await this.resolveRole(dto) : null;
+    const roleChanged = !!role && role.id !== before.roleId;
+    const kind = role ? this.roles.kindOf(role) : before.role;
+    if (id === actor.id && (dto.isActive === false || roleChanged)) {
       throw new AppException(
         422,
         'SELF_LOCKOUT',
@@ -248,34 +262,61 @@ export class UsersService {
     }
     if (
       before.role === 'SUPERADMIN' &&
-      (dto.isActive === false || (dto.role && dto.role !== 'SUPERADMIN'))
+      (dto.isActive === false || kind !== 'SUPERADMIN')
     ) {
       await this.ensureAnotherSuperadmin(id);
     }
     const after = await this.prisma.$transaction(async (tx) => {
+      // Peran global → penugasan tidak relevan lagi; peran per properti lain → izin dipangkas
+      // ke batas peran barunya. Peran berubah atau nonaktif → semua sesi dicabut.
+      if (roleChanged && kind !== 'STAFF')
+        await tx.staffAssignment.deleteMany({ where: { userId: id } });
+      if (roleChanged && kind === 'STAFF') {
+        const keep = rolePermissions(kind, role.permissions);
+        const rows = await tx.staffAssignment.findMany({
+          where: { userId: id },
+        });
+        for (const r of rows)
+          await tx.staffAssignment.update({
+            where: {
+              userId_propertyId: { userId: id, propertyId: r.propertyId },
+            },
+            data: {
+              permissions: r.permissions.filter((p) =>
+                keep.includes(p as Permission),
+              ),
+            },
+          });
+      }
       const after = await tx.user.update({
         where: { id },
-        data: dto,
+        data: {
+          name: dto.name,
+          phone: dto.phone,
+          isActive: dto.isActive,
+          ...(role ? { roleId: role.id, role: kind } : {}),
+        },
         select: USER_SELECT,
       });
-      // Peran berubah dari Staff → penugasan tidak relevan lagi. Nonaktif → semua sesi dicabut.
-      if (before.role === 'STAFF' && after.role !== 'STAFF')
-        await tx.staffAssignment.deleteMany({ where: { userId: id } });
-      if (dto.isActive === false || (dto.role && dto.role !== before.role))
+      if (dto.isActive === false || roleChanged)
         await this.auth.revokeAll(id, tx);
       const action =
         dto.isActive === false
           ? 'Nonaktifkan pengguna'
           : dto.isActive === true && !before.isActive
             ? 'Aktifkan pengguna'
-            : 'Ubah pengguna';
+            : roleChanged
+              ? 'Ubah peran pengguna'
+              : 'Ubah pengguna';
       await this.audit.record(
         {
           actor,
           action,
           entity: 'User',
           entityId: id,
-          summary: after.name,
+          summary: roleChanged
+            ? `${after.name}: ${before.roleDef.name} → ${after.roleDef.name}`
+            : after.name,
           before: present(before),
           after: present(after),
           ip,
@@ -322,7 +363,7 @@ export class UsersService {
     return { sent: true, purpose };
   }
 
-  /** S1-04: ganti seluruh penugasan staff. Izin tidak boleh melebihi batas peran Staff (S1-05). */
+  /** S1-04: ganti seluruh penugasan. Izin tidak boleh melebihi izin peran pengguna (S1-05). */
   async setAssignments(
     actor: AuthUser,
     id: string,
@@ -334,7 +375,7 @@ export class UsersService {
       throw new AppException(
         422,
         'NOT_STAFF',
-        'Penugasan per properti hanya untuk peran Staff.',
+        'Penugasan per properti hanya untuk peran yang berlaku per properti.',
       );
     const ids = dto.assignments.map((a) => a.propertyId);
     if (new Set(ids).size !== ids.length)
@@ -352,7 +393,8 @@ export class UsersService {
         'PROPERTY_NOT_FOUND',
         'Ada properti yang tidak ditemukan.',
       );
-    const ceiling = await this.getCeiling();
+    const role = await this.roles.get(user.roleId);
+    const ceiling = rolePermissions(role.key ?? 'STAFF', role.permissions);
     const above = [
       ...new Set(
         dto.assignments.flatMap((a) =>
@@ -364,7 +406,7 @@ export class UsersService {
       throw new AppException(
         422,
         'PERMISSION_ABOVE_CEILING',
-        `Izin melebihi batas peran Staff: ${above.join(', ')}.`,
+        `Izin melebihi batas peran ${role.name}: ${above.map((p) => PERMISSION_LABEL[p]).join(', ')}.`,
         { permissions: above },
       );
     }
@@ -403,60 +445,6 @@ export class UsersService {
     return present(after);
   }
 
-  async getCeiling(): Promise<Permission[]> {
-    const row = await this.prisma.staffPermissionCeiling.findUnique({
-      where: { id: 1 },
-    });
-    return (row?.permissions as Permission[] | undefined) ?? STAFF_PERMISSIONS;
-  }
-
-  /** S1-05: menurunkan batas otomatis mencabut izin yang melebihi batas dari semua staff. */
-  async setCeiling(actor: AuthUser, permissions: Permission[], ip?: string) {
-    const before = await this.getCeiling();
-    const removed = before.filter((p) => !permissions.includes(p));
-    return this.prisma.$transaction(async (tx) => {
-      await tx.staffPermissionCeiling.upsert({
-        where: { id: 1 },
-        create: { id: 1, permissions },
-        update: { permissions },
-      });
-      let trimmed = 0;
-      if (removed.length) {
-        const rows = await tx.staffAssignment.findMany({
-          where: { permissions: { hasSome: removed } },
-        });
-        for (const r of rows) {
-          await tx.staffAssignment.update({
-            where: {
-              userId_propertyId: { userId: r.userId, propertyId: r.propertyId },
-            },
-            data: {
-              permissions: r.permissions.filter((p) =>
-                permissions.includes(p as Permission),
-              ),
-            },
-          });
-        }
-        trimmed = rows.length;
-      }
-      await this.audit.record(
-        {
-          actor,
-          action: 'Ubah batas izin Staff',
-          entity: 'StaffPermissionCeiling',
-          summary: removed.length
-            ? `Dicabut: ${removed.join(', ')} (${trimmed} penugasan disesuaikan)`
-            : `Diizinkan: ${permissions.join(', ')}`,
-          before,
-          after: permissions,
-          ip,
-        },
-        tx,
-      );
-      return { permissions, trimmedAssignments: trimmed };
-    });
-  }
-
   private async get(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
@@ -465,6 +453,26 @@ export class UsersService {
     if (!user)
       throw new AppException(404, 'NOT_FOUND', 'Pengguna tidak ditemukan.');
     return user;
+  }
+
+  /** Peran dari roleId, atau dari kunci peran bawaan (kompatibilitas API lama). */
+  private async resolveRole(dto: { roleId?: string; role?: string }) {
+    const role = dto.roleId
+      ? await this.prisma.role.findUnique({ where: { id: dto.roleId } })
+      : dto.role
+        ? await this.prisma.role.findUnique({
+            where: { key: dto.role as 'SUPERADMIN' | 'OWNER' | 'STAFF' },
+          })
+        : null;
+    if (!role)
+      throw new AppException(
+        422,
+        dto.roleId || dto.role ? 'ROLE_NOT_FOUND' : 'ROLE_REQUIRED',
+        dto.roleId || dto.role
+          ? 'Peran tidak ditemukan.'
+          : 'Pilih peran pengguna.',
+      );
+    return role;
   }
 
   private async ensureAnotherSuperadmin(exceptId: string) {

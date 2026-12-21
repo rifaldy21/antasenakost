@@ -9,6 +9,8 @@ interface UserClaims extends JWTPayload {
   sub: string;
   typ: 'user';
   role: ApiRole;
+  /** Nama peran (peran kustom memakai nama buatan Super Admin). */
+  rn?: string;
   name: string;
   props: { c: string; p: string[] }[];
 }
@@ -24,7 +26,7 @@ type AccessClaims = UserClaims | TenantClaims;
 const toSession = (c: AccessClaims): SessionInfo =>
   c.typ === 'tenant'
     ? { uid: c.sub, role: 'tenant', name: c.name, assign: [] }
-    : { uid: c.sub, role: ROLE_OF[c.role], name: c.name, assign: c.props.map((x) => ({ propertyId: x.c, perms: x.p as Perm[] })) };
+    : { uid: c.sub, role: ROLE_OF[c.role], name: c.name, roleName: c.rn, assign: c.props.map((x) => ({ propertyId: x.c, perms: x.p as Perm[] })) };
 
 const isClaims = (p: JWTPayload): p is AccessClaims =>
   typeof p.sub === 'string' &&

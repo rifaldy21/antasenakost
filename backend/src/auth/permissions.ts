@@ -1,5 +1,3 @@
-import type { UserRole } from '@prisma/client';
-
 /**
  * Daftar izin, dipindahkan dari lib/roles.ts (frontend) agar backend menjadi sumber kebenaran.
  * Guard otorisasi per properti dibangun di S1-02.
@@ -39,11 +37,35 @@ export const STAFF_PERMISSIONS: Permission[] = [
   'ticket.handle',
 ];
 
-/** Izin bawaan peran non-staff, berlaku di semua properti. */
-export const ROLE_PERMISSIONS: Record<
-  Exclude<UserRole, 'STAFF'>,
-  Permission[]
-> = {
+/** Izin yang bisa dipakai peran PROPERTY (diberikan per properti lewat penugasan). */
+export const PROPERTY_PERMISSIONS: Permission[] = STAFF_PERMISSIONS;
+
+/** Label izin untuk layar Peran & hak akses dan audit log. */
+export const PERMISSION_LABEL: Record<Permission, string> = {
+  'property.manage': 'Kelola properti',
+  'room.create': 'Tambah & atur kamar',
+  'room.status': 'Ubah status kamar',
+  'room.price': 'Ubah harga kamar',
+  'tenant.create': 'Daftar & ubah tenant',
+  'tenant.blacklist': 'Blacklist tenant',
+  'tenant.blacklist.request': 'Ajukan blacklist',
+  'booking.create': 'Booking & kontrak',
+  checkin: 'Check-in / check-out',
+  'payment.verify': 'Catat & verifikasi pembayaran',
+  'payment.cancel': 'Batalkan invoice / diskon / credit note',
+  'payment.cancel.request': 'Ajukan batal invoice / diskon',
+  'ticket.handle': 'Tangani keluhan',
+  approve: 'Memutus persetujuan',
+  'report.revenue': 'Laporan pendapatan',
+  'audit.view': 'Lihat audit log',
+  'users.manage': 'Kelola pengguna & peran',
+};
+
+/**
+ * Izin bawaan peran global. Super Admin selalu memakai daftar ini (tidak bisa diubah);
+ * izin Owner dan peran lain disimpan di tabel roles.
+ */
+export const ROLE_PERMISSIONS: Record<'SUPERADMIN' | 'OWNER', Permission[]> = {
   SUPERADMIN: [
     'property.manage',
     'room.create',
@@ -72,3 +94,7 @@ export const ROLE_PERMISSIONS: Record<
 
 export const isPermission = (v: string): v is Permission =>
   (PERMISSIONS as readonly string[]).includes(v);
+
+/** Buang nilai yang bukan izin (mis. izin lama yang sudah dihapus dari daftar). */
+export const toPermissions = (v: readonly string[]): Permission[] =>
+  v.filter(isPermission);

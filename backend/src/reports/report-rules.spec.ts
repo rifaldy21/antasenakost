@@ -9,7 +9,6 @@ import {
   monthLabel,
   monthRange,
   occupancyPct,
-  toCsv,
 } from './report-rules';
 
 describe('report-rules', () => {
@@ -63,16 +62,5 @@ describe('report-rules', () => {
   it('okupansi 1 desimal; tanpa kamar = 0', () => {
     expect(occupancyPct({ occupied: 2, total: 3 })).toBe(66.7);
     expect(occupancyPct({ occupied: 0, total: 0 })).toBe(0);
-  });
-
-  it('CSV: BOM, pemisah titik koma, kutip ganda di-escape', () => {
-    const csv = toCsv([
-      ['Nama', 'Total'],
-      ['Kamar "VIP"; lantai 2', 1500000],
-    ]);
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toBe(
-      '\uFEFF"Nama";"Total"\r\n"Kamar ""VIP""; lantai 2";"1500000"\r\n',
-    );
   });
 });

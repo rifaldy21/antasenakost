@@ -855,6 +855,96 @@
         ]
       }
     },
+    "/api/v1/roles": {
+      "get": {
+        "operationId": "RolesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      },
+      "post": {
+        "operationId": "RolesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/roles/{id}": {
+      "patch": {
+        "operationId": "RolesController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      },
+      "delete": {
+        "operationId": "RolesController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/v1/properties": {
       "get": {
         "operationId": "PropertiesController_list_v1",
@@ -2199,6 +2289,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "awaiting",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "me"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2621,6 +2722,42 @@
         ]
       }
     },
+    "/api/v1/payment-approval-policy": {
+      "get": {
+        "operationId": "PaymentApprovalPolicyController_get_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "operationId": "PaymentApprovalPolicyController_set_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentApprovalPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/inspections/today": {
       "get": {
         "operationId": "InspectionsController_today_v1",
@@ -3005,10 +3142,10 @@
             "required": false,
             "in": "query",
             "schema": {
-              "default": "csv",
+              "default": "xlsx",
               "type": "string",
               "enum": [
-                "csv",
+                "xlsx",
                 "pdf"
               ]
             }
@@ -3950,6 +4087,10 @@
             "type": "string",
             "example": "sinta@antasena.id"
           },
+          "roleId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -3971,7 +4112,6 @@
         "required": [
           "name",
           "email",
-          "role",
           "password"
         ]
       },
@@ -3980,6 +4120,10 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid"
           },
           "role": {
             "type": "string",
@@ -4077,6 +4221,99 @@
         "required": [
           "permissions"
         ]
+      },
+      "CreateRoleDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Finance"
+          },
+          "description": {
+            "type": "object",
+            "example": "Memverifikasi pembayaran di semua properti."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "GLOBAL",
+              "PROPERTY"
+            ]
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "property.manage",
+                "room.create",
+                "room.status",
+                "room.price",
+                "tenant.create",
+                "tenant.blacklist",
+                "tenant.blacklist.request",
+                "booking.create",
+                "checkin",
+                "payment.verify",
+                "payment.cancel",
+                "payment.cancel.request",
+                "ticket.handle",
+                "approve",
+                "report.revenue",
+                "audit.view",
+                "users.manage"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "scope",
+          "permissions"
+        ]
+      },
+      "UpdateRoleDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "object"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "GLOBAL",
+              "PROPERTY"
+            ]
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "property.manage",
+                "room.create",
+                "room.status",
+                "room.price",
+                "tenant.create",
+                "tenant.blacklist",
+                "tenant.blacklist.request",
+                "booking.create",
+                "checkin",
+                "payment.verify",
+                "payment.cancel",
+                "payment.cancel.request",
+                "ticket.handle",
+                "approve",
+                "report.revenue",
+                "audit.view",
+                "users.manage"
+              ]
+            }
+          }
+        }
       },
       "PropertySettingsDto": {
         "type": "object",
@@ -5051,6 +5288,49 @@
           "roomId",
           "period",
           "endKwh"
+        ]
+      },
+      "ApprovalLevelDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Persetujuan Owner"
+          },
+          "roleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "minAmount": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "name",
+          "roleIds",
+          "minAmount"
+        ]
+      },
+      "PaymentApprovalPolicyDto": {
+        "type": "object",
+        "properties": {
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalLevelDto"
+            }
+          },
+          "distinctApprovers": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "levels",
+          "distinctApprovers"
         ]
       },
       "ChecklistItemDto": {

@@ -174,17 +174,3 @@ export function agingBucket(daysLate: number): AgingBucket {
   if (daysLate <= 60) return 'd31_60';
   return 'd60';
 }
-
-// ─── Ekspor ───
-
-/**
- * CSV untuk Excel berbahasa Indonesia (NFR-14): BOM UTF-8, pemisah `;`, baris CRLF, semua sel dikutip.
- * Angka ditulis tanpa pemisah ribuan agar terbaca sebagai angka.
- */
-export function toCsv(rows: (string | number | null)[][]): string {
-  const cell = (v: string | number | null) =>
-    `"${String(v ?? '').replace(/"/g, '""')}"`;
-  return (
-    '\uFEFF' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n'
-  );
-}

@@ -19,7 +19,11 @@ import {
 } from '@prisma/client';
 import * as argon2 from 'argon2';
 import 'dotenv/config';
-import { STAFF_PERMISSIONS, type Permission } from '../src/auth/permissions';
+import {
+  ROLE_PERMISSIONS,
+  STAFF_PERMISSIONS,
+  type Permission,
+} from '../src/auth/permissions';
 import {
   cycles,
   firstInvoiceLines,
@@ -574,6 +578,8 @@ async function reset() {
     prisma.priceChange.deleteMany(),
     prisma.approvalRequest.deleteMany(),
     prisma.creditNote.deleteMany(),
+    prisma.paymentApprovalStep.deleteMany(),
+    prisma.paymentApprovalPolicy.deleteMany(),
     prisma.payment.deleteMany(),
     prisma.invoiceLine.deleteMany(),
     prisma.invoice.deleteMany(),
@@ -592,8 +598,8 @@ async function reset() {
     prisma.otpCode.deleteMany(),
     prisma.tenant.deleteMany(),
     prisma.property.deleteMany(),
-    prisma.staffPermissionCeiling.deleteMany(),
     prisma.user.deleteMany(),
+    prisma.role.deleteMany(),
     prisma.file.deleteMany(),
   ]);
 }
@@ -668,19 +674,64 @@ async function main() {
 
   // Pengguna
   const passwordHash = await argon2.hash('demo1234');
+  // Peran bawaan (Super Admin, Owner, Staff) + contoh peran kustom.
+  const roleIds: Record<string, string> = {};
+  for (const r of [
+    {
+      key: 'SUPERADMIN' as const,
+      name: 'Super Admin',
+      description: 'Mengatur properti, pengguna, hak akses, dan seluruh data.',
+      scope: 'GLOBAL' as const,
+      permissions: ROLE_PERMISSIONS.SUPERADMIN,
+    },
+    {
+      key: 'OWNER' as const,
+      name: 'Owner',
+      description:
+        'Memantau kinerja bisnis dan menyetujui diskon, refund, blacklist, dan harga.',
+      scope: 'GLOBAL' as const,
+      permissions: ROLE_PERMISSIONS.OWNER,
+    },
+    {
+      key: 'STAFF' as const,
+      name: 'Staff',
+      description: 'Operasional harian di properti yang ditugaskan.',
+      scope: 'PROPERTY' as const,
+      permissions: STAFF_PERMISSIONS,
+    },
+  ]) {
+    roleIds[r.key] = (await prisma.role.create({ data: r })).id;
+  }
+  // Persetujuan pembayaran: satu tingkat (Super Admin/Staff). Owner bisa ditambahkan di Pengaturan.
+  await prisma.paymentApprovalPolicy.create({
+    data: {
+      id: 1,
+      levels: [
+        {
+          name: 'Verifikasi bukti bayar',
+          roleIds: [roleIds.SUPERADMIN, roleIds.STAFF],
+          minAmount: 0,
+        },
+      ],
+    },
+  });
+
   const users: Record<string, { id: string; label: string }> = {};
   for (const u of USERS) {
     const row = await prisma.user.create({
-      data: { name: u.name, email: u.email, role: u.role, passwordHash },
+      data: {
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        roleId: roleIds[u.role],
+        passwordHash,
+      },
     });
     users[u.key] = {
       id: row.id,
       label: `${u.name} (${u.role === 'SUPERADMIN' ? 'Super Admin' : u.role === 'OWNER' ? 'Owner' : 'Staff'})`,
     };
   }
-  await prisma.staffPermissionCeiling.create({
-    data: { id: 1, permissions: STAFF_PERMISSIONS },
-  });
 
   // Properti, pengaturan, tipe kamar, kamar
   const props: Record<string, string> = {};
@@ -1333,8 +1384,8 @@ async function main() {
       audit(
         '07-12-2026 14.11',
         'admin',
-        'Ubah hak akses',
-        'StaffPermissionCeiling',
+        'Ubah peran',
+        'Role',
         'Peran Staff: Tagihan · Ubah = tidak',
       ),
       audit(

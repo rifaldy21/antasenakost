@@ -37,10 +37,23 @@ export interface InvoiceItem {
   paidAt: string | null;
   lateDays: number;
   receiptNo: string | null;
+  /** Tingkat persetujuan yang sedang ditunggu (invoice Pending dengan alur bertingkat). */
+  approval: ApprovalProgress | null;
   contract: { id: string; number: string };
   tenant: { id: string; fullName: string };
   room: { id: string; number: string };
   property: PropertyRef;
+}
+
+export interface ApprovalProgress { step: number; total: number; name: string }
+export interface PaymentStep {
+  step: number;
+  name: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  roles: string[];
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
 }
 
 export interface InvoiceDetail extends InvoiceItem {
@@ -59,12 +72,17 @@ export interface InvoiceDetail extends InvoiceItem {
     verifiedAt: string | null;
     verifiedBy: { id: string; name: string } | null;
     createdBy: { id: string; name: string } | null;
+    /** Tahap persetujuan bertingkat; kosong untuk pembayaran lama/deposit. */
+    steps: PaymentStep[];
+    waiting: ApprovalProgress | null;
   }[];
   creditNotes: { id: string; number: string; amount: number; reason: string; createdAt: string; appliedAt: string | null; appliedInvoice: { id: string; number: string } | null }[];
   approvals: { id: string; number: string; type: string; status: string; amount: number | null; reason: string; decisionNote: string | null; createdAt: string }[];
   bank: { name: string; accountNo: string; accountName: string } | null;
   dueDay: number;
   can: { pay: boolean; verify: boolean; adjust: 'direct' | 'request' | null; creditNote: boolean; receipt: boolean };
+  /** Alasan pengguna tidak bisa memutus pembayaran yang menunggu (mis. sudah menyetujui tingkat sebelumnya). */
+  verifyBlocked: string | null;
 }
 
 export type InvoiceCounts = Record<'ALL' | ApiInvoiceStatus, number>;
@@ -78,6 +96,8 @@ export interface InvoiceQuery {
   period?: string;
   contract?: string;
   tenant?: string;
+  /** `me` = hanya yang menunggu persetujuan saya. */
+  awaiting?: 'me';
   page?: number;
   pageSize?: number;
 }

@@ -638,6 +638,8 @@ export class AuthService {
       );
     const payload: AccessTokenPayload & {
       role: string;
+      /** Nama peran untuk tampilan, mis. "Finance". */
+      rn: string;
       name: string;
       props: { c: string; p: string[] }[];
     } = {
@@ -645,6 +647,7 @@ export class AuthService {
       typ: 'user',
       // Klaim tambahan hanya untuk tampilan & routing di frontend. API selalu memuat ulang izin dari database.
       role: user.role,
+      rn: user.roleName,
       name: user.name,
       props: user.access.map((a) => ({ c: a.code, p: a.permissions })),
     };

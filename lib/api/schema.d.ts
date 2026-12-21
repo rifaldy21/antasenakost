@@ -468,6 +468,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RolesController_list_v1"];
+        put?: never;
+        post: operations["RolesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["RolesController_remove_v1"];
+        options?: never;
+        head?: never;
+        patch: operations["RolesController_update_v1"];
+        trace?: never;
+    };
     "/api/v1/properties": {
         parameters: {
             query?: never;
@@ -1252,6 +1284,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-approval-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentApprovalPolicyController_get_v1"];
+        put: operations["PaymentApprovalPolicyController_set_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inspections/today": {
         parameters: {
             query?: never;
@@ -1903,8 +1951,10 @@ export interface components {
             name: string;
             /** @example sinta@antasena.id */
             email: string;
+            /** Format: uuid */
+            roleId?: string;
             /** @enum {string} */
-            role: "SUPERADMIN" | "OWNER" | "STAFF";
+            role?: "SUPERADMIN" | "OWNER" | "STAFF";
             /** @example 081234567890 */
             phone?: string;
             /**
@@ -1915,6 +1965,8 @@ export interface components {
         };
         UpdateUserDto: {
             name?: string;
+            /** Format: uuid */
+            roleId?: string;
             /** @enum {string} */
             role?: "SUPERADMIN" | "OWNER" | "STAFF";
             phone?: string;
@@ -1936,6 +1988,22 @@ export interface components {
         };
         CeilingDto: {
             permissions: ("room.status" | "room.create" | "tenant.create" | "tenant.blacklist.request" | "booking.create" | "checkin" | "payment.verify" | "payment.cancel.request" | "ticket.handle")[];
+        };
+        CreateRoleDto: {
+            /** @example Finance */
+            name: string;
+            /** @example Memverifikasi pembayaran di semua properti. */
+            description?: Record<string, never>;
+            /** @enum {string} */
+            scope: "GLOBAL" | "PROPERTY";
+            permissions: ("property.manage" | "room.create" | "room.status" | "room.price" | "tenant.create" | "tenant.blacklist" | "tenant.blacklist.request" | "booking.create" | "checkin" | "payment.verify" | "payment.cancel" | "payment.cancel.request" | "ticket.handle" | "approve" | "report.revenue" | "audit.view" | "users.manage")[];
+        };
+        UpdateRoleDto: {
+            name?: string;
+            description?: Record<string, never>;
+            /** @enum {string} */
+            scope?: "GLOBAL" | "PROPERTY";
+            permissions?: ("property.manage" | "room.create" | "room.status" | "room.price" | "tenant.create" | "tenant.blacklist" | "tenant.blacklist.request" | "booking.create" | "checkin" | "payment.verify" | "payment.cancel" | "payment.cancel.request" | "ticket.handle" | "approve" | "report.revenue" | "audit.view" | "users.manage")[];
         };
         PropertySettingsDto: {
             /** @example 14:00 */
@@ -2294,6 +2362,17 @@ export interface components {
             endKwh: number;
             /** @description File purpose "meter_photo" */
             photoId?: string;
+        };
+        ApprovalLevelDto: {
+            /** @example Persetujuan Owner */
+            name: string;
+            roleIds: string[];
+            /** @example 0 */
+            minAmount: number;
+        };
+        PaymentApprovalPolicyDto: {
+            levels: components["schemas"]["ApprovalLevelDto"][];
+            distinctApprovers: boolean;
         };
         ChecklistItemDto: {
             /** @example AC */
@@ -3041,6 +3120,86 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CeilingDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RolesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RolesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoleDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RolesController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RolesController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoleDto"];
             };
         };
         responses: {
@@ -3977,6 +4136,7 @@ export interface operations {
                 period?: string;
                 contract?: string;
                 tenant?: string;
+                awaiting?: "me";
             };
             header?: never;
             path?: never;
@@ -4288,6 +4448,44 @@ export interface operations {
             };
         };
     };
+    PaymentApprovalPolicyController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PaymentApprovalPolicyController_set_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentApprovalPolicyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     InspectionsController_today_v1: {
         parameters: {
             query?: {
@@ -4531,7 +4729,7 @@ export interface operations {
                 from?: string;
                 /** @description Bulan akhir (YYYY-MM). Bawaan: bulan ini. */
                 to?: string;
-                format?: "csv" | "pdf";
+                format?: "xlsx" | "pdf";
             };
             header?: never;
             path: {

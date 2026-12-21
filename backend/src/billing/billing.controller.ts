@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   StreamableFile,
@@ -21,11 +22,13 @@ import {
   InvoiceQueryDto,
   MeterReadingDto,
   MeterSheetQueryDto,
+  PaymentApprovalPolicyDto,
   PropertyQueryDto,
   ReasonDto,
 } from './billing.dto';
 import { InvoicesService } from './invoices.service';
 import { MetersService } from './meters.service';
+import { PaymentApprovalService } from './payment-approval.service';
 
 @ApiTags('billing')
 @Controller('invoices')
@@ -140,9 +143,12 @@ export class PaymentsController {
     return this.invoices.proofUrl(user, id);
   }
 
+  /**
+   * Setujui satu tingkat persetujuan. Siapa yang boleh ditentukan kebijakan tingkat
+   * (mis. Owner di tingkat 2), jadi tidak dijaga izin `payment.verify` di sini.
+   */
   @Post(':id/approve')
   @HttpCode(200)
-  @RequirePerm('payment.verify')
   approve(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -153,7 +159,6 @@ export class PaymentsController {
 
   @Post(':id/reject')
   @HttpCode(200)
-  @RequirePerm('payment.verify')
   reject(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -184,5 +189,27 @@ export class MeterReadingsController {
     @Req() req: Request,
   ) {
     return this.meters.record(user, dto, req.ip);
+  }
+}
+
+/** Tingkat persetujuan pembayaran (diatur Super Admin di Pengguna & Akses). */
+@ApiTags('billing')
+@Controller('payment-approval-policy')
+@RequirePerm('users.manage')
+export class PaymentApprovalPolicyController {
+  constructor(private readonly approval: PaymentApprovalService) {}
+
+  @Get()
+  get() {
+    return this.approval.presentPolicy();
+  }
+
+  @Put()
+  set(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: PaymentApprovalPolicyDto,
+    @Req() req: Request,
+  ) {
+    return this.approval.setPolicy(actor, dto, req.ip);
   }
 }
