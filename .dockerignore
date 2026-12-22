@@ -3,8 +3,10 @@ node_modules
 backend
 docs
 docker
+deploy
 .github
 .husky
+**/.env*
 .env*
 !.env.example
 *.log

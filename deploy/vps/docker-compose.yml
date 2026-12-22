@@ -1,0 +1,111 @@
+# Produksi di satu VPS: PostgreSQL + object storage (SeaweedFS) + API + frontend.
+# Panduan lengkap: docs/deploy-vps.md
+#
+#   cd deploy/vps
+#   cp .env.example .env && cp .env.api.example .env.api   # lalu isi
+#   docker compose build
+#   docker compose run --rm migrate                         # setiap rilis, sebelum up
+#   docker compose up -d
+#
+# Semua port hanya terbuka di 127.0.0.1: akses dari internet lewat Nginx (HTTPS) di host.
+# PostgreSQL tidak dibuka ke host sama sekali; masuk lewat `docker compose exec postgres psql -U antasena`.
+name: antasena-prod
+
+x-api-env: &api-env
+  NODE_ENV: production
+  TZ: Asia/Jakarta
+  DATABASE_URL: postgresql://antasena:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}@postgres:5432/antasena?schema=public
+  # Browser dan API memakai alamat storage yang SAMA (tanda tangan presigned URL terikat ke host).
+  S3_ENDPOINT: ${STORAGE_URL:-https://${FILES_DOMAIN:?isi FILES_DOMAIN di .env}}
+  S3_FORCE_PATH_STYLE: 'true'
+  S3_BUCKET: ${S3_BUCKET:-antasena-files}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?isi S3_ACCESS_KEY di .env}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?isi S3_SECRET_KEY di .env}
+  JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET di .env}
+  CORS_ORIGINS: https://${APP_DOMAIN:?isi APP_DOMAIN di .env}
+  APP_URL: https://${APP_DOMAIN}
+  # Satu reverse proxy (Nginx) di depan API.
+  TRUST_PROXY: '1'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: antasena
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: antasena
+      TZ: Asia/Jakarta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U antasena -d antasena']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Object storage S3-compatible. Bucket privat: tanpa kredensial semua request ditolak (403).
+  # Kredensial dibaca dari .env saat start, tidak ada file rahasia di repository.
+  storage:
+    image: chrislusf/seaweedfs:4.57
+    restart: unless-stopped
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        umask 077
+        printf '{"identities":[{"name":"antasena-api","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -master.volumeSizeLimitMB=1024
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+    ports:
+      - '127.0.0.1:${STORAGE_PORT:-8333}:8333'
+    volumes:
+      - storagedata:/data
+
+  api:
+    build: ../../backend
+    image: antasena-api:${TAG:-latest}
+    restart: unless-stopped
+    env_file: ${API_ENV_FILE:-.env.api}
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    # API memanggil storage lewat domain publiknya; arahkan langsung ke Nginx di host ini.
+    extra_hosts:
+      - '${FILES_DOMAIN}:host-gateway'
+    ports:
+      - '127.0.0.1:${API_PORT:-4000}:4000'
+
+  # Migrasi database. Jalankan setiap rilis SEBELUM `up -d`: docker compose run --rm migrate
+  migrate:
+    image: antasena-api:${TAG:-latest}
+    profiles: ['tools']
+    env_file: ${API_ENV_FILE:-.env.api}
+    environment: *api-env
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN:?isi API_DOMAIN di .env}/api/v1
+        STORAGE_ORIGIN: ${STORAGE_URL:-https://${FILES_DOMAIN}}
+    image: antasena-web:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      - api
+    ports:
+      - '127.0.0.1:${WEB_PORT:-3000}:3000'
+
+volumes:
+  pgdata:
+  storagedata:

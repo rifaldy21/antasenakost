@@ -120,6 +120,8 @@ npm start                  # http://localhost:3000
 
 ## Bagian B: Deploy ke production
 
+> **Deploy di satu VPS** (database, storage, API, dan frontend di server yang sama): ikuti [deploy-vps.md](deploy-vps.md), yang memakai `deploy/vps/docker-compose.yml`. Bagian B di bawah untuk arsitektur dengan database dan bucket S3 terkelola.
+
 ### B1. Siapkan infrastruktur
 
 | Kebutuhan | Catatan |
@@ -215,19 +217,14 @@ api.antasena.id {
 Bila memakai Nginx, isi `X-Forwarded-For` dan set `TRUST_PROXY=1`, agar batas OTP per IP menghitung IP penghuni, bukan IP proxy.
 
 ### B7. Akun Super Admin pertama
-Seed menolak berjalan di production, dan akun pengelola lain dibuat lewat undangan oleh Super Admin. Akun pertama dibuat sekali secara manual:
+Seed menolak berjalan di production, dan akun pengelola lain dibuat oleh Super Admin dari **Pengguna & Akses**. Akun pertama dibuat sekali dengan skrip di dalam image backend (setelah migrasi, yang juga membuat peran bawaan):
 
 ```bash
-# 1. Buat hash password (di dalam image backend)
-docker run --rm antasena-api:1.2.0 node -e \
-  "require('argon2').hash(process.argv[1]).then(console.log)" '<password-kuat>'
-
-# 2. Masukkan ke database (psql ke DATABASE_URL production)
-INSERT INTO users (id, name, email, role, password_hash, is_active, updated_at)
-VALUES (gen_random_uuid(), 'Nama Admin', 'admin@antasena.id', 'SUPERADMIN', '<hash dari langkah 1>', true, now());
+docker run --rm -it --env-file backend/.env antasena-api:1.2.0 \
+  node prisma/create-superadmin.js "Nama Admin" admin@antasena.id
 ```
 
-Belum ada menu ganti password sendiri, jadi pakai password kuat sejak awal dan simpan di password manager. Masuk dengan akun itu, lalu undang Owner dan Staff dari **Pengguna & Akses**. Hapus riwayat shell yang memuat password (`history -c`).
+Password (min. 12 karakter, huruf + angka) diketik saat diminta dan tidak tampil di layar maupun riwayat shell. Skrip menolak berjalan bila sudah ada Super Admin aktif; lupa password → **Lupa password?** di halaman masuk.
 
 ### B8. Data awal
 - Properti, kamar, tenant, dan tunggakan dipindah dari data lama dengan `npm run data:import` (lihat [migrasi/README.md](migrasi/README.md)). Skrip ini memakai `ts-node`, jadi dijalankan dari checkout repository (`backend/`, setelah `npm ci`) dengan `DATABASE_URL` production, bukan dari dalam image.
