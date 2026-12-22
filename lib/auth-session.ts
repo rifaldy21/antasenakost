@@ -13,6 +13,8 @@ interface UserClaims extends JWTPayload {
   rn?: string;
   name: string;
   props: { c: string; p: string[] }[];
+  /** Izin peran global: berlaku di semua properti, termasuk yang dibuat setelah token terbit. */
+  gp?: string[];
 }
 /** Penghuni yang login ke portal (email + password). */
 interface TenantClaims extends JWTPayload {
@@ -26,12 +28,12 @@ type AccessClaims = UserClaims | TenantClaims;
 const toSession = (c: AccessClaims): SessionInfo =>
   c.typ === 'tenant'
     ? { uid: c.sub, role: 'tenant', name: c.name, assign: [] }
-    : { uid: c.sub, role: ROLE_OF[c.role], name: c.name, roleName: c.rn, assign: c.props.map((x) => ({ propertyId: x.c, perms: x.p as Perm[] })) };
+    : { uid: c.sub, role: ROLE_OF[c.role], name: c.name, roleName: c.rn, assign: c.props.map((x) => ({ propertyId: x.c, perms: x.p as Perm[] })), ...(c.gp ? { global: c.gp as Perm[] } : {}) };
 
 const isClaims = (p: JWTPayload): p is AccessClaims =>
   typeof p.sub === 'string' &&
   typeof p.name === 'string' &&
-  ((p.typ === 'user' && typeof p.role === 'string' && p.role in ROLE_OF && Array.isArray(p.props)) || (p.typ === 'tenant' && p.role === 'TENANT'));
+  ((p.typ === 'user' && typeof p.role === 'string' && p.role in ROLE_OF && Array.isArray(p.props) && (p.gp === undefined || Array.isArray(p.gp))) || (p.typ === 'tenant' && p.role === 'TENANT'));
 
 /** Verifikasi tanda tangan & masa berlaku token akses. Dipakai middleware. */
 export async function verifyAccessToken(token: string | undefined): Promise<SessionInfo | null> {

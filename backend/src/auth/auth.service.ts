@@ -642,6 +642,8 @@ export class AuthService {
       rn: string;
       name: string;
       props: { c: string; p: string[] }[];
+      /** Izin peran global (berlaku di semua properti, juga saat belum ada properti sama sekali). */
+      gp?: string[];
     } = {
       sub: user.id,
       typ: 'user',
@@ -650,6 +652,7 @@ export class AuthService {
       rn: user.roleName,
       name: user.name,
       props: user.access.map((a) => ({ c: a.code, p: a.permissions })),
+      ...(user.isGlobal ? { gp: user.permissions } : {}),
     };
     const accessToken = await this.jwt.signAsync(payload, {
       expiresIn: Math.floor(this.cookieConfig.accessTtlMs / 1000),

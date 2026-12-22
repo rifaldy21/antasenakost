@@ -26,6 +26,7 @@ import PropertyFilter from '@/components/PropertyFilter';
 import PhotoPicker from '@/components/PhotoPicker';
 import { removeJob, submitInspection, useOfflineJobs, useOnline, type InspectionKind, type SyncResult } from '@/lib/offline-queue';
 import { useRole } from '@/components/RoleProvider';
+import { inScope } from '@/lib/roles';
 
 const short = (name: string) => name.replace('Kost Living ', '');
 const WHEN_LABEL = { overdue: 'Terlewat', today: 'Hari ini', upcoming: 'Akan datang' } as const;
@@ -478,7 +479,7 @@ export default function CheckInOut() {
   const params = useSearchParams();
   const props = useProperties();
   const code = params.get('p') ?? 'all';
-  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const sel = code !== 'all' && inScope(def, code) ? code : 'all';
   const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
   const q = useSchedule(propertyId, 7);
   const options = (props.data ?? []).map((p) => ({ id: p.code, name: p.name }));

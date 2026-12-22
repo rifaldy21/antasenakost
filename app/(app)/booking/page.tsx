@@ -24,6 +24,7 @@ import PropertyFilter from '@/components/PropertyFilter';
 import TenantForm, { type PickedTenant } from '@/components/tenant/TenantForm';
 import ContractPanel, { ContractSummaryBox, HoldCountdown } from '@/components/booking/ContractPanel';
 import { useRole } from '@/components/RoleProvider';
+import { inScope } from '@/lib/roles';
 import Modal from '@/components/Modal';
 import { FacilityList } from '@/components/room/facilities';
 import { RoomCover } from '@/components/room/Gallery';
@@ -422,7 +423,7 @@ export default function Booking() {
   const params = useSearchParams();
   const props = useProperties();
   const code = params.get('p') ?? 'all';
-  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const sel = code !== 'all' && inScope(def, code) ? code : 'all';
   const k = params.get('k') ?? undefined;
 
   const title = can('booking.create') ? 'Booking & Kontrak' : 'Kontrak';

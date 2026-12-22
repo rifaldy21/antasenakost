@@ -19,6 +19,7 @@ import { Badge, PageHead } from '@/components/ui';
 import { EmptyState, ErrorState, Loading } from '@/components/states';
 import PropertyFilter from '@/components/PropertyFilter';
 import { useRole } from '@/components/RoleProvider';
+import { inScope } from '@/lib/roles';
 
 const KINDS: { id: ReportKind; label: string; sub: string }[] = [
   { id: 'revenue', label: 'Pendapatan', sub: 'per komponen per bulan' },
@@ -193,7 +194,7 @@ export default function Laporan() {
   const params = useSearchParams();
   const props = useProperties();
   const code = params.get('p') ?? 'all';
-  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const sel = code !== 'all' && inScope(def, code) ? code : 'all';
   const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
   const ready = sel === 'all' || !!propertyId;
   const kinds = KINDS.filter((k) => k.id !== 'revenue' || can('report.revenue'));
@@ -217,7 +218,7 @@ export default function Laporan() {
     onSuccess: () => setError(''),
     onError: (e) => setError(errorMessage(e)),
   });
-  const options = (props.data ?? []).filter((p) => def.scope.includes(p.code)).map((p) => ({ id: p.code, name: p.name }));
+  const options = (props.data ?? []).filter((p) => inScope(def, p.code)).map((p) => ({ id: p.code, name: p.name }));
 
   return (
     <>

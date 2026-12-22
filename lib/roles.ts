@@ -18,6 +18,8 @@ export interface RoleDef {
   scope: string[]; home: string; nav: { name: string; items: NavItem[] }[];
   mobile: { href: string; label: string; icon: IconName }[]; perms: Perm[]; summary: string;
   uid?: string; assign?: Assignment[];
+  /** Izin peran global (Super Admin, Owner, peran kustom global): berlaku di semua properti. */
+  global?: Perm[];
 }
 
 /** Semua izin staff (dipakai untuk staff penuh di satu properti). */
@@ -116,7 +118,7 @@ export type ApiRole = 'SUPERADMIN' | 'OWNER' | 'STAFF' | 'CUSTOM_GLOBAL';
 export const ROLE_OF: Record<ApiRole, RoleId> = { SUPERADMIN: 'superadmin', OWNER: 'owner', STAFF: 'staff', CUSTOM_GLOBAL: 'custom' };
 
 /** Sesi yang sudah diverifikasi (klaim JWT). Penugasan memakai kode properti (BGR/CLD). */
-export interface SessionInfo { uid?: string; role: RoleId; name: string; email?: string; assign: Assignment[]; /** Nama peran, mis. "Finance". */ roleName?: string; }
+export interface SessionInfo { uid?: string; role: RoleId; name: string; email?: string; assign: Assignment[]; /** Nama peran, mis. "Finance". */ roleName?: string; /** Izin peran global. */ global?: Perm[]; }
 
 /** Menu lengkap; peran kustom global hanya melihat yang izinnya dimiliki. */
 const FULL_NAV: { name: string; items: (NavItem & { need?: Perm })[] }[] = [
@@ -156,17 +158,25 @@ export function defFromSession(s: SessionInfo): RoleDef {
   const title = s.role === 'staff'
     ? `${roleName} · ${s.assign.map((a) => PROPERTY_SHORT[a.propertyId] ?? a.propertyId).join(' & ') || 'belum ditugaskan'}`
     : s.role === 'custom' ? `${roleName} · semua properti` : base.title;
-  const perms = [...new Set(s.assign.flatMap((a) => a.perms))];
+  const perms = s.global ?? [...new Set(s.assign.flatMap((a) => a.perms))];
   const extra = s.role === 'custom' ? { ...customNav(perms), label: roleName, perms } : {};
-  return { ...base, ...extra, uid: s.uid, user: s.name, initials: initialsOf(s.name), title, email: s.email ?? '', assign: s.assign, scope: s.assign.map((a) => a.propertyId) };
+  return { ...base, ...extra, uid: s.uid, user: s.name, initials: initialsOf(s.name), title, email: s.email ?? '', assign: s.assign, global: s.global, scope: s.assign.map((a) => a.propertyId) };
 }
 
-/** Cek izin. Dengan propertyId: izin di properti itu. Tanpa propertyId: dimiliki di salah satu properti. */
+/**
+ * Cek izin. Peran global: izin perannya berlaku di semua properti (sama dengan backend), sehingga
+ * Super Admin tetap bisa menambah properti pertama di database yang masih kosong.
+ * Peran per properti: dengan propertyId, izin di properti itu; tanpa propertyId, di salah satu properti.
+ */
 export function canDo(def: RoleDef, perm: Perm, propertyId?: string) {
+  if (def.global) return def.global.includes(perm);
   const assign = def.assign ?? [];
   if (propertyId) return assign.some((a) => a.propertyId === propertyId && a.perms.includes(perm));
   return assign.some((a) => a.perms.includes(perm));
 }
+
+/** Properti dalam cakupan pengguna. Peran global: semua properti (juga yang dibuat setelah login). */
+export const inScope = (def: Pick<RoleDef, 'global' | 'scope'>, code: string) => !!def.global || def.scope.includes(code);
 
 /** Halaman yang butuh izin khusus di luar menu. */
 const ROUTE_PERMS: Record<string, Perm> = { '/properti/baru': 'property.manage', '/kamar/baru': 'room.create', '/kamar/atur': 'room.create' };

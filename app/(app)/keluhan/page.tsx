@@ -22,6 +22,7 @@ import { PageHead } from '@/components/ui';
 import { EmptyState, ErrorState, Loading } from '@/components/states';
 import PropertyFilter from '@/components/PropertyFilter';
 import { useRole } from '@/components/RoleProvider';
+import { inScope } from '@/lib/roles';
 import { PriorityTag, SlaTag, TicketBadge, TicketTimeline } from '@/components/TicketParts';
 
 const TABS: { id: TicketTab; label: string }[] = [
@@ -173,10 +174,10 @@ function Keluhan() {
   const params = useSearchParams();
   const props = useProperties();
   const code = params.get('p') ?? 'all';
-  const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
+  const sel = code !== 'all' && inScope(def, code) ? code : 'all';
   const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
   const ready = sel === 'all' || !!propertyId;
-  const options = (props.data ?? []).filter((p) => def.scope.includes(p.code)).map((p) => ({ id: p.code, name: p.name }));
+  const options = (props.data ?? []).filter((p) => inScope(def, p.code)).map((p) => ({ id: p.code, name: p.name }));
   const [tab, setTab] = useState<TicketTab>('ACTIVE');
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState('');

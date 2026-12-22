@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useContext, type ReactNode } from 'react';
-import { canDo, type Perm, type RoleDef } from '@/lib/roles';
+import { canDo, inScope, type Perm, type RoleDef } from '@/lib/roles';
 
 const Ctx = createContext<RoleDef | null>(null);
 
@@ -13,5 +13,5 @@ export function RoleProvider({ def, children }: { def: RoleDef; children: ReactN
 export function useRole() {
   const def = useContext(Ctx);
   if (!def) throw new Error('useRole dipakai di luar RoleProvider');
-  return { role: def.id, def, can: (p: Perm, pid?: string) => canDo(def, p, pid), inScope: (pid: string) => def.scope.includes(pid) };
+  return { role: def.id, def, can: (p: Perm, pid?: string) => canDo(def, p, pid), inScope: (pid: string) => inScope(def, pid) };
 }
