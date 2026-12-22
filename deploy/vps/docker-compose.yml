@@ -15,8 +15,10 @@ x-api-env: &api-env
   NODE_ENV: production
   TZ: Asia/Jakarta
   DATABASE_URL: postgresql://antasena:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}@postgres:5432/antasena?schema=public
-  # Browser dan API memakai alamat storage yang SAMA (tanda tangan presigned URL terikat ke host).
+  # Alamat storage untuk browser (presigned URL ditandatangani untuk host ini).
   S3_ENDPOINT: ${STORAGE_URL:-https://${FILES_DOMAIN:?isi FILES_DOMAIN di .env}}
+  # API sendiri memanggil storage langsung lewat jaringan Docker (tanpa keluar ke Nginx host).
+  S3_INTERNAL_ENDPOINT: http://storage:8333
   S3_FORCE_PATH_STYLE: 'true'
   S3_BUCKET: ${S3_BUCKET:-antasena-files}
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:?isi S3_ACCESS_KEY di .env}
@@ -74,9 +76,6 @@ services:
         condition: service_healthy
       storage:
         condition: service_started
-    # API memanggil storage lewat domain publiknya; arahkan langsung ke Nginx di host ini.
-    extra_hosts:
-      - '${FILES_DOMAIN}:host-gateway'
     ports:
       - '127.0.0.1:${API_PORT:-4000}:4000'
 

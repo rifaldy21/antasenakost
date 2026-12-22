@@ -40,7 +40,10 @@ const RESTRICTED_PURPOSES = new Set<string>(['ktp', 'selfie']);
 @Injectable()
 export class FilesService implements OnModuleInit {
   private readonly logger = new Logger(FilesService.name);
+  /** Klien untuk panggilan server → storage. */
   private readonly s3: S3Client;
+  /** Klien untuk menandatangani URL yang dibuka browser (alamat publik storage). */
+  private readonly signer: S3Client;
   private readonly bucket: string;
   private readonly isProd: boolean;
 
@@ -50,15 +53,23 @@ export class FilesService implements OnModuleInit {
   ) {
     this.bucket = config.get('S3_BUCKET', { infer: true });
     this.isProd = config.get('NODE_ENV', { infer: true }) === 'production';
-    this.s3 = new S3Client({
-      region: config.get('S3_REGION', { infer: true }),
-      endpoint: config.get('S3_ENDPOINT', { infer: true }),
-      forcePathStyle: config.get('S3_FORCE_PATH_STYLE', { infer: true }),
-      credentials: {
-        accessKeyId: config.get('S3_ACCESS_KEY', { infer: true }),
-        secretAccessKey: config.get('S3_SECRET_KEY', { infer: true }),
-      },
+    const client = (endpoint: string | undefined) =>
+      new S3Client({
+        region: config.get('S3_REGION', { infer: true }),
+        endpoint,
+        forcePathStyle: config.get('S3_FORCE_PATH_STYLE', { infer: true }),
+        credentials: {
+          accessKeyId: config.get('S3_ACCESS_KEY', { infer: true }),
+          secretAccessKey: config.get('S3_SECRET_KEY', { infer: true }),
+        },
+      });
+    const internalEndpoint = config.get('S3_INTERNAL_ENDPOINT', {
+      infer: true,
     });
+    // URL untuk browser ditandatangani dengan alamat publik; panggilan server ke storage
+    // (cek, baca, hapus) boleh lewat alamat internal (mis. jaringan Docker) bila diisi.
+    this.signer = client(config.get('S3_ENDPOINT', { infer: true }));
+    this.s3 = internalEndpoint ? client(internalEndpoint) : this.signer;
   }
 
   /** Development: buat bucket bila belum ada. Produksi: bucket disiapkan lewat infrastruktur (S0-04.3). */
@@ -96,7 +107,7 @@ export class FilesService implements OnModuleInit {
       },
     });
 
-    const post = await createPresignedPost(this.s3, {
+    const post = await createPresignedPost(this.signer, {
       Bucket: this.bucket,
       Key: key,
       Expires: UPLOAD_TTL_S,
@@ -201,7 +212,7 @@ export class FilesService implements OnModuleInit {
           [
             f.id,
             await getSignedUrl(
-              this.s3,
+              this.signer,
               new GetObjectCommand({ Bucket: this.bucket, Key: f.key }),
               { expiresIn: DOWNLOAD_TTL_S },
             ),
@@ -245,7 +256,7 @@ export class FilesService implements OnModuleInit {
         'Foto identitas tenant hanya bisa dibuka dari halaman tenant.',
       );
     const url = await getSignedUrl(
-      this.s3,
+      this.signer,
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: file.key,

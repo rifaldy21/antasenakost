@@ -10,22 +10,33 @@ File yang dipakai ada di folder [`deploy/vps/`](../deploy/vps/):
 | `init-env.sh` | Membuat `.env` & `.env.api` dan mengisi domain, kunci acak, VAPID, serta SMTP |
 | `.env.example` → `.env` | Domain, password database, kredensial storage, `JWT_SECRET` |
 | `.env.api.example` → `.env.api` | Pengaturan API lainnya (kunci NIK, SMTP, VAPID, batas login) |
-| `nginx/antasena.conf` | Reverse proxy HTTPS untuk tiga domain |
+| `nginx/antasena-satu-host.conf`, `nginx/antasena.conf` + `nginx-conf.sh` | Template reverse proxy HTTPS (satu nama host / tiga nama host); `nginx-conf.sh` memilih dan mengisinya dari `.env` |
 | `backup.sh` | Backup harian database + file, retensi 30 hari |
 
 ## 1. Gambaran
 
+Dua susunan, dipilih saat menjalankan `init-env.sh` (langkah 5):
+
 ```
+Satu nama host (disarankan bila domainnya dipakai bersama aplikasi lain):
+Internet ──443──▶ Nginx (host)  antasena.contoh.id
+                   ├─ /api/…              → 127.0.0.1:API_PORT      api (NestJS)
+                   ├─ /antasena-files/…   → 127.0.0.1:STORAGE_PORT  storage (SeaweedFS S3)
+                   └─ /                   → 127.0.0.1:WEB_PORT      web (Next.js)
+
+Tiga nama host:
 Internet ──443──▶ Nginx (host)
-                   ├─ app.domainanda.id   → 127.0.0.1:3000  web (Next.js)
-                   ├─ api.domainanda.id   → 127.0.0.1:4000  api (NestJS)
-                   └─ files.domainanda.id → 127.0.0.1:8333  storage (SeaweedFS S3)
-                                                 postgres (hanya jaringan Docker internal)
+                   ├─ app.domainanda.id   → 127.0.0.1:WEB_PORT      web (Next.js)
+                   ├─ api.domainanda.id   → 127.0.0.1:API_PORT      api (NestJS)
+                   └─ files.domainanda.id → 127.0.0.1:STORAGE_PORT  storage (SeaweedFS S3)
+
+postgres: hanya jaringan Docker internal (kedua susunan)
 ```
 
 - Hanya port **22, 80, 443** yang dibuka ke internet. Port aplikasi terikat ke `127.0.0.1`, dan PostgreSQL sama sekali tidak dibuka ke host.
-- Browser mengunggah file langsung ke `files.` lewat presigned URL. API memakai alamat yang sama (tanda tangan URL terikat ke host), dan di dalam container alamat itu diarahkan ke Nginx host (`extra_hosts: host-gateway`).
-- CORS storage dibatasi di Nginx: hanya `https://app.domainanda.id` yang boleh. Bawaan SeaweedFS menerima origin apa pun.
+- **Boleh satu server dengan aplikasi lain.** `init-env.sh` memilih port lokal yang belum dipakai (mulai 3310, 4310, 8333), dan konfigurasi Nginx Antasena hanya berisi blok `server` miliknya sendiri, tanpa pengaturan global yang ikut berlaku ke situs lain.
+- Browser mengunggah file langsung ke storage lewat presigned URL yang ditandatangani untuk alamat publik storage. API sendiri menghubungi storage lewat jaringan Docker (`S3_INTERNAL_ENDPOINT=http://storage:8333`), tidak lewat Nginx.
+- Susunan tiga nama: CORS storage dibatasi di Nginx, hanya `https://app.domainanda.id` yang boleh (bawaan SeaweedFS menerima origin apa pun). Susunan satu nama: tidak ada CORS sama sekali, semua satu asal.
 
 ## 2. Spesifikasi VPS
 
@@ -33,19 +44,53 @@ Internet ──443──▶ Nginx (host)
 |---|---|---|
 | CPU / RAM | 2 vCPU / 2 GB | 2 vCPU / 4 GB |
 | Disk | 40 GB SSD | 80 GB SSD (foto + backup 30 hari) |
-| OS | Ubuntu 22.04 / 24.04 LTS | |
+| OS | Ubuntu 22.04 / 24.04 LTS, atau keluarga RHEL 8/9 (Rocky, AlmaLinux, CentOS Stream) | |
 | Lokasi | Jakarta (data pribadi penghuni tetap di Indonesia) | |
 
 Build image frontend butuh RAM cukup besar. Di VPS 2 GB, aktifkan swap 2 GB dulu (langkah 3).
 
 ## 3. Siapkan server (sekali)
 
-Jalankan sebagai user dengan `sudo`:
+Cek dulu apa yang sudah ada. Jalankan dan simpan hasilnya:
+
+```bash
+cat /etc/os-release | head -3                 # distro
+nginx -v; certbot --version                   # Nginx & certbot yang sudah terpasang
+docker --version; docker compose version      # Docker yang sudah terpasang
+sudo ss -ltnp | grep -E ':(80|443|3[0-9]{3}|4[0-9]{3}|8[0-9]{3}|5432) '   # port yang sudah dipakai
+swapon --show; free -h; df -h /
+getenforce 2>/dev/null                        # RHEL: status SELinux
+```
+
+### 3a. Server yang sudah menjalankan aplikasi lain
+
+Ikuti bagian ini bila server sudah melayani situs lain (mis. Nginx + certbot untuk domain lain). **Jangan** menjalankan perintah 3b yang mengubah firewall, upgrade semua paket, atau membuat swap tanpa memeriksa dulu.
+
+| Hal | Yang dilakukan |
+|---|---|
+| Nginx & certbot | Pakai yang sudah ada. Pastikan plugin nginx certbot terpasang: `certbot plugins` menampilkan `nginx` (RHEL: paket `python3-certbot-nginx` dari EPEL; Ubuntu: `python3-certbot-nginx`). |
+| Firewall | Port 80/443 biasanya sudah terbuka untuk situs lain; tidak perlu diubah. Cek: `sudo firewall-cmd --list-services` (RHEL) atau `sudo ufw status` (Ubuntu). |
+| Port | Tidak perlu dipilih manual: `init-env.sh` (langkah 5) melewati port yang sudah dipakai. |
+| Docker | Bila belum ada, pasang Docker Engine + Compose plugin (perintah di bawah). Di RHEL, `podman` bawaan bisa bentrok dengan paket Docker: **pastikan dulu aplikasi lain tidak memakai podman** sebelum menghapusnya. |
+| SELinux (RHEL) | Nginx perlu izin meneruskan request ke port lokal. Biasanya sudah aktif bila situs lain memakai `proxy_pass`: `getsebool httpd_can_network_connect` harus `on`. Bila `off`: `sudo setsebool -P httpd_can_network_connect 1`. |
+| Swap | Hanya bila RAM < 4 GB **dan** `swapon --show` kosong (lihat 3b). |
+
+Docker di keluarga RHEL (Rocky/Alma/CentOS):
+
+```bash
+sudo dnf -y install dnf-plugins-core
+sudo dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"    # keluar lalu masuk SSH lagi
+```
+
+### 3b. Server baru (kosong), Ubuntu
 
 ```bash
 # Paket dasar, firewall, swap
 sudo apt update && sudo apt -y upgrade
-sudo apt -y install nginx certbot git ufw
+sudo apt -y install nginx certbot python3-certbot-nginx git ufw
 sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
@@ -60,11 +105,28 @@ sudo timedatectl set-timezone Asia/Jakarta
 
 Keamanan SSH yang disarankan: masuk dengan SSH key, lalu di `/etc/ssh/sshd_config` set `PasswordAuthentication no` dan `PermitRootLogin no`, kemudian `sudo systemctl restart ssh`. Pertimbangkan `sudo apt install fail2ban unattended-upgrades`.
 
-> **Docker dan ufw.** Docker menulis aturan iptables sendiri dan bisa melewati ufw untuk port yang di-*publish*. Karena itu semua port di `docker-compose.yml` sengaja diikat ke `127.0.0.1`. Jangan ubah menjadi `0.0.0.0` atau `"3000:3000"`.
+> **Docker dan firewall.** Docker menulis aturan iptables sendiri dan bisa melewati ufw/firewalld untuk port yang di-*publish*. Karena itu semua port di `docker-compose.yml` sengaja diikat ke `127.0.0.1`. Jangan ubah menjadi `0.0.0.0` atau `"3000:3000"`.
 
 ## 4. DNS
 
-Buat tiga A record ke IP VPS: `app`, `api`, `files` (mis. `app.domainanda.id`). Tunggu sampai `ping app.domainanda.id` menjawab IP VPS sebelum mengambil sertifikat.
+Buat A record ke IP publik server. Tiga susunan yang didukung:
+
+| Susunan | A record | Aplikasi | API | Storage | Cookie sesi |
+|---|---|---|---|---|---|
+| **Satu nama host** (disarankan untuk domain bersama) | 1: `antasena.infidata.co.id` | `https://antasena.infidata.co.id` | `…/api` | `…/antasena-files` | hanya host itu |
+| Domain sendiri | 3 | `app.kostanda.id` | `api.kostanda.id` | `files.kostanda.id` | `.kostanda.id` |
+| Tiga nama di domain bersama | 3 | `antasena.infidata.co.id` | `api.antasena.infidata.co.id` | `files.antasena.infidata.co.id` | `.antasena.infidata.co.id` |
+
+Keamanan susunan satu nama setara atau lebih baik:
+
+- Cookie login *host-only* (`COOKIE_DOMAIN` kosong): tidak terkirim ke subdomain mana pun, termasuk aplikasi lain di domain yang sama.
+- Tidak ada CORS: API dan storage hanya dipakai dari asal yang sama.
+- File unggahan disajikan dari host aplikasi, jadi Nginx menambahkan `Content-Security-Policy: sandbox` dan `nosniff` pada setiap respons storage (kecuali PDF, agar penampil PDF browser tetap jalan). File yang menyamar pun tidak bisa menjalankan script di asal aplikasi. Ini lapisan tambahan: API sudah menolak tipe selain gambar/video/PDF, memeriksa isi file (magic bytes), dan mengunci `Content-Type` di presigned URL.
+
+- **Jangan pakai garis bawah (`_`)** di nama host, mis. `antasena_api`: tidak sah untuk nama host dan ditolak Let's Encrypt. Pakai subdomain atau tanda hubung.
+- **Bila domainnya dipakai bersama aplikasi lain**, jadikan API dan storage subdomain dari host aplikasi (baris kedua). Cookie login berlaku untuk induk bersama host aplikasi dan API. Dengan nama setingkat (`antasena.` dan `antasena-api.`), induknya menjadi `.infidata.co.id`, sehingga token login Antasena ikut terkirim ke semua subdomain lain, termasuk aplikasi lain di domain itu.
+
+Tunggu sampai semua nama menjawab IP server (`dig +short antasena.infidata.co.id` atau `ping`) sebelum mengambil sertifikat.
 
 ## 5. Ambil kode & isi konfigurasi
 
@@ -72,12 +134,17 @@ Buat tiga A record ke IP VPS: `app`, `api`, `files` (mis. `app.domainanda.id`). 
 sudo mkdir -p /opt/antasenakost && sudo chown "$USER" /opt/antasenakost
 git clone -b main https://github.com/<akun>/antasenakost.git /opt/antasenakost
 cd /opt/antasenakost/deploy/vps
-./init-env.sh domainanda.id      # ganti dengan domain induk Anda
+./init-env.sh --satu-host antasena.infidata.co.id   # satu nama host
+# atau susunan app./api./files.<domain>:
+./init-env.sh kostanda.id
+# atau tiga nama host sendiri (aplikasi, API, storage):
+./init-env.sh antasena.infidata.co.id api.antasena.infidata.co.id files.antasena.infidata.co.id
 ```
 
 `init-env.sh` membuat `.env` dan `.env.api` dari template, lalu mengisi otomatis:
 
-- domain `app.`, `api.`, `files.`, dan `COOKIE_DOMAIN`;
+- nama host (`APP_DOMAIN`, `API_DOMAIN`, `FILES_DOMAIN`; pada satu nama host ketiganya sama) dan `COOKIE_DOMAIN` (kosong pada satu nama host; selain itu induk bersama host aplikasi & API). Nama ber-`_` ditolak;
+- port lokal yang belum dipakai (`WEB_PORT`, `API_PORT`, `STORAGE_PORT`);
 - semua password dan kunci acak (`POSTGRES_PASSWORD`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `JWT_SECRET`, `PII_ENCRYPTION_KEY`, `PII_HASH_KEY`);
 - pasangan kunci VAPID (lewat Docker);
 - akun Gmail pengirim: ditanyakan di terminal, App Password tidak tampil saat diketik.
@@ -88,7 +155,7 @@ Rincian bila ingin mengisi manual. Isi `.env`:
 
 | Variabel | Cara mengisi |
 |---|---|
-| `APP_DOMAIN`, `API_DOMAIN`, `FILES_DOMAIN` | Domain dari langkah 4 (tanpa `https://`) |
+| `APP_DOMAIN`, `API_DOMAIN`, `FILES_DOMAIN` | Domain dari langkah 4 (tanpa `https://`). Satu nama host: ketiganya diisi nama yang sama. |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` |
 | `S3_ACCESS_KEY` | `openssl rand -hex 12` |
 | `S3_SECRET_KEY` | `openssl rand -hex 24` |
@@ -99,7 +166,7 @@ Isi `.env.api`:
 
 | Variabel | Cara mengisi |
 |---|---|
-| `COOKIE_DOMAIN` | Domain induk diawali titik, mis. `.domainanda.id`. **Wajib**, agar sesi dari `api.` terbaca di `app.`. |
+| `COOKIE_DOMAIN` | Satu nama host: **kosongkan**. Tiga nama host: domain induk diawali titik, mis. `.domainanda.id` (wajib, agar sesi dari `api.` terbaca di `app.`). |
 | `PII_ENCRYPTION_KEY`, `PII_HASH_KEY` | `openssl rand -base64 32`, dua kali (nilainya harus berbeda) |
 | `SMTP_*` | Akun email pengirim. Gmail: aktifkan verifikasi 2 langkah, buat *App Password*, isi `SMTP_USER`/`SMTP_PASS`. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `docker run --rm node:20-alpine npx -y web-push generate-vapid-keys` |
@@ -108,26 +175,29 @@ Isi `.env.api`:
 
 ## 6. Sertifikat HTTPS & Nginx
 
+Tidak menghentikan Nginx dan tidak mengubah konfigurasi situs lain. Dari folder `deploy/vps`:
+
 ```bash
-# 1. Ambil satu sertifikat untuk ketiga domain (Nginx dihentikan sebentar agar port 80 bebas).
-#    Hook membuat perpanjangan otomatis (certbot.timer) ikut menghentikan & menyalakan Nginx.
-sudo certbot certonly --standalone \
-  -d app.domainanda.id -d api.domainanda.id -d files.domainanda.id \
-  --pre-hook 'systemctl stop nginx' --post-hook 'systemctl start nginx' \
+# 1. Sertifikat Let's Encrypt untuk nama host di .env (plugin nginx: hanya reload, tanpa downtime).
+#    Satu nama host cukup satu -d. Perpanjangan otomatis memakai cara yang sama.
+eval "$(grep -E '^(APP|API|FILES)_DOMAIN=' .env)"
+sudo certbot certonly --nginx --cert-name "$APP_DOMAIN" \
+  $(printf -- '-d %s\n' "$APP_DOMAIN" "$API_DOMAIN" "$FILES_DOMAIN" | sort -u) \
   -m email-admin@domainanda.id --agree-tos -n
 
-# 2. Pasang konfigurasi dengan domain Anda
-APP=app.domainanda.id API=api.domainanda.id FILES=files.domainanda.id
-sed -e "s/app.domainanda.id/$APP/g; s/api.domainanda.id/$API/g; s/files.domainanda.id/$FILES/g" \
-  nginx/antasena.conf | sudo tee /etc/nginx/conf.d/antasena.conf >/dev/null
-sudo rm -f /etc/nginx/sites-enabled/default
-sudo nginx -t && sudo systemctl reload nginx
+# 2. Buat konfigurasi dari .env (domain & port), pasang, uji. Bila uji gagal, file langsung
+#    dihapus lagi agar Nginx tidak tertinggal dengan konfigurasi rusak.
+./nginx-conf.sh | sudo tee /etc/nginx/conf.d/antasena.conf >/dev/null
+if sudo nginx -t; then sudo systemctl reload nginx; else sudo rm -f /etc/nginx/conf.d/antasena.conf; echo "GAGAL: konfigurasi dibatalkan"; fi
 
-# 3. Uji perpanjangan
+# 3. Uji perpanjangan (mencakup semua sertifikat di server, tidak mengubah apa pun)
 sudo certbot renew --dry-run
 ```
 
-Nama folder sertifikat mengikuti domain pertama (`-d app...`). Bila berbeda, sesuaikan baris `ssl_certificate` di `/etc/nginx/conf.d/antasena.conf`.
+- `nginx-conf.sh` memilih template sendiri: `nginx/antasena-satu-host.conf` bila ketiga domain sama, `nginx/antasena.conf` bila berbeda.
+- Konfigurasi Antasena hanya berisi blok `server` untuk domainnya sendiri. Tidak ada pengaturan global, `listen` tanpa opsi tambahan (`http2`, `default_server`), dan site `default` tidak disentuh, sehingga situs lain di server yang sama tidak berubah.
+- Bila port di `.env` diubah, buat ulang konfigurasinya dengan perintah langkah 2.
+- Log Nginx Antasena terpisah: `/var/log/nginx/antasena_*.log`.
 
 ## 7. Build, migrasi, jalankan
 
@@ -185,10 +255,11 @@ docker compose start storage
 
 | Cek | Hasil yang diharapkan |
 |---|---|
-| `curl -I https://api.domainanda.id/api/v1/health` | `200` |
-| `curl -sI https://app.domainanda.id/login \| grep -i content-security` | Header CSP memuat `https://files.domainanda.id` |
-| `curl -s -o /dev/null -w '%{http_code}' https://files.domainanda.id/antasena-files/` | `403` (bucket privat) |
-| Dari luar VPS: `nc -zv <IP-VPS> 5432 3000 4000 8333` | Semua **ditolak/timeout** |
+| `curl -I https://API_DOMAIN/api/v1/health` | `200` |
+| `curl -sI https://APP_DOMAIN/login \| grep -i content-security` | Header CSP memuat `https://FILES_DOMAIN` |
+| `curl -s -o /dev/null -w '%{http_code}' https://FILES_DOMAIN/antasena-files/` | `403` (bucket privat) |
+| Dari luar VPS: `nc -zv <IP-VPS> 5432 <WEB_PORT> <API_PORT> <STORAGE_PORT>` (lihat `.env`) | Semua **ditolak/timeout** |
+| Situs lain di server yang sama | Tetap terbuka normal |
 | Masuk sebagai Super Admin, tambah properti & unggah foto kamar | Foto tampil (CORS & storage benar) |
 | Lupa password dengan email Anda | Email reset diterima |
 | Halaman `/kost` tanpa login | Katalog & foto tampil |
@@ -212,9 +283,11 @@ Rollback: kembalikan `TAG` ke versi sebelumnya lalu `docker compose up -d`. Migr
 
 | Gejala | Penyebab |
 |---|---|
-| Login berhasil tapi langsung kembali ke halaman masuk | `COOKIE_DOMAIN` kosong/salah, atau `JWT_SECRET` API dan web berbeda (keduanya dari `.env`). |
+| Login berhasil tapi langsung kembali ke halaman masuk | `COOKIE_DOMAIN` salah (satu nama host: harus kosong; tiga nama: induk bersama, mis. `.domainanda.id`), atau `JWT_SECRET` API dan web berbeda (keduanya dari `.env`). |
 | Foto tidak tampil / unggah gagal, console menyebut *Content Security Policy* | `FILES_DOMAIN` berubah setelah build. Build ulang `web`. |
 | Unggah gagal dengan error CORS | Origin di `map $http_origin` pada konfigurasi Nginx tidak sama persis dengan `https://APP_DOMAIN`. |
 | Konfirmasi unggah `409 FILE_NOT_UPLOADED` | Bucket belum dibuat (langkah 7) atau API tidak bisa menjangkau `files.` (cek `docker compose logs api`). |
 | Semua orang terkena batas login bersamaan | Header `X-Forwarded-For` tidak diteruskan Nginx; pastikan memakai `nginx/antasena.conf`. |
 | `docker compose build` mati di tengah (*killed*) | RAM kurang; aktifkan swap (langkah 3). |
+| `docker compose up` gagal: *port is already allocated* | Port di `.env` dipakai aplikasi lain. Ganti `WEB_PORT`/`API_PORT`/`STORAGE_PORT`, lalu `docker compose up -d` dan buat ulang konfigurasi Nginx (langkah 6.2). |
+| `502 Bad Gateway` di RHEL padahal container berjalan | SELinux memblokir Nginx: `sudo setsebool -P httpd_can_network_connect 1`. |

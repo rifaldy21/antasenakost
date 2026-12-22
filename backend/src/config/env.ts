@@ -35,6 +35,14 @@ export const envSchema = z
     PII_HASH_KEY: base64Key,
 
     S3_ENDPOINT: z.string().url().optional(),
+    /**
+     * Alamat storage dari sisi server (mis. http://storage:8333 di Docker). Opsional: bila kosong
+     * dipakai S3_ENDPOINT. URL untuk browser selalu memakai S3_ENDPOINT (alamat publik).
+     */
+    S3_INTERNAL_ENDPOINT: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().url().optional(),
+    ),
     S3_REGION: z.string().default('ap-southeast-3'),
     S3_BUCKET: z.string().min(3),
     S3_ACCESS_KEY: z.string().min(1),
