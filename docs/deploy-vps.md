@@ -187,8 +187,12 @@ sudo certbot certonly --nginx --cert-name "$APP_DOMAIN" \
 
 # 2. Buat konfigurasi dari .env (domain & port), pasang, uji. Bila uji gagal, file langsung
 #    dihapus lagi agar Nginx tidak tertinggal dengan konfigurasi rusak.
-./nginx-conf.sh | sudo tee /etc/nginx/conf.d/antasena.conf >/dev/null
-if sudo nginx -t; then sudo systemctl reload nginx; else sudo rm -f /etc/nginx/conf.d/antasena.conf; echo "GAGAL: konfigurasi dibatalkan"; fi
+#    File hanya dipasang bila skrip berhasil dan hasilnya tidak kosong.
+if bash nginx-conf.sh > /tmp/antasena.conf && [ -s /tmp/antasena.conf ]; then
+  sudo install -m 644 /tmp/antasena.conf /etc/nginx/conf.d/antasena.conf
+  if sudo nginx -t; then sudo systemctl reload nginx; else sudo rm -f /etc/nginx/conf.d/antasena.conf; echo "GAGAL: konfigurasi dibatalkan"; fi
+else echo "GAGAL: nginx-conf.sh error, tidak ada yang dipasang"; fi
+rm -f /tmp/antasena.conf
 
 # 3. Uji perpanjangan (mencakup semua sertifikat di server, tidak mengubah apa pun)
 sudo certbot renew --dry-run

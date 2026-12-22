@@ -4,7 +4,7 @@
 #   - nginx/antasena.conf bila ketiganya berbeda (app/api/files terpisah).
 # Panduan: docs/deploy-vps.md bagian 6.
 #
-#   ./nginx-conf.sh | sudo tee /etc/nginx/conf.d/antasena.conf >/dev/null
+#   bash nginx-conf.sh > /tmp/antasena.conf   (lalu pasang; perintah lengkap di panduan bagian 6)
 #   sudo nginx -t && sudo systemctl reload nginx
 set -euo pipefail
 cd "$(dirname "$0")"
