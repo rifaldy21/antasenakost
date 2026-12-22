@@ -1,5 +1,6 @@
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -16,7 +17,9 @@ import { AppException } from '../common/http/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   checkUpload,
+  contentMatches,
   FILE_PURPOSES,
+  SNIFF_BYTES,
   objectKey,
   type FilePurpose,
 } from './file-rules';
@@ -131,10 +134,45 @@ export class FilesService implements OnModuleInit {
         'FILE_REJECTED',
         'Tipe file tidak sesuai dengan yang diajukan.',
       );
+    // Isi file harus benar-benar gambar/PDF/video sesuai tipe (bukan exe/html yang diganti nama).
+    const sniff = await this.readHead(file.key);
+    if (!sniff || !contentMatches(file.contentType, sniff)) {
+      await this.s3
+        .send(new DeleteObjectCommand({ Bucket: this.bucket, Key: file.key }))
+        .catch((e: unknown) =>
+          this.logger.warn(
+            `Gagal menghapus file ditolak ${file.key}: ${String(e)}`,
+          ),
+        );
+      this.logger.warn(
+        `Unggahan ditolak: isi ${file.key} bukan ${file.contentType}`,
+      );
+      throw new AppException(
+        422,
+        'FILE_REJECTED',
+        'Isi file tidak sesuai dengan jenisnya. Unggah foto (JPG/PNG/WEBP/HEIC), PDF, atau video asli.',
+      );
+    }
     return this.prisma.file.update({
       where: { id },
       data: { uploadedAt: new Date(), size: head.ContentLength ?? file.size },
     });
+  }
+
+  /** Byte awal objek untuk pemeriksaan magic bytes. Null bila storage tidak menjawab. */
+  private async readHead(key: string): Promise<Uint8Array | null> {
+    try {
+      const res = await this.s3.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: `bytes=0-${SNIFF_BYTES - 1}`,
+        }),
+      );
+      return res.Body ? await res.Body.transformToByteArray() : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

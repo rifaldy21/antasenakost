@@ -1,5 +1,5 @@
 // Membaca sesi dari cookie yang dikirim backend (S1-01). Aman dipakai di middleware (edge) dan server component.
-import { decodeJwt, jwtVerify, type JWTPayload } from 'jose';
+import { jwtVerify, type JWTPayload } from 'jose';
 import { ROLE_OF, type ApiRole, type Perm, type SessionInfo } from './roles';
 
 export const ACCESS_COOKIE = 'at';
@@ -39,20 +39,6 @@ export async function verifyAccessToken(token: string | undefined): Promise<Sess
   if (!token || !secret) return null;
   try {
     const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), { issuer: 'antasena-api', algorithms: ['HS256'] });
-    return isClaims(payload) ? toSession(payload) : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Baca klaim tanpa verifikasi. Hanya untuk server component: request yang sama sudah lolos
- * verifikasi di middleware. Data tetap diotorisasi ulang oleh API di setiap panggilan.
- */
-export function readAccessToken(token: string | undefined): SessionInfo | null {
-  if (!token) return null;
-  try {
-    const payload = decodeJwt(token);
     return isClaims(payload) ? toSession(payload) : null;
   } catch {
     return null;

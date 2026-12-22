@@ -29,6 +29,7 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: https://api.example.invalid/api/v1
+          STORAGE_ORIGIN: https://files.example.invalid
           JWT_SECRET: ci-only-jwt-secret-not-for-production-use-000
 
   backend:

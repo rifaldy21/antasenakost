@@ -6,8 +6,8 @@ import ResponsiveTables from '@/components/ResponsiveTables';
 import { RoleProvider } from '@/components/RoleProvider';
 import { getRoleDef } from '@/lib/session';
 
-export default function TenantLayout({ children }: { children: ReactNode }) {
-  const def = getRoleDef();
+export default async function TenantLayout({ children }: { children: ReactNode }) {
+  const def = await getRoleDef();
   if (def.id !== 'tenant') redirect('/dashboard');
   return (
     <RoleProvider def={def}>

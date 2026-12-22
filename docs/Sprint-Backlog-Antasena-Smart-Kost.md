@@ -833,7 +833,7 @@ Pertanyaan berikut harus dijawab Owner **paling lambat di sprint yang tertulis**
   - Load test 50 pengguna bersamaan dengan respons p95 < 500 ms.
   - Uji restore backup berhasil.
 - Task:
-  - [ ] S8-07.1 [QA] Pemeriksaan keamanan (OWASP ZAP, uji IDOR lintas properti/tenant) _(IDOR file privat ditemukan dan diperbaiki, uji lintas properti/tenant otomatis di e2e; pemindaian OWASP ZAP di staging belum dijalankan)_
+  - [ ] S8-07.1 [QA] Pemeriksaan keamanan (OWASP ZAP, uji IDOR lintas properti/tenant) _(IDOR file privat ditemukan dan diperbaiki, uji lintas properti/tenant otomatis di e2e; audit kode 22-12-2026: Next 14.2.35, security header + CSP, rate limit global, cek magic bytes unggahan; pemindaian OWASP ZAP di staging belum dijalankan)_
   - [x] S8-07.2 [DevOps] Load test (k6) dan optimasi query/indeks _(lokal: 50 VU × 30 detik, p95 53 ms, 0 error, lihat `docs/keamanan-kinerja.md`; ulangi skrip k6 `backend/scripts/load/k6-api.js` di staging)_
   - [x] S8-07.3 [DevOps] Latihan restore backup dan dokumentasi prosedur _(latihan di Docker lokal berhasil, prosedur di `docs/backup-restore.md`; ulangi di production setelah backup penyedia aktif)_
 

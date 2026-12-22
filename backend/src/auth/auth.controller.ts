@@ -8,6 +8,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { AuthUser } from './auth-user';
 import {
@@ -59,6 +60,9 @@ const tenantProfile = (t: TenantPrincipal) => ({
   label: t.label,
 });
 
+/** Login, OTP & reset password: maks. 20 request/menit per IP (di atas penguncian per akun). */
+const AUTH_THROTTLE = Throttle({ default: { limit: 20, ttl: 60_000 } });
+
 const refreshCookie = (req: Request) =>
   (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
 
@@ -79,6 +83,7 @@ export class AuthController {
 
   /** Login portal penghuni dengan email + password (password awal dikirim lewat email). */
   @Public()
+  @AUTH_THROTTLE
   @Post('tenant/login')
   @HttpCode(200)
   async tenantLogin(
@@ -94,6 +99,7 @@ export class AuthController {
 
   /** Lupa password (pengelola & penghuni): tautan reset dikirim ke email bila terdaftar. */
   @Public()
+  @AUTH_THROTTLE
   @Post('password/forgot')
   @HttpCode(200)
   forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
@@ -102,6 +108,7 @@ export class AuthController {
 
   /** S7-01: kirim kode OTP ke WhatsApp penghuni (tidak dipakai di UI saat ini). */
   @Public()
+  @AUTH_THROTTLE
   @Post('otp/request')
   @HttpCode(200)
   requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
@@ -109,6 +116,7 @@ export class AuthController {
   }
 
   @Public()
+  @AUTH_THROTTLE
   @Post('otp/verify')
   @HttpCode(200)
   async verifyOtp(
@@ -119,6 +127,7 @@ export class AuthController {
   }
 
   @Public()
+  @AUTH_THROTTLE
   @Post('login')
   @HttpCode(200)
   async login(
@@ -156,6 +165,7 @@ export class AuthController {
   }
 
   @Public()
+  @AUTH_THROTTLE
   @Post('password')
   @HttpCode(200)
   setPassword(@Body() dto: SetPasswordDto, @Req() req: Request) {

@@ -1,13 +1,15 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
 import { ContractsModule } from './contracts/contracts.module';
 import { InspectionsModule } from './inspections/inspections.module';
-import { validateEnv } from './config/env';
+import { validateEnv, type Env } from './config/env';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
 import { MailModule } from './mail/mail.service';
@@ -31,6 +33,21 @@ import { UsersModule } from './users/users.module';
       validate: validateEnv,
     }),
     ScheduleModule.forRoot(),
+    // Rate limit global per IP (memori; pindahkan ke Redis bila API lebih dari satu instance).
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        throttlers: [
+          {
+            name: 'default',
+            ttl: 60_000,
+            limit: config.get('THROTTLE_PER_MIN', { infer: true }),
+          },
+        ],
+        skipIf: () => config.get('NODE_ENV', { infer: true }) === 'test',
+        errorMessage: 'Terlalu banyak permintaan. Coba lagi dalam satu menit.',
+      }),
+    }),
     PrismaModule,
     AuditModule,
     MailModule,
@@ -52,5 +69,6 @@ import { UsersModule } from './users/users.module';
     PublicModule,
   ],
   controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

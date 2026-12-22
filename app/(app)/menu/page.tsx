@@ -4,8 +4,8 @@ import { NavCount } from '@/components/Sidebar';
 
 export const metadata = { title: 'Menu' };
 
-export default function Menu() {
-  const def = getRoleDef();
+export default async function Menu() {
+  const def = await getRoleDef();
   return (
     <div className="stack">
       <div className="card row" style={{ gap: 12 }}>

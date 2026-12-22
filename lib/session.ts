@@ -1,14 +1,18 @@
 import { cookies } from 'next/headers';
-import { ACCESS_COOKIE, readAccessToken } from './auth-session';
+import { redirect } from 'next/navigation';
+import { ACCESS_COOKIE, SESSION_FLAG_COOKIE, verifyAccessToken } from './auth-session';
 import { defFromSession, type RoleDef, type RoleId } from './roles';
 
-/** Definisi peran pengguna yang login. Middleware sudah menolak request tanpa sesi valid. */
-export function getRoleDef(): RoleDef {
+/**
+ * Definisi peran pengguna yang login. Token diverifikasi ulang (tanda tangan & masa berlaku),
+ * tidak hanya mengandalkan middleware: bila middleware terlewati, token palsu tidak bisa
+ * menampilkan menu peran lain.
+ */
+export async function getRoleDef(): Promise<RoleDef> {
   const jar = cookies();
-  const session = readAccessToken(jar.get(ACCESS_COOKIE)?.value);
+  const session = await verifyAccessToken(jar.get(ACCESS_COOKIE)?.value);
   if (session) return defFromSession(session);
-  // Seharusnya tidak terjadi (middleware mengarahkan ke /login); fallback aman tanpa izin apa pun.
-  return defFromSession({ role: 'staff', name: 'Tamu', assign: [] });
+  redirect(jar.has(SESSION_FLAG_COOKIE) ? '/refresh' : '/login');
 }
 
-export const getRole = (): RoleId => getRoleDef().id;
+export const getRole = async (): Promise<RoleId> => (await getRoleDef()).id;

@@ -201,6 +201,42 @@ describe('QRIS (e2e)', () => {
     expect(receipt.getPageCount()).toBe(2);
   });
 
+  it('menolak file palsu (isi bukan gambar) dan menghapusnya dari storage', async () => {
+    // Skrip/exe yang diganti nama menjadi .png: tipe & ukuran lolos presign, isi ditolak saat konfirmasi.
+    const fake = Buffer.from('MZ\x90\x00<script>alert(1)</script>', 'latin1');
+    for (const [agent, path] of [
+      [admin, `${API}/files`],
+      [john, `${API}/portal/files`],
+    ] as const) {
+      const pre = await agent
+        .post(`${path}/presign`)
+        .send({
+          purpose: 'payment_proof',
+          fileName: 'bukti.png',
+          contentType: 'image/png',
+          size: fake.length,
+        })
+        .expect(201);
+      const { fileId, url, fields } = body<{
+        fileId: string;
+        url: string;
+        fields: Record<string, string>;
+      }>(pre).data;
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) form.append(k, v);
+      form.append('file', new Blob([fake], { type: 'image/png' }), 'bukti.png');
+      expect((await fetch(url, { method: 'POST', body: form })).ok).toBe(true);
+      const res = await agent.post(`${path}/${fileId}/confirm`).expect(422);
+      expect(JSON.stringify(res.body)).toContain('FILE_REJECTED');
+      const row = await prisma.file.findUniqueOrThrow({
+        where: { id: fileId },
+      });
+      expect(row.uploadedAt).toBeNull();
+      // Objek sudah dihapus: konfirmasi ulang = belum terunggah.
+      await agent.post(`${path}/${fileId}/confirm`).expect(409);
+    }
+  });
+
   it('QRIS dihapus → portal kembali hanya transfer', async () => {
     await admin
       .put(`${API}/properties/${bgrId}/settings`)

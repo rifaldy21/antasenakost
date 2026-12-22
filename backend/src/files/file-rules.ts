@@ -79,3 +79,57 @@ export function objectKey(
   const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
   return `${purpose}/${yyyy}/${mm}/${id}.${EXT[contentType] ?? 'bin'}`;
 }
+
+/** Byte awal yang dibaca untuk memeriksa isi file (header PDF boleh muncul di 1 KB pertama). */
+export const SNIFF_BYTES = 1024;
+
+const HEIF_BRANDS = new Set([
+  'heic',
+  'heix',
+  'heim',
+  'heis',
+  'hevc',
+  'hevx',
+  'hevm',
+  'hevs',
+  'mif1',
+  'msf1',
+  'avif',
+]);
+/** Atom QuickTime lama yang bisa muncul pertama (tanpa kotak `ftyp`). */
+const MOV_ATOMS = new Set(['moov', 'mdat', 'wide', 'free', 'skip', 'pnot']);
+
+const ascii = (b: Uint8Array, from: number, to: number) =>
+  Buffer.from(b.subarray(from, to)).toString('latin1');
+const startsWith = (b: Uint8Array, sig: number[], at = 0) =>
+  b.length >= at + sig.length && sig.every((v, i) => b[at + i] === v);
+
+/**
+ * Apakah byte awal file benar-benar sesuai tipe yang diajukan (magic bytes).
+ * Mencegah file berbahaya (exe, html, skrip) yang hanya diganti nama/tipe menjadi gambar atau PDF.
+ */
+export function contentMatches(contentType: string, head: Uint8Array): boolean {
+  const ftyp = head.length >= 12 && ascii(head, 4, 8) === 'ftyp';
+  const brand = ftyp ? ascii(head, 8, 12) : '';
+  switch (contentType) {
+    case 'image/jpeg':
+      return startsWith(head, [0xff, 0xd8, 0xff]);
+    case 'image/png':
+      return startsWith(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case 'image/webp':
+      return ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 12) === 'WEBP';
+    case 'image/heic':
+      return ftyp && HEIF_BRANDS.has(brand);
+    case 'application/pdf':
+      // Pembaca PDF menerima header di mana saja dalam 1 KB pertama.
+      return ascii(head, 0, head.length).includes('%PDF-');
+    case 'video/mp4':
+    case 'video/quicktime':
+      return (
+        (ftyp && !HEIF_BRANDS.has(brand)) ||
+        (head.length >= 8 && MOV_ATOMS.has(ascii(head, 4, 8)))
+      );
+    default:
+      return false;
+  }
+}

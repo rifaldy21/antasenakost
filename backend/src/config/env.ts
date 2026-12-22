@@ -51,6 +51,11 @@ export const envSchema = z
     /** Kosongkan di lokal. Produksi: ".antasena.id" agar cookie terbaca app. dan api. */
     COOKIE_DOMAIN: z.string().optional(),
     LOGIN_MAX_FAILURES: z.coerce.number().int().positive().default(5),
+    /**
+     * Batas request per IP per menit untuk semua endpoint (anti-flood / brute force).
+     * Endpoint login & reset password dibatasi lebih ketat (lihat AUTH_THROTTLE). Nonaktif saat NODE_ENV=test.
+     */
+    THROTTLE_PER_MIN: z.coerce.number().int().positive().default(600),
 
     /** URL frontend, untuk tautan di email undangan/reset password. */
     APP_URL: z.string().url().default('http://localhost:3000'),

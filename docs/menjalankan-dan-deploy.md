@@ -184,10 +184,11 @@ docker run -d --name antasena-api --restart unless-stopped \
 - Zona waktu container `Asia/Jakarta`; jadwal job mengikuti WIB.
 
 ### B5. Build & jalankan frontend
-`NEXT_PUBLIC_API_URL` ditanam ke kode saat build, jadi wajib diberikan di tahap build. `JWT_SECRET` dibaca saat berjalan.
+`NEXT_PUBLIC_API_URL` dan `STORAGE_ORIGIN` ditanam saat build, jadi wajib diberikan di tahap build. `STORAGE_ORIGIN` adalah asal object storage (bagian awal presigned URL) yang diizinkan Content-Security-Policy; tanpanya foto dan unggahan diblokir browser. `JWT_SECRET` dibaca saat berjalan.
 
 ```bash
 docker build --build-arg NEXT_PUBLIC_API_URL=https://api.antasena.id/api/v1 \
+  --build-arg STORAGE_ORIGIN=https://files.antasena.id \
   -t antasena-web:1.2.0 .
 
 docker run -d --name antasena-web --restart unless-stopped \
@@ -196,7 +197,7 @@ docker run -d --name antasena-web --restart unless-stopped \
 
 Mengganti URL API berarti build ulang image frontend.
 
-**Alternatif Vercel:** impor repository, isi `NEXT_PUBLIC_API_URL` dan `JWT_SECRET` di *Environment Variables*, lalu deploy. Backend tetap di server sendiri. Pastikan domain frontend tercantum di `CORS_ORIGINS` dan CORS bucket, dan berada di bawah `COOKIE_DOMAIN` (mis. `app.antasena.id`, bukan `*.vercel.app`).
+**Alternatif Vercel:** impor repository, isi `NEXT_PUBLIC_API_URL`, `STORAGE_ORIGIN`, dan `JWT_SECRET` di *Environment Variables*, lalu deploy. Backend tetap di server sendiri. Pastikan domain frontend tercantum di `CORS_ORIGINS` dan CORS bucket, dan berada di bawah `COOKIE_DOMAIN` (mis. `app.antasena.id`, bukan `*.vercel.app`).
 
 ### B6. Reverse proxy & HTTPS
 Contoh Caddy (sertifikat HTTPS otomatis):
