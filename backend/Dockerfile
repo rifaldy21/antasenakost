@@ -5,6 +5,9 @@ FROM node:20-alpine AS build
 WORKDIR /app
 # python3/make/g++: argon2 dikompilasi dari source (prebuild musl-nya crash di Alpine terbaru).
 RUN apk add --no-cache openssl python3 make g++
+# Header Node sudah ada di image (/usr/local/include/node): node-gyp tidak perlu mengunduhnya dari
+# unofficial-builds.nodejs.org (sering timeout dari jaringan server).
+ENV npm_config_nodedir=/usr/local
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci
