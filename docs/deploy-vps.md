@@ -7,6 +7,7 @@ File yang dipakai ada di folder [`deploy/vps/`](../deploy/vps/):
 | File | Isi |
 |---|---|
 | `docker-compose.yml` | PostgreSQL 16, SeaweedFS (S3), API, frontend, dan tugas migrasi |
+| `init-env.sh` | Membuat `.env` & `.env.api` dan mengisi domain, kunci acak, VAPID, serta SMTP |
 | `.env.example` → `.env` | Domain, password database, kredensial storage, `JWT_SECRET` |
 | `.env.api.example` → `.env.api` | Pengaturan API lainnya (kunci NIK, SMTP, VAPID, batas login) |
 | `nginx/antasena.conf` | Reverse proxy HTTPS untuk tiga domain |
@@ -71,11 +72,19 @@ Buat tiga A record ke IP VPS: `app`, `api`, `files` (mis. `app.domainanda.id`). 
 sudo mkdir -p /opt/antasenakost && sudo chown "$USER" /opt/antasenakost
 git clone -b main https://github.com/<akun>/antasenakost.git /opt/antasenakost
 cd /opt/antasenakost/deploy/vps
-cp .env.example .env && cp .env.api.example .env.api
-chmod 600 .env .env.api
+./init-env.sh domainanda.id      # ganti dengan domain induk Anda
 ```
 
-Isi `.env`:
+`init-env.sh` membuat `.env` dan `.env.api` dari template, lalu mengisi otomatis:
+
+- domain `app.`, `api.`, `files.`, dan `COOKIE_DOMAIN`;
+- semua password dan kunci acak (`POSTGRES_PASSWORD`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `JWT_SECRET`, `PII_ENCRYPTION_KEY`, `PII_HASH_KEY`);
+- pasangan kunci VAPID (lewat Docker);
+- akun Gmail pengirim: ditanyakan di terminal, App Password tidak tampil saat diketik.
+
+Nilai yang sudah terisi **tidak pernah ditimpa**, jadi skrip aman dijalankan ulang (mis. untuk melengkapi SMTP yang dilewati). Kedua file hanya bisa dibaca pemiliknya (`chmod 600`).
+
+Rincian bila ingin mengisi manual. Isi `.env`:
 
 | Variabel | Cara mengisi |
 |---|---|

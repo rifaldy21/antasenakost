@@ -1,0 +1,2 @@
+# Skrip shell dijalankan di Linux: selalu akhir baris LF.
+*.sh text eol=lf
