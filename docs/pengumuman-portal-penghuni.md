@@ -16,13 +16,13 @@ Bahan untuk pengelola. Bagian 1 dikirim ke grup WhatsApp penghuni atau per pengh
 > ✅ Lihat kontrak dan ajukan perpanjangan
 >
 > Cara masuk:
-> 1. Buka **[app.antasena.id]**
-> 2. Pilih **Penghuni**, masukkan nomor WhatsApp yang terdaftar di kontrak
-> 3. Masukkan 6 angka kode yang dikirim ke WhatsApp ini
+> 1. Buka **[app.antasena.id]**, lalu klik **Masuk**
+> 2. Masukkan email dan password yang kami kirim ke email Anda
+> 3. Lupa password? Klik **Lupa password?** di halaman masuk
 >
 > Agar lebih praktis, pasang portal di layar utama HP (panduan terlampir). Pemberitahuan tagihan dan status laporan tetap dikirim lewat WhatsApp dari nomor ini.
 >
-> ⚠️ Pengelola **tidak pernah** meminta kode masuk Anda. Jangan berikan kode kepada siapa pun.
+> ⚠️ Pengelola **tidak pernah** meminta password Anda. Jangan berikan password kepada siapa pun.
 >
 > Pertanyaan? Hubungi [nama staff] di [nomor].
 

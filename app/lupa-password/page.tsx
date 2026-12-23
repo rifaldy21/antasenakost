@@ -1,13 +1,11 @@
 'use client';
 import { Suspense, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api/client';
 
 /** Lupa password (pengelola & penghuni): tautan atur ulang dikirim ke email yang terdaftar. */
 function ForgotForm() {
-  const tenant = useSearchParams().get('as') === 'penghuni';
-  const back = tenant ? '/login?as=penghuni' : '/login';
+  const back = '/login';
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState('');
   const [error, setError] = useState('');

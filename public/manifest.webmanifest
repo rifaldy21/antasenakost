@@ -2,7 +2,7 @@
   "name": "Antasena Tropical — Smart Kost",
   "short_name": "Antasena",
   "description": "Sistem pengelolaan kost Antasena Tropical",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

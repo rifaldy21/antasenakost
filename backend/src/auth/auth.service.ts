@@ -97,7 +97,34 @@ export class AuthService {
     };
   }
 
-  async login(email: string, password: string, ip: string): Promise<Session> {
+  /**
+   * Satu form login untuk pengelola dan penghuni. Akun pengelola diperiksa dulu; bila email
+   * tidak punya akun pengelola berpassword tetapi terdaftar sebagai penghuni, login sebagai penghuni.
+   */
+  async login(
+    email: string,
+    password: string,
+    ip: string,
+  ): Promise<Session | TenantSession> {
+    const staff = await this.prisma.user.findUnique({
+      where: { email },
+      select: { passwordHash: true },
+    });
+    if (!staff?.passwordHash) {
+      const tenant = await this.prisma.tenant.findUnique({
+        where: { email },
+        select: { id: true },
+      });
+      if (tenant) return this.tenantLogin(email, password, ip);
+    }
+    return this.staffLogin(email, password, ip);
+  }
+
+  async staffLogin(
+    email: string,
+    password: string,
+    ip: string,
+  ): Promise<Session> {
     const locked = this.limiter.lockedMinutes(email, ip);
     if (locked)
       throw new AppException(
@@ -219,7 +246,7 @@ export class AuthService {
         `Email    : ${email}`,
         `Password : ${password}`,
         '',
-        `Masuk di: ${this.appUrl}/login?as=penghuni`,
+        `Masuk di: ${this.appUrl}/login`,
         '',
         'Portal bisa dipakai selama kontrak sewa Anda berjalan. Demi keamanan, ganti password lewat "Lupa password?" di halaman masuk, lalu ikuti tautan yang kami kirim ke email ini.',
         '',

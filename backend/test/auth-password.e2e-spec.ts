@@ -151,6 +151,28 @@ describe('Password & akses portal (e2e)', () => {
         .expect(401);
     });
 
+    it('login gabungan /auth/login: penghuni masuk lewat form yang sama dengan pengelola', async () => {
+      const agent = request.agent(app.getHttpServer());
+      const res = await agent
+        .post('/api/v1/auth/login')
+        .send({ email: 'john@penghuni.id', password: 'demo1234' })
+        .expect(200);
+      expect(body(res).data).toMatchObject({ name: 'John', role: 'TENANT' });
+      await agent.get('/api/v1/portal/me').expect(200);
+
+      const wrong = await http()
+        .post('/api/v1/auth/login')
+        .send({ email: 'john@penghuni.id', password: 'salah1234' })
+        .expect(401);
+      expect(body(wrong).error?.code).toBe('INVALID_CREDENTIALS');
+
+      const admin = await http()
+        .post('/api/v1/auth/login')
+        .send({ email: 'admin@antasena.id', password: 'demo1234' })
+        .expect(200);
+      expect(body(admin).data).not.toMatchObject({ role: 'TENANT' });
+    });
+
     it('isi email penghuni → password awal dikirim ke email itu → bisa login', async () => {
       const dimas = await prisma.tenant.findUniqueOrThrow({
         where: { phone: '085700001182' },

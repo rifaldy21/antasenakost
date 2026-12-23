@@ -87,7 +87,7 @@ Semua akun pengelola dari seed memakai password `demo1234`.
 | Owner | `rina@antasena.id` |
 | Staff | `budi@antasena.id`, `lia@antasena.id`, `andi@antasena.id` |
 
-**Penghuni:** pilih **Penghuni** di halaman login, masukkan `081200004410` (John, kamar 101). Dengan `WA_PROVIDER=log`, kode OTP tidak dikirim lewat WhatsApp: kode tampil di log backend dan di respons `/auth/otp/request` (`devCode`).
+**Penghuni:** masuk di form yang sama dengan `john@penghuni.id` / `demo1234` (John, kamar 101). Login pengelola dan penghuni memakai satu form; API menentukan jenis akun dari email.
 
 ### A6. Perintah harian
 

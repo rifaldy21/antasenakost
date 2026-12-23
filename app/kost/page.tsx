@@ -8,7 +8,7 @@ import { QueryState } from '@/components/states';
 import Modal from '@/components/Modal';
 import { Gallery } from '@/components/room/Gallery';
 import { FacilityList, sortFacilities } from '@/components/room/facilities';
-import imgOutside from '@/assets/img-kost/Antasena_Outside.png';
+import { SlideDots, Slides, useSlide } from '@/components/KostSlides';
 
 declare global {
   namespace JSX {
@@ -292,6 +292,7 @@ function Catalog({ props }: { props: PublicProperty[] }) {
 }
 
 export default function PublicCatalog() {
+  const [slide, setSlide] = useSlide();
   const query = useQuery({
     queryKey: ['public', 'properties'],
     queryFn: () => api<PublicProperty[]>('/public/properties'),
@@ -302,13 +303,9 @@ export default function PublicCatalog() {
   return (
     <main className="pub">
       <header className="pub-hero">
-        <img
-          src={imgOutside.src}
-          alt=""
-          fetchPriority="high"
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 35%' }}
-        />
+        <Slides active={slide} />
         <div className="pub-hero-veil" aria-hidden="true" />
+        <div className="pub-hero-dots"><SlideDots active={slide} onSelect={setSlide} /></div>
         <nav className="pub-nav">
           <span className="pub-brand"><img src="/emblem.png" alt="" width={36} height={36} /> Antasena Tropical</span>
           <Link href="/login" className="btn sm pub-login">Masuk</Link>

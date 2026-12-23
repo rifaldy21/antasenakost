@@ -35,7 +35,7 @@ function SetPasswordForm() {
     return (
       <div className="stack">
         <div className="alert ok" role="status">Password berhasil disimpan. Silakan masuk dengan password baru.</div>
-        <a className="btn primary" href={done === 'tenant' ? '/login?as=penghuni' : '/login'}>Ke halaman masuk</a>
+        <a className="btn primary" href="/login">Ke halaman masuk</a>
       </div>
     );
 

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { ACCESS_COOKIE, SESSION_FLAG_COOKIE, verifyAccessToken } from '@/lib/auth-session';
 import { allowed, defFromSession } from '@/lib/roles';
 
-// /kost: katalog kamar untuk calon penghuni (tanpa login).
+// /kost: katalog kamar untuk calon penghuni (tanpa login), juga tampil di "/" bagi pengunjung yang belum masuk.
 const PUBLIC = ['/login', '/logout', '/offline', '/set-password', '/lupa-password', '/refresh', '/kost'];
 
 export async function middleware(req: NextRequest) {
@@ -13,6 +13,9 @@ export async function middleware(req: NextRequest) {
   const def = session ? defFromSession(session) : null;
 
   if (!def) {
+    // Halaman utama untuk publik = katalog kamar (URL tetap "/"). Aplikasi terpasang (PWA) tetap ke halaman masuk.
+    if (pathname === '/' && !req.cookies.has(SESSION_FLAG_COOKIE) && req.nextUrl.searchParams.get('source') !== 'pwa')
+      return NextResponse.rewrite(new URL('/kost', req.url));
     // Token akses habis tapi sesi masih ada → perbarui dulu, lalu kembali ke halaman yang sama.
     const url = new URL(req.cookies.has(SESSION_FLAG_COOKIE) ? '/refresh' : '/login', req.url);
     if (pathname !== '/') url.searchParams.set('next', pathname + search);

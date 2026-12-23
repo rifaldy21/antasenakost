@@ -104,9 +104,9 @@ Semua perubahan data tercatat: siapa, kapan, dan nilai sebelum/sesudahnya.
 Bagikan panduan singkat ini ke penghuni saat check-in.
 
 ### Masuk
-1. Buka `app.antasena.id`, pilih **Penghuni**.
-2. Masukkan nomor WhatsApp yang tercatat di kontrak, lalu **Kirim kode**.
-3. Masukkan 6 angka kode dari WhatsApp (berlaku 5 menit). Kode bisa diminta ulang maksimal 3 kali per jam.
+1. Buka `app.antasena.id`, klik **Masuk** di kanan atas halaman katalog kamar.
+2. Masukkan email dan password yang dikirim ke email Anda saat didaftarkan pengelola, lalu **Masuk**.
+3. Lupa password? Klik **Lupa password?** dan ikuti tautan yang dikirim ke email (berlaku 2 jam).
 
 Portal bisa dipakai selama kontrak aktif. Setelah check-out, akses berakhir.
 
