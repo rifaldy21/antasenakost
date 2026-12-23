@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment */
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { Prisma } from '@prisma/client';
 import { execSync } from 'node:child_process';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -826,6 +827,125 @@ describe('Properti & Kamar (e2e)', () => {
         .post(`/api/v1/room-types/${type.id}/rooms`)
         .send({ roomIds: [(await room('BGR', '107')).id] })
         .expect(403);
+    });
+  });
+
+  describe('Harga tipe diterapkan ke kamar', () => {
+    const pendingWhere: Prisma.PriceChangeWhereInput = {
+      appliedAt: null,
+      OR: [
+        { approvalId: null },
+        { approval: { status: { in: ['PENDING', 'APPROVED'] } } },
+      ],
+    };
+
+    it('kamar belum disewa langsung ikut; pernah disewa lewat persetujuan Owner; tanpa opsi tidak berubah', async () => {
+      const admin = await as('admin');
+      const fresh = await prisma.room.findFirstOrThrow({
+        where: {
+          propertyId: ids.CLD,
+          contracts: { none: {} },
+          priceChanges: { none: pendingWhere },
+        },
+        orderBy: { number: 'asc' },
+      });
+      const rented = await prisma.room.findFirstOrThrow({
+        where: {
+          propertyId: ids.CLD,
+          contracts: { some: {} },
+          priceChanges: { none: pendingWhere },
+        },
+        orderBy: { number: 'asc' },
+      });
+      const created = await admin
+        .post('/api/v1/room-types')
+        .send({
+          propertyId: ids.CLD,
+          name: 'Uji Harga',
+          defaultArea: 14,
+          defaultMonthly: 1_000_000,
+          defaultDaily: 100_000,
+        })
+        .expect(201);
+      const typeId = body(created).data.id as string;
+      await admin
+        .post(`/api/v1/room-types/${typeId}/rooms`)
+        .send({ roomIds: [fresh.id, rented.id] })
+        .expect(200);
+
+      // Tanpa applyToRooms: hanya harga default tipe yang berubah.
+      const plain = await admin
+        .patch(`/api/v1/room-types/${typeId}`)
+        .send({ defaultMonthly: 1_100_000 })
+        .expect(200);
+      expect(body(plain).data).toMatchObject({
+        defaultMonthly: 1_100_000,
+        rooms: null,
+      });
+      expect(
+        (await prisma.room.findUniqueOrThrow({ where: { id: fresh.id } }))
+          .monthlyPrice,
+      ).toBe(fresh.monthlyPrice);
+
+      // Staff tanpa property.manage/room.price → 403.
+      await (
+        await as('budi')
+      )
+        .patch(`/api/v1/room-types/${typeId}`)
+        .send({ defaultMonthly: 1_300_000, applyToRooms: true })
+        .expect(403);
+
+      const res = await admin
+        .patch(`/api/v1/room-types/${typeId}`)
+        .send({
+          defaultMonthly: 1_250_000,
+          defaultDaily: 125_000,
+          applyToRooms: true,
+        })
+        .expect(200);
+      const r = body(res).data.rooms;
+      expect(r.applied).toEqual([fresh.number]);
+      expect(r.pending).toEqual([rented.number]);
+      expect(r.approval?.number).toBeTruthy();
+      expect(
+        await prisma.room.findUniqueOrThrow({ where: { id: fresh.id } }),
+      ).toMatchObject({ monthlyPrice: 1_250_000, dailyPrice: 125_000 });
+      expect(
+        (await prisma.room.findUniqueOrThrow({ where: { id: rented.id } }))
+          .monthlyPrice,
+      ).toBe(rented.monthlyPrice);
+
+      // Diulang saat pengajuan masih menunggu: kamar itu dilewati, tidak ada pengajuan ganda.
+      const again = await admin
+        .patch(`/api/v1/room-types/${typeId}`)
+        .send({ defaultMonthly: 1_250_000, applyToRooms: true })
+        .expect(200);
+      expect(body(again).data.rooms).toMatchObject({
+        applied: [],
+        pending: [],
+        skipped: [rented.number],
+        approval: null,
+      });
+
+      // Owner menyetujui → kamar yang pernah disewa ikut harga tipe.
+      await (
+        await as('rina')
+      )
+        .post(`/api/v1/approvals/${r.approval.id}/decide`)
+        .send({ decision: 'APPROVED' })
+        .expect(200);
+      expect(
+        await prisma.room.findUniqueOrThrow({ where: { id: rented.id } }),
+      ).toMatchObject({ monthlyPrice: 1_250_000, dailyPrice: 125_000 });
+      expect(
+        await prisma.priceChange.count({
+          where: {
+            roomId: { in: [fresh.id, rented.id] },
+            reason: 'Harga tipe Uji Harga',
+            appliedAt: { not: null },
+          },
+        }),
+      ).toBe(2);
     });
   });
 

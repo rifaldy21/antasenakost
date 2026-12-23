@@ -11,6 +11,7 @@ import { PageHead } from '@/components/ui';
 import { QueryState } from '@/components/states';
 import FileUpload from '@/components/FileUpload';
 import Modal from '@/components/Modal';
+import { useRole } from '@/components/RoleProvider';
 import DeleteRoomsDialog from '@/components/room/DeleteRoomsDialog';
 import { FacilityPicker, MoneyInput, PROPERTY_FACILITIES, SettingsFields } from '@/components/property/fields';
 
@@ -256,20 +257,42 @@ function AssignRooms({ type, types, propertyId, onClose, onMsg }: { type: RoomTy
   );
 }
 
+/** Hasil penerapan harga tipe ke kamar (PATCH /room-types/:id dengan applyToRooms). */
+type TypePriceResult = { applied: string[]; pending: string[]; skipped: string[]; approval: { number: string } | null };
+
+const priceResultText = (name: string, r: TypePriceResult | null) => {
+  if (!r) return `Tipe ${name} tersimpan. Harga kamar yang sudah ada tidak berubah.`;
+  const parts = [`Tipe ${name} tersimpan.`];
+  if (r.applied.length) parts.push(`Harga ${r.applied.length} kamar diperbarui.`);
+  if (r.pending.length) parts.push(`${r.pending.length} kamar yang pernah disewa (${r.pending.join(', ')}) menunggu persetujuan Owner${r.approval ? ` (${r.approval.number})` : ''}.`);
+  if (r.skipped.length) parts.push(`Dilewati karena masih ada perubahan harga yang belum berlaku: ${r.skipped.join(', ')}.`);
+  if (!r.applied.length && !r.pending.length && !r.skipped.length) parts.push('Semua kamar tipe ini sudah memakai harga tersebut.');
+  return parts.join(' ');
+};
+
 function TypeRow({ t, color, onMsg, onAssign }: { t: RoomType; color: string; onMsg: (m: Msg) => void; onAssign: () => void }) {
   const qc = useQueryClient();
+  const { can } = useRole();
   const base: TypeForm = { name: t.name, defaultArea: t.defaultArea, defaultMonthly: t.defaultMonthly, defaultDaily: t.defaultDaily };
   const [v, setV] = useState(base);
+  const [apply, setApply] = useState(true);
   const dirty = JSON.stringify(v) !== JSON.stringify(base);
   const err = dirty ? typeError(v) : null;
+  const count = t._count?.rooms ?? 0;
+  const priceDirty = v.defaultMonthly !== base.defaultMonthly || v.defaultDaily !== base.defaultDaily;
+  const canApply = count > 0 && can('room.price');
   const done = (text: string) => {
     void qc.invalidateQueries({ queryKey: ['property', t.propertyId] });
     void qc.invalidateQueries({ queryKey: ['room-types', t.propertyId] });
+    void qc.invalidateQueries({ queryKey: ['rooms'] });
     onMsg({ text });
   };
-  const save = useMutation({ mutationFn: () => api(`/room-types/${t.id}`, { method: 'PATCH', body: { ...v, name: v.name.trim() } }), onSuccess: () => done(`Tipe ${v.name} tersimpan. Harga kamar yang sudah ada tidak berubah.`), onError: (e) => onMsg({ text: errorMessage(e), err: true }) });
+  const save = useMutation({
+    mutationFn: () => api<{ rooms: TypePriceResult | null }>(`/room-types/${t.id}`, { method: 'PATCH', body: { ...v, name: v.name.trim(), ...(canApply && apply ? { applyToRooms: true } : {}) } }),
+    onSuccess: (res) => done(priceResultText(v.name, res?.rooms ?? null)),
+    onError: (e) => onMsg({ text: errorMessage(e), err: true }),
+  });
   const del = useMutation({ mutationFn: () => api(`/room-types/${t.id}`, { method: 'DELETE' }), onSuccess: () => done(`Tipe ${t.name} dihapus.`), onError: (e) => onMsg({ text: errorMessage(e), err: true }) });
-  const count = t._count?.rooms ?? 0;
   return (
     <tr>
       <td>
@@ -280,7 +303,15 @@ function TypeRow({ t, color, onMsg, onAssign }: { t: RoomType; color: string; on
         {err && <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>{err}</div>}
       </td>
       <td><input className="cell-input" aria-label="Luas" type="number" min={4} max={200} value={v.defaultArea} onChange={(e) => setV({ ...v, defaultArea: Number(e.target.value) })} style={{ width: 80 }} /></td>
-      <td><MoneyInput label={<span className="sr-only">Harga bulanan</span>} value={v.defaultMonthly} onChange={(x) => setV({ ...v, defaultMonthly: x ?? 0 })} /></td>
+      <td>
+        <MoneyInput label={<span className="sr-only">Harga bulanan</span>} value={v.defaultMonthly} onChange={(x) => setV({ ...v, defaultMonthly: x ?? 0 })} />
+        {priceDirty && canApply && (
+          <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 6, maxWidth: 220 }}>
+            <input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} />
+            <span>Terapkan juga ke {count} kamar tipe ini (kamar yang pernah disewa lewat persetujuan Owner)</span>
+          </label>
+        )}
+      </td>
       <td><MoneyInput label={<span className="sr-only">Harga harian</span>} value={v.defaultDaily} onChange={(x) => setV({ ...v, defaultDaily: x ?? 0 })} /></td>
       <td>
         <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>

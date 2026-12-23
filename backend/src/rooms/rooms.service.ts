@@ -171,10 +171,13 @@ export class RoomsService implements OnModuleInit {
     if (!before)
       throw new AppException(404, 'NOT_FOUND', 'Tipe kamar tidak ditemukan.');
     PropertiesService.assertCan(actor, 'property.manage', before.propertyId);
-    if (dto.name && dto.name.toLowerCase() !== before.name.toLowerCase())
-      await this.assertTypeNameFree(before.propertyId, dto.name, id);
+    const { applyToRooms, ...data } = dto;
+    if (applyToRooms)
+      PropertiesService.assertCan(actor, 'room.price', before.propertyId);
+    if (data.name && data.name.toLowerCase() !== before.name.toLowerCase())
+      await this.assertTypeNameFree(before.propertyId, data.name, id);
     return this.prisma.$transaction(async (tx) => {
-      const after = await tx.roomType.update({ where: { id }, data: dto });
+      const after = await tx.roomType.update({ where: { id }, data });
       await this.audit.record(
         {
           actor,
@@ -189,8 +192,126 @@ export class RoomsService implements OnModuleInit {
         },
         tx,
       );
-      return after;
+      const rooms = applyToRooms
+        ? await this.applyTypePrice(tx, actor, after)
+        : null;
+      return { ...after, rooms };
     });
+  }
+
+  /**
+   * Terapkan harga tipe ke kamar-kamarnya. Kamar yang belum pernah disewa langsung berubah
+   * (tidak ada penghuni atau tagihan yang terdampak). Kamar yang pernah/sedang disewa mengikuti
+   * aturan perubahan harga (BR-07): satu pengajuan ke Owner untuk semua kamar itu. Owner sendiri tidak
+   * bisa mengubah tipe kamar (butuh property.manage), jadi tidak ada jalur langsung untuk kamar tersebut.
+   * Kontrak berjalan tetap memakai harga di kontraknya (BR-06).
+   */
+  private async applyTypePrice(
+    tx: Tx,
+    actor: AuthUser,
+    type: {
+      id: string;
+      name: string;
+      propertyId: string;
+      defaultMonthly: number;
+      defaultDaily: number;
+    },
+  ) {
+    const rooms = await tx.room.findMany({
+      where: { roomTypeId: type.id },
+      select: {
+        id: true,
+        number: true,
+        monthlyPrice: true,
+        dailyPrice: true,
+        _count: { select: { contracts: true } },
+        priceChanges: {
+          where: {
+            appliedAt: null,
+            OR: [
+              { approvalId: null },
+              { approval: { status: { in: ['PENDING', 'APPROVED'] } } },
+            ],
+          },
+          select: { id: true },
+          take: 1,
+        },
+      },
+      orderBy: { number: 'asc' },
+    });
+    const changed = rooms.filter(
+      (r) =>
+        r.monthlyPrice !== type.defaultMonthly ||
+        r.dailyPrice !== type.defaultDaily,
+    );
+    // Kamar dengan perubahan harga yang belum berlaku tidak ditimpa.
+    const skipped = changed.filter((r) => r.priceChanges.length);
+    const todo = changed.filter((r) => !r.priceChanges.length);
+    const direct = todo.filter((r) => r._count.contracts === 0);
+    const viaApproval = todo.filter((r) => !direct.includes(r));
+    const today = jakartaDate();
+    const reason = `Harga tipe ${type.name}`;
+    const changeRow = (
+      r: (typeof todo)[number],
+      approvalId: string | null,
+    ) => ({
+      roomId: r.id,
+      oldMonthly: r.monthlyPrice,
+      newMonthly: type.defaultMonthly,
+      oldDaily: r.dailyPrice,
+      newDaily: type.defaultDaily,
+      effectiveDate: new Date(today),
+      reason,
+      createdById: actor.id,
+      approvalId,
+    });
+
+    if (direct.length) {
+      const ids: string[] = [];
+      for (const r of direct)
+        ids.push(
+          (await tx.priceChange.create({ data: changeRow(r, null) })).id,
+        );
+      await this.applyDue(tx, undefined, ids);
+    }
+
+    let approval: { id: string; number: string } | null = null;
+    if (viaApproval.length) {
+      const property = await tx.property.findUniqueOrThrow({
+        where: { id: type.propertyId },
+        select: { name: true },
+      });
+      const numbers = viaApproval.map((r) => r.number).join(', ');
+      approval = await this.approvals.create(
+        actor,
+        {
+          type: 'PRICE_CHANGE',
+          subjectType: 'RoomType',
+          subjectId: type.id,
+          subjectLabel: `Tipe ${type.name} · ${viaApproval.length} kamar · ${property.name}`,
+          payload: {
+            roomIds: viaApproval.map((r) => r.id),
+            newMonthly: type.defaultMonthly,
+            newDaily: type.defaultDaily,
+            effectiveDate: today,
+          },
+          amount: type.defaultMonthly,
+          reason: `Samakan harga kamar ${numbers} dengan harga tipe ${type.name}: Rp ${type.defaultMonthly.toLocaleString('id-ID')}/bulan, Rp ${type.defaultDaily.toLocaleString('id-ID')}/hari.`,
+          propertyId: type.propertyId,
+        },
+        tx,
+      );
+      await tx.priceChange.createMany({
+        data: viaApproval.map((r) => changeRow(r, approval!.id)),
+      });
+    }
+
+    return {
+      applied: direct.map((r) => r.number),
+      pending: viaApproval.map((r) => r.number),
+      skipped: skipped.map((r) => r.number),
+      approval: approval ? { id: approval.id, number: approval.number } : null,
+    };
   }
 
   private async assertTypeNameFree(

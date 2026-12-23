@@ -81,7 +81,8 @@ export class UpdateRoomTypeDto {
   defaultArea?: number;
 
   @ApiPropertyOptional({
-    description: 'Hanya untuk kamar baru; harga kamar yang ada tidak berubah',
+    description:
+      'Harga default kamar baru; kamar yang ada ikut berubah hanya bila applyToRooms',
   })
   @NotNullIfPresent()
   @IsInt()
@@ -93,6 +94,15 @@ export class UpdateRoomTypeDto {
   @IsInt()
   @Min(0)
   defaultDaily?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Terapkan harga baru ke kamar tipe ini. Kamar yang belum pernah disewa langsung berubah; ' +
+      'kamar yang pernah/sedang disewa lewat persetujuan Owner. Butuh izin room.price.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  applyToRooms?: boolean;
 }
 
 /** Hapus permanen kamar yang belum pernah dipakai (mis. saat mengurangi jumlah lantai). */
