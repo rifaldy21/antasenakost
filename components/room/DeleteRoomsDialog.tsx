@@ -50,7 +50,7 @@ export default function DeleteRoomsDialog({ open, propertyId, rooms, onClose, on
           Hanya kamar yang belum pernah dipakai yang bisa dihapus. Kamar yang punya kontrak, tagihan meter, atau keluhan tetap disimpan untuk laporan; ubah statusnya menjadi Perbaikan bila tidak ingin disewakan lagi.
         </p>
         {del.error ? (
-          <div className="alert red small" role="alert" style={{ flexDirection: 'column', gap: 6 }}>
+          <div className="alert red small" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span>{errorMessage(del.error)}</span>
             {details.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }}>{details.map((d) => <li key={d}>Kamar {d}</li>)}</ul>}
           </div>

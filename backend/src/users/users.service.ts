@@ -359,7 +359,18 @@ export class UsersService {
       );
       return token;
     });
-    await this.auth.sendPasswordLink(user.email, user.name, token, purpose);
+    const mail = await this.auth.sendPasswordLink(
+      user.email,
+      user.name,
+      token,
+      purpose,
+    );
+    if (!mail.ok)
+      throw new AppException(
+        422,
+        'MAIL_FAILED',
+        `Email ke ${user.email} gagal dikirim: ${mail.error}. Periksa pengaturan SMTP di server.`,
+      );
     return { sent: true, purpose };
   }
 

@@ -79,6 +79,7 @@ export default function PengaturanKamar() {
       <QueryState query={props} empty={{ when: () => list.length === 0, title: 'Anda tidak punya izin mengatur kamar di properti mana pun' }}>
         {() => (
           <>
+            {params.get('disimpan') && <div className="alert ok small" role="status" style={{ marginBottom: 12 }}>Detail kamar {params.get('disimpan')} tersimpan dan tercatat di audit log.</div>}
             {list.length > 1 && (
               <div className="tabs" role="tablist" aria-label="Properti">
                 {list.map((p) => (

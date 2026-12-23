@@ -82,7 +82,7 @@ function InfoCard({ p }: { p: PropertyDetail }) {
         <label className="field">Kapasitas kamar<input type="number" min={1} value={f.roomCapacity} onChange={(e) => set('roomCapacity', Number(e.target.value))} /><span className="small muted" style={{ fontWeight: 400 }}>Saat ini {p.occupancy.total} kamar terdaftar.</span></label>
       </div>
       {above.length > 0 && (
-        <div className="alert red small" role="alert" style={{ flexDirection: 'column', gap: 8 }}>
+        <div className="alert red small" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <span>
             Jumlah lantai tidak bisa {f.floors} karena {floorsLabel} masih punya {above.length} kamar ({above.map((r) => r.number).join(', ')}).
             Hapus kamar tersebut dulu, atau kembalikan jumlah lantai.

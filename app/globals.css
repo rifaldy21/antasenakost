@@ -55,6 +55,7 @@ select:focus { outline: none; border-color: var(--gold); box-shadow: var(--ring)
 
 /* elements */
 .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-sm); }
+.wizard-nav { position: sticky; top: 0; z-index: 5; background: #fff; margin: -18px -18px 0; padding: 12px 18px; border-bottom: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; gap: 8px; }
 .card.soft { background: linear-gradient(180deg, #fffaf3, #fcf3e6); border-color: #eedcc0; }
 .grid { display: grid; gap: 16px; }
 .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -109,10 +110,12 @@ tr.sel td { background: var(--gold-soft); }
 .room { transition: transform .15s, box-shadow .15s; }
 .room:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 .room.sel { outline: 3px solid var(--gold); outline-offset: 1px; }
-.dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 10px; font-size: 14px; margin: 0; }
+.dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 10px; font-size: 14px; margin: 0; }
 .dl dt { color: var(--muted); }
-.dl dd { margin: 0; }
-.alert { display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px; font-size: 14px; background: #fdf6ea; border: 1px solid #f0dfc4; }
+.dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.alert { display: block; overflow-wrap: anywhere; gap: 12px; padding: 14px 16px; border-radius: 12px; font-size: 14px; background: #fdf6ea; border: 1px solid #f0dfc4; }
+.alert.row { display: flex; }
+.alert > * { min-width: 0; }
 .alert.red { background: #fef2f2; border: 1px solid #fca5a5; }
 .alert.ok { background: #e3eedd; border: 1px solid #b7d3ae; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -120,7 +123,7 @@ tr.sel td { background: var(--gold-soft); }
 .steps li.done { background: var(--gold-soft); color: var(--wood-dark); border-color: #eedcc0; }
 .steps li.on { background: var(--grad-gold); color: #fff; border-color: transparent; box-shadow: 0 8px 18px -10px rgba(146, 92, 55, .9); }
 .sum { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: 14px; }
-.sum > * { min-width: 0; overflow-wrap: break-word; }
+.sum > * { min-width: 0; overflow-wrap: anywhere; }
 .sum .total { font-weight: 700; border-top: 1px solid var(--line-2); padding-top: 8px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: #3a2618; color: #fff; padding: 12px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); z-index: 50; }
 .install { display: flex; gap: 10px; align-items: center; justify-content: space-between; background: linear-gradient(90deg, #fbf0de, #fdf7ee); border: 1px solid #eedcc0; border-radius: 12px; padding: 10px 14px; font-size: 13px; }
@@ -431,7 +434,6 @@ tr.sel td { background: var(--gold-soft); }
   .tabs::-webkit-scrollbar { display: none; }
   .tabs > * { flex: none; }
   .dl { grid-template-columns: 104px minmax(0, 1fr); font-size: 13px; }
-  .dl dd { overflow-wrap: break-word; }
   .alert { padding: 11px 12px; font-size: 13px; }
   .install { font-size: 12px; padding: 8px 10px; }
   .room-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -466,6 +468,8 @@ tr.sel td { background: var(--gold-soft); }
 /* Metode pembayaran penghuni: transfer bank / QRIS */
 .pay-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pay-method { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line-2); background: #fff; color: var(--ink); cursor: pointer; font: inherit; transition: border-color .18s, box-shadow .18s; }
+.pay-method { min-width: 0; }
+.pay-method > * { max-width: 100%; overflow-wrap: anywhere; }
 .pay-method.on { border-color: var(--gold); box-shadow: var(--ring); background: var(--sand); }
 .pay-method:disabled { opacity: .55; cursor: not-allowed; }
 .pay-method:focus-visible { outline: none; box-shadow: var(--ring); }

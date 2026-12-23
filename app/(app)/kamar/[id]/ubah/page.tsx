@@ -47,7 +47,6 @@ function RoomForm({ room, propertyName, code, canDelete }: { room: RoomDetail; p
   const [fac, setFac] = useState(room.facilities);
   const [photos, setPhotos] = useState(room.photoIds);
   const [uploaded, setUploaded] = useState<string[]>([]);
-  const [uploadKey, setUploadKey] = useState(0);
   const [msg, setMsg] = useState<Msg>(null);
 
   const allPhotos = [...new Set([...photos, ...uploaded])];
@@ -64,12 +63,9 @@ function RoomForm({ room, propertyName, code, canDelete }: { room: RoomDetail; p
         body: { roomTypeId: typeId, area, meterType: meter, meterNo: meter === 'INCLUDED' || !meterNo ? null : meterNo, facilities: fac, photoIds: allPhotos },
       }),
     onSuccess: () => {
-      setPhotos(allPhotos);
-      setUploaded([]);
-      setUploadKey((k) => k + 1);
       void qc.invalidateQueries({ queryKey: ['rooms', room.propertyId] });
       void qc.invalidateQueries({ queryKey: ['room', room.id] });
-      setMsg({ text: `Detail kamar ${room.number} tersimpan dan tercatat di audit log.` });
+      router.push(`/kamar/atur?p=${code}&disimpan=${encodeURIComponent(room.number)}`);
     },
     onError: (e) => setMsg({ text: errorMessage(e), err: true }),
   });
@@ -100,7 +96,7 @@ function RoomForm({ room, propertyName, code, canDelete }: { room: RoomDetail; p
               ))}
             </div>
           ) : <div className="small muted">Belum ada foto tersimpan.</div>}
-          <FileUpload key={uploadKey} label={`Tambah foto (${allPhotos.length}/${MAX_PHOTOS})`} purpose="room_photo" multiple onChange={touch(setUploaded)} />
+          <FileUpload label={`Tambah foto (${allPhotos.length}/${MAX_PHOTOS})`} purpose="room_photo" multiple onChange={touch(setUploaded)} />
         </div>
 
         <div className="card stack">

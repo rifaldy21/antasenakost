@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '@/lib/api/client';
@@ -150,11 +150,38 @@ interface Terms {
   lateFeePerDay: number | null;
 }
 
+/** Draft booking (langkah 1–3, sebelum kontrak dibuat) disimpan di browser per pengguna. */
+interface Draft {
+  v: 1;
+  savedAt: string;
+  step: number;
+  propId: string;
+  roomId?: string;
+  roomNumber?: string;
+  tenant: PickedTenant | null;
+  terms: Terms;
+  note: string;
+}
+const draftKey = (uid: string) => `booking-draft:${uid}`;
+function readDraft(uid: string): Draft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(uid)) ?? 'null') as Draft | null;
+    return d?.v === 1 ? d : null;
+  } catch {
+    return null;
+  }
+}
+const writeDraft = (uid: string, d: Draft) => { try { localStorage.setItem(draftKey(uid), JSON.stringify(d)); } catch { /* storage penuh/diblokir */ } };
+const clearDraft = (uid: string) => { try { localStorage.removeItem(draftKey(uid)); } catch { /* abaikan */ } };
+const savedAtLabel = (iso: string) => new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
 function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: PropertySummary[]; options: { id: string; name: string }[]; sel: string; propertyId?: string; initial?: string }) {
-  const { can } = useRole();
+  const { can, def } = useRole();
+  const uid = def.uid ?? def.id;
   const router = useRouter();
   const path = usePathname();
   const qc = useQueryClient();
+  const topRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(initial ? 3 : 0);
   const [contractId, setContractId] = useState<string | undefined>(initial);
   const [propId, setPropId] = useState(bookable[0].id);
@@ -167,6 +194,15 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
   const [debounced, setDebounced] = useState(terms);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState<Draft | null>(null);
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  const [restoredMsg, setRestoredMsg] = useState('');
+  const [mailWarn, setMailWarn] = useState('');
+
+  useEffect(() => {
+    if (!initial) setSaved(readDraft(uid));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
 
   useEffect(() => {
     if (!bookable.some((p) => p.id === propId)) setPropId(bookable[0].id);
@@ -189,6 +225,76 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
   const prop = bookable.find((p) => p.id === propId)!;
   const tenants = useTenants({ q: tq.trim() || undefined, pageSize: 6 });
   const createProps = bookable.filter((p) => can('tenant.create', p.code)).map((p) => ({ id: p.id, name: p.name }));
+
+  // Booking yang sedang diisi (belum jadi kontrak) dianggap draft.
+  const dirty = step < 3 && (!!roomId || !!tenant);
+  const draft = useCallback((): Draft => ({ v: 1, savedAt: new Date().toISOString(), step, propId, roomId, roomNumber: room?.number, tenant, terms, note }), [step, propId, roomId, room?.number, tenant, terms, note]);
+  useEffect(() => {
+    if (dirty) writeDraft(uid, draft());
+  }, [dirty, draft, uid]);
+
+  // Klik menu/tautan lain saat draft terisi → konfirmasi dulu.
+  useEffect(() => {
+    if (!dirty) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaveTo(url.pathname + url.search + url.hash);
+    };
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [dirty]);
+
+  const leave = (keep: boolean) => {
+    if (!leaveTo) return;
+    if (keep) writeDraft(uid, draft());
+    else clearDraft(uid);
+    const to = leaveTo;
+    setLeaveTo(null);
+    if (to === '/logout') window.location.href = to;
+    else router.push(to);
+  };
+
+  const restore = (d: Draft) => {
+    if (bookable.some((x) => x.id === d.propId)) setPropId(d.propId);
+    setRoomId(d.roomId);
+    setTenant(d.tenant);
+    setTerms({ ...d.terms, startDate: d.terms.startDate < todayWib() ? todayWib() : d.terms.startDate });
+    setNote(d.note);
+    setStep(Math.min(d.step, d.tenant ? 2 : d.roomId ? 1 : 0));
+    setSaved(null);
+    setRestoredMsg(`Draft booking dilanjutkan${d.roomNumber ? ` · Kamar ${d.roomNumber}` : ''}${d.tenant ? ` · ${d.tenant.fullName}` : ''}.`);
+  };
+  const discard = () => {
+    clearDraft(uid);
+    setSaved(null);
+  };
+
+  // Kamar dari draft yang sudah tidak Available → kembali ke pilih kamar.
+  useEffect(() => {
+    if (!restoredMsg || !roomId || !rooms.data) return;
+    if (!available.some((r) => r.id === roomId)) {
+      setRoomId(undefined);
+      setStep(0);
+      setRestoredMsg('Kamar di draft sudah tidak tersedia. Silakan pilih kamar lain.');
+    }
+  }, [restoredMsg, roomId, rooms.data, available]);
+
+  // Pindah langkah → tampilkan awal formulir, tidak perlu scroll.
+  useEffect(() => {
+    const el = topRef.current;
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [step]);
 
   const body = (t: Terms) => ({
     roomId,
@@ -217,6 +323,8 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
       void qc.invalidateQueries({ queryKey: ['contracts'] });
       void qc.invalidateQueries({ queryKey: ['rooms', propId] });
       void qc.invalidateQueries({ queryKey: ['properties'] });
+      clearDraft(uid);
+      setRestoredMsg('');
       setContractId(c.id);
       setStep(3);
       router.replace(`${path}?${new URLSearchParams({ ...(sel !== 'all' ? { p: sel } : {}), k: c.id }).toString()}`);
@@ -237,6 +345,8 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
     setNote('');
     setError('');
     setTerms((t) => ({ ...t, discount: 0 }));
+    setRestoredMsg('');
+    setSaved(readDraft(uid));
     router.replace(sel !== 'all' ? `${path}?p=${sel}` : path);
   };
   const canNext = step === 0 ? !!room : step === 1 ? !!tenant : false;
@@ -252,7 +362,29 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
         {STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>{i < step ? '✓ ' : ''}{i + 1}. {s}</li>)}
       </ol>
       <section className="grid g3" style={{ alignItems: 'start' }}>
-        <div className="card span2 stack">
+        <div className="card span2 stack" ref={topRef} style={{ scrollMarginTop: 12 }}>
+          {step < 3 && (
+            <div className="row between wizard-nav">
+              <button className="btn" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Kembali</button>
+              {step === 0 && room && <span className="small" style={{ fontWeight: 600 }}>Kamar {room.number} dipilih · {rupiah(room.monthlyPrice)}/bulan</span>}
+              {step === 1 && tenant && <span className="small" style={{ fontWeight: 600 }}>Tenant: {tenant.fullName}</span>}
+              {step < 2 ? <button className="btn primary" disabled={!canNext} onClick={() => setStep((s) => s + 1)}>Lanjut</button> : <span />}
+            </div>
+          )}
+          {saved && !dirty && step < 3 && (
+            <div className="alert row between" role="status">
+              <span>
+                Ada draft booking tersimpan ({savedAtLabel(saved.savedAt)})
+                {saved.roomNumber ? ` · Kamar ${saved.roomNumber}` : ''}
+                {saved.tenant ? ` · ${saved.tenant.fullName}` : ''}.
+              </span>
+              <span className="row" style={{ gap: 6 }}>
+                <button type="button" className="btn sm primary" onClick={() => restore(saved)}>Lanjutkan draft</button>
+                <button type="button" className="btn sm" onClick={discard}>Buang</button>
+              </span>
+            </div>
+          )}
+          {restoredMsg && step < 3 && <div className="alert ok small" role="status">{restoredMsg}</div>}
           {step === 0 && (
             <>
               <div className="row between">
@@ -315,6 +447,7 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
                   <button className="btn sm" onClick={() => setTenant(null)}>Ganti</button>
                 </div>
               )}
+              {mailWarn && <div className="alert red small" role="alert">{mailWarn}</div>}
               {!tenant && !newTenant && (
                 <>
                   <label className="field">Cari tenant terdaftar<input type="search" value={tq} onChange={(e) => setTq(e.target.value)} placeholder="Nama, NIK lengkap, atau no. HP" /></label>
@@ -340,7 +473,7 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
                   <TenantForm
                     properties={createProps}
                     defaultPropertyId={propId}
-                    onCreated={(t) => { setTenant(t); setNewTenant(false); }}
+                    onCreated={(t, mail) => { setTenant(t); setNewTenant(false); setMailWarn(mail && !mail.sent ? `Password portal belum terkirim ke ${mail.email}: ${mail.error ?? 'galat SMTP'}. Kirim ulang dari menu Tenant setelah SMTP diperbaiki.` : ''); }}
                     onUseExisting={(t) => { setTenant(t); setNewTenant(false); }}
                   />
                   <div><button className="btn sm" onClick={() => setNewTenant(false)}>Kembali ke pencarian</button></div>
@@ -390,10 +523,22 @@ function Wizard({ bookable, options, sel, propertyId, initial }: { bookable: Pro
 
           {step === 3 && contractId && <ContractPanel id={contractId} />}
 
-          <div className="row between" style={{ marginTop: 8 }}>
-            {step < 3 ? <button className="btn" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Kembali</button> : <button className="btn" onClick={reset}>+ Booking baru</button>}
-            {step < 2 && <button className="btn primary" disabled={!canNext} onClick={() => setStep((s) => s + 1)}>Lanjut</button>}
-          </div>
+          {step === 3 && (
+            <div className="row between" style={{ marginTop: 8 }}>
+              <button className="btn" onClick={reset}>+ Booking baru</button>
+            </div>
+          )}
+
+          <Modal open={!!leaveTo} onClose={() => setLeaveTo(null)} title="Keluar dari booking?"
+            footer={(
+              <>
+                <button type="button" className="btn" onClick={() => setLeaveTo(null)}>Batal</button>
+                <button type="button" className="btn danger" onClick={() => leave(false)}>Keluar tanpa simpan</button>
+                <button type="button" className="btn primary" onClick={() => leave(true)}>Ya, simpan ke draft</button>
+              </>
+            )}>
+            <p style={{ margin: 0 }}>Yakin mau keluar dan simpan ke draft? Booking{room ? ` kamar ${room.number}` : ''}{tenant ? ` untuk ${tenant.fullName}` : ''} belum disimpan. Draft bisa dilanjutkan nanti dari menu Booking & Kontrak.</p>
+          </Modal>
         </div>
         <div className="stack">
           <aside className="card stack" aria-label="Ringkasan kontrak">

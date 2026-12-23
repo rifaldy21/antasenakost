@@ -67,7 +67,7 @@ function EditForm({ t, onDone }: { t: TenantDetail; onDone: (msg: string) => voi
   const [error, setError] = useState('');
   const save = useMutation({
     mutationFn: () =>
-      api<{ portalPasswordSent: boolean }>(`/tenants/${t.id}`, {
+      api<{ portalPasswordSent: boolean; mailError?: string }>(`/tenants/${t.id}`, {
         method: 'PATCH',
         body: {
           fullName: f.fullName,
@@ -83,7 +83,7 @@ function EditForm({ t, onDone }: { t: TenantDetail; onDone: (msg: string) => voi
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['tenants'] });
       void qc.invalidateQueries({ queryKey: ['tenant', t.id] });
-      onDone(`Data ${f.fullName} disimpan.${r.portalPasswordSent ? ` Password portal dikirim ke ${f.email.trim().toLowerCase()}.` : ''} Tercatat di audit log.`);
+      onDone(`Data ${f.fullName} disimpan.${r.portalPasswordSent ? ` Password portal dikirim ke ${f.email.trim().toLowerCase()}.` : r.mailError ? ` PERHATIAN: password portal gagal dikirim ke ${f.email.trim().toLowerCase()} (${r.mailError}).` : ''} Tercatat di audit log.`);
     },
     onError: (e) => setError(errorMessage(e)),
   });
@@ -228,8 +228,8 @@ function TenantPanel({ id }: { id: string }) {
     <aside className="card stack" aria-label="Detail tenant">
       <div className="row">
         <div className="avatar" style={{ width: 52, height: 52, fontSize: 18 }} aria-hidden="true">{t.fullName[0]}</div>
-        <div>
-          <h2 style={{ fontSize: 18 }}>{t.fullName}</h2>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={{ fontSize: 18, overflowWrap: 'anywhere' }}>{t.fullName}</h2>
           <div className="small muted">{c ? `Kamar ${c.room.number} · ${c.property.name}` : (t.property?.name ?? 'Belum ada kontrak')}</div>
         </div>
       </div>
@@ -291,6 +291,7 @@ export default function Tenant() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
   const [created, setCreated] = useState('');
+  const [mailWarn, setMailWarn] = useState('');
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -343,7 +344,7 @@ export default function Tenant() {
                 <tbody>
                   {items.map((x) => (
                     <tr key={x.id} className={'click' + (x.id === selected ? ' sel' : '')} onClick={() => setSelected(x.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setSelected(x.id)}>
-                      <td style={{ fontWeight: 600 }}>{x.fullName}<div className="small muted">{x.nikMasked.slice(-8)}</div></td>
+                      <td style={{ fontWeight: 600, maxWidth: 240, overflowWrap: 'anywhere' }}>{x.fullName}<div className="small muted">{x.nikMasked.slice(-8)}</div></td>
                       <td>{x.currentContract?.room.number ?? '—'}</td>
                       <td>{(x.currentContract?.property ?? x.property)?.name.replace('Kost Living ', '') ?? '—'}</td>
                       <td>{x.currentContract ? dmy(x.currentContract.endDate) : '—'}</td>
@@ -373,12 +374,14 @@ export default function Tenant() {
           <TenantForm
             properties={createProps}
             defaultPropertyId={propertyId}
-            onCreated={(t) => {
-              setCreated(`${t.fullName} terdaftar. Lanjutkan booking dari menu Booking & Kontrak.`);
+            onCreated={(t, mail) => {
+              setMailWarn(mail && !mail.sent ? `Password portal belum terkirim ke ${mail.email}: ${mail.error ?? 'galat SMTP'}. Setelah SMTP diperbaiki, klik “Kirim password portal” di detail tenant.` : '');
+              setCreated(`${t.fullName} terdaftar.${mail?.sent ? ` Password portal dikirim ke ${mail.email}.` : ''} Lanjutkan booking dari menu Booking & Kontrak.`);
               setSelected(t.id);
             }}
           />
           {created && <div className="alert ok small" role="status">{created}</div>}
+          {mailWarn && <div className="alert red small" role="alert">{mailWarn}</div>}
           <p className="small muted" style={{ margin: 0 }}>Di HP, kolom foto langsung membuka kamera. NIK dicek ke seluruh properti saat 16 digit selesai diketik.</p>
         </section>
       )}

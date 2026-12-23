@@ -31,7 +31,7 @@ function ForgotForm() {
     return (
       <div className="stack">
         <div className="alert ok" role="status">
-          Bila <b>{sent}</b> terdaftar, tautan untuk mengatur ulang password sudah dikirim ke email tersebut. Tautan berlaku 2 jam. Periksa juga folder spam.
+          <span>Bila <b>{sent}</b> terdaftar, tautan untuk mengatur ulang password sudah dikirim ke email tersebut. Tautan berlaku 2 jam. Periksa juga folder spam.</span>
         </div>
         <Link className="btn primary" href={back}>Kembali ke halaman masuk</Link>
       </div>
@@ -51,7 +51,7 @@ function ForgotForm() {
 export default function LupaPassword() {
   return (
     <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--cream)', padding: '40px 20px' }}>
-      <section className="card stack" style={{ width: '100%', maxWidth: 420, padding: 28, borderRadius: 18 }}>
+      <section className="card stack" style={{ width: '100%', maxWidth: 420, minWidth: 0, padding: 28, borderRadius: 18 }}>
         <img src="/emblem.png" alt="" width={56} height={56} style={{ borderRadius: '50%' }} />
         <h1 style={{ fontSize: 30 }}>Lupa password</h1>
         <Suspense>

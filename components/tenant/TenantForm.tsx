@@ -24,7 +24,8 @@ export default function TenantForm({
   /** Properti tempat pengguna punya izin `tenant.create`. */
   properties: { id: string; name: string }[];
   defaultPropertyId?: string;
-  onCreated: (t: PickedTenant) => void;
+  /** `mail`: status email password portal (null bila email dikosongkan). */
+  onCreated: (t: PickedTenant, mail: { sent: boolean; email: string; error?: string } | null) => void;
   /** Bila diisi, NIK yang sudah terdaftar menampilkan tombol "Gunakan data ini". */
   onUseExisting?: (t: PickedTenant) => void;
 }) {
@@ -63,7 +64,7 @@ export default function TenantForm({
 
   const save = useMutation({
     mutationFn: () =>
-      api<{ id: string; portalPasswordSent: boolean }>('/tenants', {
+      api<{ id: string; portalPasswordSent: boolean; mailError?: string }>('/tenants', {
         method: 'POST',
         body: {
           propertyId,
@@ -77,7 +78,8 @@ export default function TenantForm({
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['tenants'] });
-      onCreated({ id: r.id, fullName: form.fullName, blacklisted: false });
+      const email = form.email.trim().toLowerCase();
+      onCreated({ id: r.id, fullName: form.fullName, blacklisted: false }, email ? { sent: r.portalPasswordSent, email, error: r.mailError } : null);
       setForm({ fullName: '', nik: '', phone: '', email: '', emergencyName: '', emergencyPhone: '' });
       setKtp(undefined);
       setSelfie(undefined);

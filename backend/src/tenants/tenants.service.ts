@@ -528,13 +528,19 @@ export class TenantsService implements OnModuleInit {
     } catch (e) {
       throw this.uniqueError(e) ?? e;
     }
-    if (email && created.password)
-      await this.auth.sendTenantPassword(
-        email,
-        created.fullName,
-        created.password,
-      );
-    return { id: created.id, portalPasswordSent: !!created.password };
+    const mail =
+      email && created.password
+        ? await this.auth.sendTenantPassword(
+            email,
+            created.fullName,
+            created.password,
+          )
+        : null;
+    return {
+      id: created.id,
+      portalPasswordSent: !!mail?.ok,
+      ...(mail && !mail.ok ? { mailError: mail.error } : {}),
+    };
   }
 
   /** Buat password portal baru dan kirim ke email penghuni (mis. penghuni lupa / email tidak sampai). */
@@ -571,7 +577,17 @@ export class TenantsService implements OnModuleInit {
       );
       return password;
     });
-    await this.auth.sendTenantPassword(email, t.fullName, password);
+    const mail = await this.auth.sendTenantPassword(
+      email,
+      t.fullName,
+      password,
+    );
+    if (!mail.ok)
+      throw new AppException(
+        422,
+        'MAIL_FAILED',
+        `Email ke ${email} gagal dikirim: ${mail.error}. Hubungi Super Admin untuk memeriksa pengaturan SMTP.`,
+      );
     return { sent: true, email };
   }
 
@@ -646,9 +662,15 @@ export class TenantsService implements OnModuleInit {
     } catch (e) {
       throw this.uniqueError(e) ?? e;
     }
-    if (newEmail && password)
-      await this.auth.sendTenantPassword(newEmail, fullName, password);
-    return { id, portalPasswordSent: !!password };
+    const mail =
+      newEmail && password
+        ? await this.auth.sendTenantPassword(newEmail, fullName, password)
+        : null;
+    return {
+      id,
+      portalPasswordSent: !!mail?.ok,
+      ...(mail && !mail.ok ? { mailError: mail.error } : {}),
+    };
   }
 
   // ─── Blacklist (S3-03) ───
