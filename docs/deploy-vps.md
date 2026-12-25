@@ -274,14 +274,48 @@ docker compose start storage
 cd /opt/antasenakost && git pull
 cd deploy/vps
 sudo ./backup.sh                                   # backup dulu
-sed -i 's/^TAG=.*/TAG=1.3.1/' .env                 # tag baru, tag lama tetap ada untuk rollback
+grep -q '^TAG=' .env && sed -i 's/^TAG=.*/TAG=1.3.1/' .env || echo 'TAG=1.3.1' >> .env   # tag baru
+grep '^TAG=' .env                                  # pastikan tampil TAG=1.3.1
 docker compose build
 docker compose run --rm migrate
 docker compose up -d
-docker image prune -f
+docker image prune -f                              # hanya image tanpa tag; versi lama tetap ada
 ```
 
-Rollback: kembalikan `TAG` ke versi sebelumnya lalu `docker compose up -d`. Migrasi Prisma tidak punya *down*: rilis hanya boleh menambah kolom/tabel (lihat [go-live-runbook.md](go-live-runbook.md) bagian 5).
+Tag di sini adalah tag **image Docker** (`antasena-api`, `antasena-web`) yang di-build di server, bukan tag git. Baris `TAG=` belum ada di `.env` berarti compose memakai `latest`, dan setiap build menimpa image sebelumnya (tidak bisa rollback). Perintah `grep … || echo …` di atas menambahkan baris `TAG=` bila belum ada.
+
+### Pertama kali beralih dari `latest`
+
+Simpan dulu image yang sedang berjalan dengan nama versi sebelum build pertama bertag, agar tetap bisa dipakai untuk rollback:
+
+```bash
+cd /opt/antasenakost/deploy/vps
+docker tag antasena-api:latest antasena-api:1.0.0
+docker tag antasena-web:latest antasena-web:1.0.0
+```
+
+Lalu jalankan langkah rilis di atas dengan tag baru (mis. `1.1.0`).
+
+### Melihat tag
+
+```bash
+grep '^TAG=' .env                    # tag yang dipakai compose (kosong = latest)
+docker compose images                # tag yang benar-benar dipakai container
+docker image ls --filter 'reference=antasena-*' \
+  --format 'table {{.Repository}}\t{{.Tag}}\t{{.CreatedSince}}\t{{.Size}}'   # semua tag tersimpan
+```
+
+Rollback hanya ke tag yang ada untuk **api dan web** sekaligus.
+
+### Rollback
+
+```bash
+sed -i 's/^TAG=.*/TAG=1.3.0/' .env && docker compose up -d
+```
+
+Migrasi Prisma tidak punya *down*: rilis hanya boleh menambah kolom/tabel, sehingga versi lama tetap jalan di skema baru (lihat [go-live-runbook.md](go-live-runbook.md) bagian 5).
+
+Image lama makan disk; hapus yang sudah tidak perlu, mis. `docker image rm antasena-api:1.0.0 antasena-web:1.0.0`.
 
 ## 11. Masalah umum
 
