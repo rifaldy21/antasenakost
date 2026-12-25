@@ -24,6 +24,7 @@ import PropertyFilter from '@/components/PropertyFilter';
 import { useRole } from '@/components/RoleProvider';
 import { inScope } from '@/lib/roles';
 import { PriorityTag, SlaTag, TicketBadge, TicketTimeline } from '@/components/TicketParts';
+import TicketKpi from '@/components/TicketKpi';
 
 const TABS: { id: TicketTab; label: string }[] = [
   { id: 'ACTIVE', label: 'Aktif' },
@@ -118,19 +119,23 @@ function TicketPanel({ id }: { id: string }) {
       {t.canHandle && t.status !== 'CLOSED' ? (
         <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
           <div className="grid g2">
-            <label className="field">Petugas
-              <select value={t.assignee?.id ?? ''} disabled={busy} onChange={(e) => update.mutate({ assigneeId: e.target.value || null, ...withNote }, { onSuccess: done })} style={selectStyle}>
-                <option value="">{t.assignee ? 'Lepas penugasan' : 'Pilih petugas…'}</option>
-                {t.assignees.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </label>
+            {t.canAssign ? (
+              <label className="field">Petugas
+                <select value={t.assignee?.id ?? ''} disabled={busy} onChange={(e) => update.mutate({ assigneeId: e.target.value || null, ...withNote }, { onSuccess: done })} style={selectStyle}>
+                  <option value="">{t.assignee ? 'Lepas penugasan' : 'Pilih petugas…'}</option>
+                  {t.assignees.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </label>
+            ) : (
+              <div className="field">Petugas<b style={{ padding: '8px 0' }}>{t.assignee?.name ?? '—'}</b></div>
+            )}
             <label className="field">Urgensi
               <select value={t.priority} disabled={busy} onChange={(e) => update.mutate({ priority: e.target.value as TicketPriority, ...withNote }, { onSuccess: done })} style={selectStyle}>
                 {(Object.keys(PRIORITY_LABEL) as TicketPriority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
               </select>
             </label>
           </div>
-          {t.assignees.length === 0 && <span className="small muted">Belum ada staff dengan izin &quot;Tangani keluhan&quot; di properti ini.</span>}
+          {t.canAssign && t.assignees.length === 0 && <span className="small muted">Belum ada pengguna dengan izin &quot;Tangani keluhan&quot; di properti ini. Atur di Pengguna &amp; Akses.</span>}
           <label className="field">Catatan untuk penghuni<textarea rows={2} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder="mis. Teknisi datang pukul 16.00" /></label>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <button className="btn sm" disabled={!text.trim() || busy} onClick={() => note.mutate(text.trim(), { onSuccess: done })}>Kirim catatan</button>
@@ -179,6 +184,7 @@ function Keluhan() {
   const ready = sel === 'all' || !!propertyId;
   const options = (props.data ?? []).filter((p) => inScope(def, p.code)).map((p) => ({ id: p.code, name: p.name }));
   const [tab, setTab] = useState<TicketTab>('ACTIVE');
+  const [view, setView] = useState<'list' | 'kpi'>('list');
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -198,14 +204,25 @@ function Keluhan() {
     router.replace(`${path}?${next.toString()}`, { scroll: false });
   };
   const handler = can('ticket.handle');
+  // Teknisi = menangani keluhan tanpa izin menugaskan: hanya melihat keluhan yang ditugaskan kepadanya.
+  const technician = handler && !can('ticket.assign');
+  const showKpi = handler || def.id === 'superadmin' || def.id === 'owner';
   const s = summary.data;
   const count = (k: TicketTab) => s?.counts[k] ?? 0;
 
   return (
     <>
-      <PageHead title="Keluhan penghuni" sub={handler ? 'Laporan kerusakan dari penghuni di properti Anda. Balasan Anda terlihat oleh penghuni.' : 'Pantau laporan kerusakan dan kecepatan penanganan staff.'}>
+      <PageHead title={technician ? 'Tugas keluhan saya' : 'Keluhan penghuni'} sub={technician ? 'Keluhan penghuni yang ditugaskan kepada Anda. Balasan Anda terlihat oleh penghuni.' : handler ? 'Laporan kerusakan dari penghuni di properti Anda. Balasan Anda terlihat oleh penghuni.' : 'Pantau laporan kerusakan dan kecepatan penanganan staff.'}>
         {options.length > 0 && <PropertyFilter options={options} value={sel} />}
       </PageHead>
+
+      {showKpi && (
+        <div className="tabs" role="tablist" aria-label="Tampilan" style={{ margin: 0 }}>
+          <button role="tab" aria-selected={view === 'list'} className={'tab' + (view === 'list' ? ' on' : '')} onClick={() => setView('list')}>{technician ? 'Daftar tugas' : 'Daftar laporan'}</button>
+          <button role="tab" aria-selected={view === 'kpi'} className={'tab' + (view === 'kpi' ? ' on' : '')} onClick={() => setView('kpi')}>{technician ? 'Kinerja saya' : 'Kinerja petugas'}</button>
+        </div>
+      )}
+      {view === 'kpi' ? <TicketKpi propertyId={propertyId} enabled={ready} /> : <>
 
       <section className="grid g4 kpi-grid" aria-label="Ringkasan keluhan">
         <div className="card"><div className="kpi-label">Baru</div><div className="kpi-value" style={{ color: 'var(--red)' }}>{s ? count('NEW') : '…'}</div><div className="small muted">belum ditangani</div></div>
@@ -220,7 +237,7 @@ function Keluhan() {
           {TABS.map((x) => <button key={x.id} role="tab" aria-selected={tab === x.id} className={'tab' + (tab === x.id ? ' on' : '')} onClick={() => setTab(x.id)}>{x.label} {s ? count(x.id) : ''}</button>)}
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {handler && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Tugas saya</label>}
+          {handler && !technician && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Tugas saya</label>}
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor, judul, kamar, penghuni" aria-label="Cari laporan" style={{ ...selectStyle, minWidth: 220 }} />
         </div>
       </div>
@@ -240,7 +257,7 @@ function Keluhan() {
                     <td><TicketBadge s={x.status} />{x.rating ? <div className="small muted">{'★'.repeat(x.rating)}</div> : null}</td>
                   </tr>
                 ))}
-                {items.length === 0 && <tr><td colSpan={5}><EmptyState title="Tidak ada laporan di tab ini." hint={debounced ? 'Coba kata kunci lain.' : undefined} /></td></tr>}
+                {items.length === 0 && <tr><td colSpan={5}><EmptyState title={technician ? 'Belum ada tugas di tab ini.' : 'Tidak ada laporan di tab ini.'} hint={debounced ? 'Coba kata kunci lain.' : technician ? 'Keluhan yang ditugaskan kepada Anda akan muncul di sini.' : undefined} /></td></tr>}
               </tbody>
             </table>
           )}
@@ -248,6 +265,7 @@ function Keluhan() {
         </div>
         {current ? <TicketPanel id={current} /> : <aside className="card"><EmptyState title="Pilih laporan" hint="Detail dan riwayat tampil di sini." /></aside>}
       </section>
+      </>}
     </>
   );
 }

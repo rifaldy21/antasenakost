@@ -31,6 +31,7 @@ import {
 import { ReportsService } from './reports.service';
 import { tableXlsx } from './report-xlsx';
 import { SearchService } from './search.service';
+import { RequireView } from '../auth/view-access';
 
 const XLSX_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -59,18 +60,21 @@ export class ReportsController {
 
   /** Okupansi per bulan (snapshot) dan per properti saat ini (FR-M9-02). */
   @Get('occupancy')
+  @RequireView('reports')
   occupancy(@CurrentUser() user: AuthUser, @Query() q: PeriodQueryDto) {
     return this.reports.occupancy(user, q);
   }
 
   /** Tunggakan dengan umur 1–7, 8–30, 31–60, > 60 hari (FR-M9-03). */
   @Get('aging')
+  @RequireView('reports')
   aging(@CurrentUser() user: AuthUser, @Query() q: PropertyQueryDto) {
     return this.reports.aging(user, q);
   }
 
   /** Ekspor Excel (.xlsx) atau PDF berkop (FR-M9-04/05). */
   @Get(':type/export')
+  @RequireView('reports')
   @ApiProduces(XLSX_TYPE, 'application/pdf')
   async export(
     @CurrentUser() user: AuthUser,

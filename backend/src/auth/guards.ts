@@ -13,6 +13,7 @@ import {
   type Audience,
 } from './decorators';
 import type { Permission } from './permissions';
+import { canView, REQUIRED_VIEW, type ViewArea } from './view-access';
 
 export interface AccessTokenPayload {
   sub: string;
@@ -99,12 +100,25 @@ export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
+    const targets = [ctx.getHandler(), ctx.getClass()];
     const perms = this.reflector.getAllAndOverride<Permission[] | undefined>(
       REQUIRED_PERMS,
-      [ctx.getHandler(), ctx.getClass()],
+      targets,
     );
-    if (!perms?.length) return true;
+    const view = this.reflector.getAllAndOverride<ViewArea | undefined>(
+      REQUIRED_VIEW,
+      targets,
+    );
+    if (!perms?.length && !view) return true;
     const user = ctx.switchToHttp().getRequest<Request>().user;
+    if (view && (!user || !canView(user, view))) {
+      throw new AppException(
+        403,
+        'FORBIDDEN',
+        'Anda tidak memiliki akses ke data ini.',
+      );
+    }
+    if (!perms?.length) return true;
     if (!user || !perms.every((p) => can(user, p))) {
       throw new AppException(
         403,

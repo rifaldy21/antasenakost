@@ -34,9 +34,11 @@ export type AgingBucket = 'current' | 'd1_7' | 'd8_30' | 'd31_60' | 'd60';
 export interface Dashboard {
   date: string;
   properties: PropertyRef[];
-  occupancy: StatusCounts & { pct: number };
+  /** null bila pengguna tidak boleh melihat data kamar (mis. teknisi). */
+  occupancy: (StatusCounts & { pct: number }) | null;
   occupancyByProperty: (StatusCounts & { pct: number; property: PropertyRef })[];
-  arrears: { count: number; amount: number; overdueCount: number; overdueAmount: number; items: AgingItem[] };
+  /** null bila pengguna tidak boleh melihat tagihan. */
+  arrears: { count: number; amount: number; overdueCount: number; overdueAmount: number; items: AgingItem[] } | null;
   approvals: { count: number; items: { id: string; number: string; type: string; typeLabel: string; subjectLabel: string; amount: number | null; createdAt: string }[] } | null;
   pendingPayments: number | null;
   revenue: { months: { month: string; label: string; total: number }[]; thisMonth: number; target: number | null; targetPct: number | null } | null;

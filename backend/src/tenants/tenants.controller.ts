@@ -23,6 +23,7 @@ import {
   UpdateTenantDto,
 } from './tenants.dto';
 import { TenantsService } from './tenants.service';
+import { RequireView } from '../auth/view-access';
 
 @ApiTags('tenants')
 @Controller('tenants')
@@ -30,23 +31,27 @@ export class TenantsController {
   constructor(private readonly tenants: TenantsService) {}
 
   @Get()
+  @RequireView('tenants')
   list(@CurrentUser() user: AuthUser, @Query() q: TenantQueryDto) {
     return this.tenants.list(user, q);
   }
 
   /** Harus di atas `:id`. */
   @Get('check-nik')
+  @RequireView('tenants')
   checkNik(@CurrentUser() user: AuthUser, @Query() q: CheckNikQueryDto) {
     return this.tenants.checkNik(user, q.nik);
   }
 
   @Get(':id')
+  @RequireView('tenants')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.tenants.get(user, id);
   }
 
   /** S8-06: riwayat kontrak, kamar, pembayaran, keluhan, dan check-in/out (FR-M4-07). */
   @Get(':id/history')
+  @RequireView('tenants')
   history(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -55,6 +60,7 @@ export class TenantsController {
   }
 
   @Get(':id/documents/:kind')
+  @RequireView('tenants')
   document(
     @CurrentUser() user: AuthUser,
     @Param() p: TenantDocumentParams,

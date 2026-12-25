@@ -27,6 +27,7 @@ import {
   SignedContractDto,
 } from './contracts.dto';
 import { ContractsService } from './contracts.service';
+import { RequireView } from '../auth/view-access';
 
 class AvailabilityQueryDto {
   @ApiProperty({ example: '2027-01-01' })
@@ -47,6 +48,7 @@ export class ContractsController {
 
   /** Daftar kontrak; `?expiring=30` untuk panel kontrak akan habis (FR-M5-11). */
   @Get()
+  @RequireView('contracts')
   list(@CurrentUser() user: AuthUser, @Query() q: ContractQueryDto) {
     return this.contracts.list(user, q);
   }
@@ -71,11 +73,13 @@ export class ContractsController {
   }
 
   @Get(':id')
+  @RequireView('contracts')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.contracts.get(user, id);
   }
 
   @Get(':id/pdf')
+  @RequireView('contracts')
   @ApiProduces('application/pdf')
   async pdf(
     @CurrentUser() user: AuthUser,
@@ -91,6 +95,7 @@ export class ContractsController {
   }
 
   @Get(':id/signed-file')
+  @RequireView('contracts')
   signedFile(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -99,6 +104,7 @@ export class ContractsController {
   }
 
   @Get(':id/fee-proof')
+  @RequireView('contracts')
   feeProof(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -172,6 +178,7 @@ export class RoomAvailabilityController {
 
   /** S3-04.1: kamar bisa dibooking untuk periode ini? */
   @Get(':id/availability')
+  @RequireView('rooms')
   availability(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

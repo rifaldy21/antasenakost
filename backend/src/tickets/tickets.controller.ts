@@ -15,6 +15,7 @@ import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser, RequirePerm } from '../auth/decorators';
 import {
+  TicketKpiQueryDto,
   TicketMaintenanceDto,
   TicketNoteDto,
   TicketQueryDto,
@@ -22,6 +23,7 @@ import {
   UpdateTicketDto,
 } from './tickets.dto';
 import { TicketsService } from './tickets.service';
+import { RequireView } from '../auth/view-access';
 
 /**
  * Keluhan untuk pengelola (S8-02, S8-04). Melihat: semua properti dalam cakupan (Owner = mode lihat,
@@ -32,17 +34,27 @@ import { TicketsService } from './tickets.service';
 export class TicketsController {
   constructor(private readonly tickets: TicketsService) {}
 
+  @RequireView('tickets')
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: TicketQueryDto) {
     return this.tickets.list(user, q);
   }
 
   /** KPI & 5 tiket aktif teratas (halaman keluhan dan dashboard). Harus di atas `:id`. */
+  @RequireView('tickets')
   @Get('summary')
   summary(@CurrentUser() user: AuthUser, @Query() q: TicketSummaryQueryDto) {
     return this.tickets.summary(user, q.property);
   }
 
+  /** KPI penyelesaian tugas per petugas (bulan WIB). Harus di atas `:id`. */
+  @RequireView('tickets')
+  @Get('kpi')
+  kpi(@CurrentUser() user: AuthUser, @Query() q: TicketKpiQueryDto) {
+    return this.tickets.kpi(user, q);
+  }
+
+  @RequireView('tickets')
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.tickets.get(user, id);
@@ -84,6 +96,7 @@ export class TicketsController {
     return this.tickets.markMaintenance(user, id, dto, req.ip);
   }
 
+  @RequireView('tickets')
   @Get(':id/attachments/:fileId/url')
   attachment(
     @CurrentUser() user: AuthUser,

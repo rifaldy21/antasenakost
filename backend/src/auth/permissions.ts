@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   'payment.cancel',
   'payment.cancel.request',
   'ticket.handle',
+  'ticket.assign',
   'approve',
   'report.revenue',
   'audit.view',
@@ -35,6 +36,7 @@ export const STAFF_PERMISSIONS: Permission[] = [
   'payment.verify',
   'payment.cancel.request',
   'ticket.handle',
+  'ticket.assign',
 ];
 
 /** Izin yang bisa dipakai peran PROPERTY (diberikan per properti lewat penugasan). */
@@ -55,6 +57,8 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   'payment.cancel': 'Batalkan invoice / diskon / credit note',
   'payment.cancel.request': 'Ajukan batal invoice / diskon',
   'ticket.handle': 'Tangani keluhan',
+  // Tanpa izin ini, penangan keluhan (mis. teknisi) hanya melihat keluhan yang ditugaskan kepadanya.
+  'ticket.assign': 'Tugaskan & lihat semua keluhan',
   approve: 'Memutus persetujuan',
   'report.revenue': 'Laporan pendapatan',
   'audit.view': 'Lihat audit log',
@@ -78,6 +82,7 @@ export const ROLE_PERMISSIONS: Record<'SUPERADMIN' | 'OWNER', Permission[]> = {
     'payment.verify',
     'payment.cancel',
     'ticket.handle',
+    'ticket.assign',
     'approve',
     'report.revenue',
     'audit.view',

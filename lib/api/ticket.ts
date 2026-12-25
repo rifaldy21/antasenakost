@@ -73,6 +73,8 @@ export interface TicketItem {
   tenant: { id: string; fullName: string };
   assignee: { id: string; name: string } | null;
   canHandle: boolean;
+  /** Boleh menugaskan petugas (izin ticket.assign). */
+  canAssign: boolean;
 }
 
 export interface TicketDetail extends TicketItem {
@@ -161,6 +163,35 @@ export const useTicketSummary = (property?: string, enabled = true) =>
     queryFn: () => api<TicketSummary>('/tickets/summary', { query: { property } }),
     enabled,
     refetchInterval: 60_000,
+  });
+
+/** KPI penyelesaian tugas per petugas (GET /tickets/kpi). */
+export interface TicketKpiRow {
+  assignee: { id: string; name: string };
+  assigned: number;
+  resolved: number;
+  open: number;
+  overdue: number;
+  completionPct: number | null;
+  avgResolveHours: number | null;
+  onTimePct: number | null;
+  rating: number | null;
+  ratingCount: number;
+}
+export interface TicketKpi {
+  month: string;
+  /** ALL = semua petugas (penugas/pemantau); MINE = KPI sendiri (teknisi). */
+  scope: 'ALL' | 'MINE';
+  rows: TicketKpiRow[];
+  total: Omit<TicketKpiRow, 'assignee'>;
+}
+
+export const useTicketKpi = (property: string | undefined, month: string, enabled = true) =>
+  useQuery({
+    queryKey: ['tickets', 'kpi', property ?? 'all', month],
+    queryFn: () => api<TicketKpi>('/tickets/kpi', { query: { property, month } }),
+    enabled,
+    placeholderData: keepPreviousData,
   });
 
 export const useTicket = (id: string | undefined) =>

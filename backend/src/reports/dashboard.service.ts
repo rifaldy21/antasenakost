@@ -6,6 +6,9 @@ import {
   scopeWhere,
   type AuthUser,
 } from '../auth/auth-user';
+import { canView } from '../auth/view-access';
+import { ACTIVE_STATUSES as ACTIVE_TICKETS } from '../tickets/ticket-rules';
+import { visibleTicketsWhere } from '../tickets/ticket-access';
 import { jakartaDate } from '../common/time/jakarta';
 import { InspectionsService } from '../inspections/inspections.service';
 import { PaymentApprovalService } from '../billing/payment-approval.service';
@@ -35,12 +38,17 @@ export class DashboardService {
    */
   async dashboard(user: AuthUser, property?: string) {
     const today = jakartaDate();
-    const [occupancy, aging, approvals] = await Promise.all([
-      this.reports.occupancy(user, { property, from: today.slice(0, 7) }),
-      this.reports.aging(user, { property }),
+    // Bagian yang areanya tidak boleh dilihat (mis. teknisi keluhan saja) dikirim null.
+    const seeRooms = canView(user, 'rooms');
+    const seeBilling = canView(user, 'billing');
+    const [occupancy, aging, approvals, props] = await Promise.all([
+      seeRooms
+        ? this.reports.occupancy(user, { property, from: today.slice(0, 7) })
+        : null,
+      seeBilling ? this.reports.aging(user, { property }) : null,
       can(user, 'approve') ? this.pendingApprovals(user, property) : null,
+      this.reports.properties(user, property),
     ]);
-    const props = occupancy.properties;
 
     let revenue: {
       months: { month: string; label: string; total: number }[];
@@ -77,12 +85,14 @@ export class DashboardService {
     return {
       date: today,
       properties: props,
-      occupancy: occupancy.total,
-      occupancyByProperty: occupancy.byProperty,
-      arrears: {
-        ...aging.total,
-        items: aging.items.filter((i) => i.daysLate > 0).slice(0, 10),
-      },
+      occupancy: occupancy?.total ?? null,
+      occupancyByProperty: occupancy?.byProperty ?? [],
+      arrears: aging
+        ? {
+            ...aging.total,
+            items: aging.items.filter((i) => i.daysLate > 0).slice(0, 10),
+          }
+        : null,
       approvals,
       pendingPayments: await this.pendingPaymentCount(user, property),
       revenue,
@@ -91,12 +101,16 @@ export class DashboardService {
 
   /** S6-03: tugas hari ini dari jadwal check-in/out, bukti bayar, booking, dan kamar perlu perhatian. */
   async agenda(user: AuthUser, property?: string) {
-    const schedule = await this.inspections.today(user, property, 0);
+    const schedule = canView(user, 'inspections')
+      ? await this.inspections.today(user, property, 0)
+      : { date: jakartaDate(), checkins: [], checkouts: [] };
     const props = await this.reports.properties(user, property);
     const ids = props.map((p) => p.id);
     // Pembayaran yang menunggu keputusan pengguna ini (sesuai tingkat persetujuannya).
     const awaiting = (await this.approval.awaiting(user)).map((p) => p.id);
     const bookIn = this.allowedIn(user, 'booking.create', ids);
+    const seeRooms = canView(user, 'rooms');
+    const seeBilling = canView(user, 'billing');
     const [payments, rooms, bookings, live, aging] = await Promise.all([
       awaiting.length
         ? this.prisma.payment.findMany({
@@ -128,7 +142,7 @@ export class DashboardService {
         : [],
       this.prisma.room.findMany({
         where: {
-          propertyId: { in: ids },
+          propertyId: { in: seeRooms ? ids : [] },
           status: { in: ['CLEANING', 'MAINTENANCE'] },
         },
         select: {
@@ -159,8 +173,8 @@ export class DashboardService {
             take: 20,
           })
         : [],
-      this.reports.liveCounts(ids),
-      this.reports.aging(user, { property }),
+      this.reports.liveCounts(seeRooms ? ids : []),
+      seeBilling ? this.reports.aging(user, { property }) : null,
     ]);
     const available = [...live.values()].reduce((s, c) => s + c.available, 0);
     const checkins = [...schedule.checkins, ...schedule.checkouts].filter(
@@ -194,7 +208,7 @@ export class DashboardService {
         bookings: bookings.length,
         attention: rooms.length,
         available,
-        overdue: aging.total.overdueCount,
+        overdue: aging?.total.overdueCount ?? 0,
       },
     };
   }
@@ -230,8 +244,11 @@ export class DashboardService {
         can(user, 'ticket.handle')
           ? this.prisma.ticket.count({
               where: {
+                ...visibleTicketsWhere(user),
                 ...scopeWhere(user, undefined, 'ticket.handle'),
-                status: 'NEW',
+                status: {
+                  in: can(user, 'ticket.assign') ? ['NEW'] : ACTIVE_TICKETS,
+                },
               },
             })
           : 0,

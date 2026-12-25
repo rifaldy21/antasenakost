@@ -29,6 +29,7 @@ import {
 import { InvoicesService } from './invoices.service';
 import { MetersService } from './meters.service';
 import { PaymentApprovalService } from './payment-approval.service';
+import { RequireView } from '../auth/view-access';
 
 @ApiTags('billing')
 @Controller('invoices')
@@ -37,29 +38,34 @@ export class InvoicesController {
 
   /** Daftar invoice (FR-M7-04), filter `?status=UNPAID,OVERDUE&period=2612&q=`. */
   @Get()
+  @RequireView('billing')
   list(@CurrentUser() user: AuthUser, @Query() q: InvoiceQueryDto) {
     return this.invoices.list(user, q);
   }
 
   /** Jumlah per tab status. */
   @Get('counts')
+  @RequireView('billing')
   counts(@CurrentUser() user: AuthUser, @Query() q: InvoiceCountQueryDto) {
     return this.invoices.counts(user, q);
   }
 
   /** FR-M7-14: jadwal terbit invoice berikutnya. */
   @Get('schedule')
+  @RequireView('billing')
   schedule(@CurrentUser() user: AuthUser, @Query() q: PropertyQueryDto) {
     return this.invoices.schedule(user, q.property);
   }
 
   @Get(':id')
+  @RequireView('billing')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoices.get(user, id);
   }
 
   /** S4-06: kuitansi PDF untuk invoice Paid. */
   @Get(':id/receipt')
+  @RequireView('billing')
   @ApiProduces('application/pdf')
   async receipt(
     @CurrentUser() user: AuthUser,
@@ -139,6 +145,7 @@ export class PaymentsController {
 
   /** URL sementara foto/PDF bukti transfer. */
   @Get(':id/proof')
+  @RequireView('billing')
   proof(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoices.proofUrl(user, id);
   }
@@ -176,6 +183,7 @@ export class MeterReadingsController {
 
   /** S4-02: lembar input meter per properti & periode, termasuk kamar yang belum dicatat. */
   @Get('sheet')
+  @RequireView('billing')
   sheet(@CurrentUser() user: AuthUser, @Query() q: MeterSheetQueryDto) {
     return this.meters.sheet(user, q.property, q.period);
   }

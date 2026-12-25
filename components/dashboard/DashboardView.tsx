@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui';
 import { ErrorState, Loading } from '@/components/states';
 import PropertyFilter from '@/components/PropertyFilter';
 import TicketSummary from '@/components/TicketSummary';
+import TicketKpi from '@/components/TicketKpi';
 import { useRole } from '@/components/RoleProvider';
 
 const short = (name: string) => name.replace('Kost Living ', '');
@@ -82,7 +83,7 @@ function Ring({ value, label }: { value: number; label: string }) {
   );
 }
 
-function ArrearsTable({ d }: { d: Dashboard }) {
+function ArrearsTable({ arrears: a, multi }: { arrears: NonNullable<Dashboard['arrears']>; multi: boolean }) {
   return (
     <div className="card span2">
       <div className="row between" style={{ marginBottom: 6 }}>
@@ -93,11 +94,11 @@ function ArrearsTable({ d }: { d: Dashboard }) {
         <table>
           <thead><tr><th>Tenant</th><th>Kamar</th><th>Jatuh tempo</th><th>Terlambat</th><th>Jumlah</th><th>Status</th></tr></thead>
           <tbody>
-            {d.arrears.items.length === 0 && <tr><td colSpan={6} className="muted">Tidak ada tunggakan.</td></tr>}
-            {d.arrears.items.map((i) => (
+            {a.items.length === 0 && <tr><td colSpan={6} className="muted">Tidak ada tunggakan.</td></tr>}
+            {a.items.map((i) => (
               <tr key={i.id}>
                 <td style={{ fontWeight: 600 }}><Link href={`/tagihan?i=${i.id}`} style={{ color: 'inherit' }}>{i.tenant.fullName}</Link></td>
-                <td>{i.room.number}{d.properties.length > 1 ? <span className="small muted"> · {short(i.property.name)}</span> : null}</td>
+                <td>{i.room.number}{multi ? <span className="small muted"> · {short(i.property.name)}</span> : null}</td>
                 <td>{dmy(i.dueDate)}</td>
                 <td style={{ color: 'var(--red)' }}>{i.daysLate} hari</td>
                 <td style={{ fontWeight: 600 }}>{rupiah(i.total)}</td>
@@ -107,15 +108,19 @@ function ArrearsTable({ d }: { d: Dashboard }) {
           </tbody>
         </table>
       </div>
-      {d.arrears.overdueCount > d.arrears.items.length && <p className="small muted" style={{ margin: '8px 0 0' }}>Menampilkan {d.arrears.items.length} terlama dari {d.arrears.overdueCount} invoice terlambat.</p>}
+      {a.overdueCount > a.items.length && <p className="small muted" style={{ margin: '8px 0 0' }}>Menampilkan {a.items.length} terlama dari {a.overdueCount} invoice terlambat.</p>}
     </div>
   );
 }
 
 export default function DashboardView({ denied }: { denied?: string }) {
-  const { def } = useRole();
+  const { def, can } = useRole();
   const params = useSearchParams();
   const props = useProperties();
+  // Bagian dashboard mengikuti izin: teknisi (keluhan saja) tidak melihat kamar, tagihan, atau tenant.
+  const monitor = def.id === 'superadmin' || def.id === 'owner';
+  const seeTickets = monitor || can('ticket.handle');
+  const seeWork = can('checkin') || can('payment.verify') || can('booking.create') || can('approve');
   const code = params.get('p') ?? 'all';
   const sel = code !== 'all' && def.scope.includes(code) ? code : 'all';
   const propertyId = sel === 'all' ? undefined : props.data?.find((p) => p.code === sel)?.id;
@@ -140,6 +145,7 @@ export default function DashboardView({ denied }: { denied?: string }) {
   const d = dash.data;
   const a = agenda.data;
   const occ = d.occupancy;
+  const arrears = d.arrears;
   const scopeName = d.properties.length > 1 ? `${d.properties.length} properti` : d.properties[0]?.name ?? '—';
 
   return (
@@ -150,9 +156,11 @@ export default function DashboardView({ denied }: { denied?: string }) {
           <div className="small" style={{ letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--champ-soft)' }}>{isStaff ? `Tugas hari ini · ${scopeName}` : `Ringkasan hari ini · ${scopeName}`}</div>
           <h1 style={{ marginTop: 6 }}>{greeting()}, {def.user.split(' ')[0]}</h1>
           <p style={{ color: '#e4d5be', lineHeight: 1.6, maxWidth: 560 }}>
-            {isStaff && a
+            {isStaff && a && seeWork
               ? `Ada ${a.counts.inspections} check-in/out, ${a.counts.payments} bukti bayar menunggu verifikasi, ${a.counts.bookings} booking berjalan, dan ${a.counts.available} kamar siap dipasarkan.`
-              : `Okupansi ${pct(occ.pct)} di ${scopeName}.${d.approvals ? ` ${d.approvals.count} permintaan menunggu persetujuan` : ''}${d.approvals ? ' dan' : ''} ${d.arrears.overdueCount} invoice terlambat.`}
+              : occ || arrears || d.approvals
+                ? [occ && `Okupansi ${pct(occ.pct)} di ${scopeName}.`, d.approvals && `${d.approvals.count} permintaan menunggu persetujuan.`, arrears && `${arrears.overdueCount} invoice terlambat.`].filter(Boolean).join(' ')
+                : seeTickets ? 'Pantau dan tangani keluhan penghuni yang ditugaskan kepada Anda.' : 'Gunakan menu untuk membuka pekerjaan Anda.'}
           </p>
         </div>
         {d.revenue && (
@@ -167,19 +175,19 @@ export default function DashboardView({ denied }: { denied?: string }) {
         )}
       </section>
 
-      <section className="grid g4 kpi-grid" aria-label="Ringkasan">
-        <div className="card"><div className="kpi-label">Okupansi</div><div className="kpi-value">{pct(occ.pct)}</div><div className="small muted">{occ.occupied} dari {occ.total} kamar terisi</div></div>
+      {(occ || arrears || d.approvals || d.pendingPayments !== null) && <section className="grid g4 kpi-grid" aria-label="Ringkasan">
+        {occ && <div className="card"><div className="kpi-label">Okupansi</div><div className="kpi-value">{pct(occ.pct)}</div><div className="small muted">{occ.occupied} dari {occ.total} kamar terisi</div></div>}
         {isStaff || !d.approvals ? (
-          <div className="card"><div className="kpi-label">Menunggu verifikasi</div><div className="kpi-value">{d.pendingPayments ?? 0}</div><div className="small muted">bukti transfer</div></div>
+          d.pendingPayments !== null && <div className="card"><div className="kpi-label">Menunggu verifikasi</div><div className="kpi-value">{d.pendingPayments}</div><div className="small muted">bukti transfer</div></div>
         ) : (
           <Link href="/persetujuan" className="card" style={{ textDecoration: 'none', color: 'inherit' }}><div className="kpi-label">Menunggu persetujuan</div><div className="kpi-value">{d.approvals.count}</div><div className="small muted">diskon, denda, refund, harga, blacklist</div></Link>
         )}
-        <div className="card"><div className="kpi-label">Tunggakan</div><div className="kpi-value" style={{ color: 'var(--red)' }}>{isStaff ? `${d.arrears.overdueCount} invoice` : juta(d.arrears.overdueAmount)}</div><div className="small muted">{isStaff ? `${rupiah(d.arrears.overdueAmount)} perlu ditagih` : `${d.arrears.overdueCount} invoice lewat jatuh tempo`}</div></div>
-        <div className="card"><div className="kpi-label">Kamar per status</div><div className="small" style={{ marginTop: 8, lineHeight: 1.9 }}>Available <b>{occ.available}</b> · Reserved <b>{occ.reserved}</b><br />Maintenance <b>{occ.maintenance}</b> · Cleaning <b>{occ.cleaning}</b></div></div>
-      </section>
+        {arrears && <div className="card"><div className="kpi-label">Tunggakan</div><div className="kpi-value" style={{ color: 'var(--red)' }}>{isStaff ? `${arrears.overdueCount} invoice` : juta(arrears.overdueAmount)}</div><div className="small muted">{isStaff ? `${rupiah(arrears.overdueAmount)} perlu ditagih` : `${arrears.overdueCount} invoice lewat jatuh tempo`}</div></div>}
+        {occ && <div className="card"><div className="kpi-label">Kamar per status</div><div className="small" style={{ marginTop: 8, lineHeight: 1.9 }}>Available <b>{occ.available}</b> · Reserved <b>{occ.reserved}</b><br />Maintenance <b>{occ.maintenance}</b> · Cleaning <b>{occ.cleaning}</b></div></div>}
+      </section>}
 
       <section className="grid g3" style={{ alignItems: 'start' }}>
-        {isStaff && a ? (
+        {isStaff && a ? (seeWork &&
           <div className="card span2 stack">
             <h2>Daftar kerja</h2>
             {a.inspections.length + a.payments.length + a.bookings.length === 0 && <p className="small muted" style={{ margin: 0 }}>Tidak ada tugas yang menunggu. </p>}
@@ -202,7 +210,7 @@ export default function DashboardView({ denied }: { denied?: string }) {
               </Link>
             ))}
           </div>
-        ) : (
+        ) : ((d.revenue || occ) &&
           <div className="card span2 stack">
             {d.revenue ? (
               <>
@@ -217,7 +225,7 @@ export default function DashboardView({ denied }: { denied?: string }) {
             )}
           </div>
         )}
-        <div className="card stack">
+        {(isStaff && a ? !!occ : !!(d.approvals || (d.revenue && occ))) && <div className="card stack">
           {isStaff && a ? (
             <>
               <h2>Kamar perlu perhatian</h2>
@@ -244,7 +252,7 @@ export default function DashboardView({ denied }: { denied?: string }) {
                   ))}
                 </>
               )}
-              {d.revenue && (
+              {d.revenue && occ && (
                 <>
                   <h2 style={{ marginTop: 8 }}>Okupansi per properti</h2>
                   <OccupancyBars d={d} />
@@ -252,13 +260,15 @@ export default function DashboardView({ denied }: { denied?: string }) {
               )}
             </>
           )}
-        </div>
+        </div>}
       </section>
 
       <section className="grid g3" style={{ alignItems: 'start' }}>
-        <ArrearsTable d={d} />
-        <TicketSummary propertyId={propertyId} enabled={ready} />
+        {arrears && <ArrearsTable arrears={arrears} multi={d.properties.length > 1} />}
+        {seeTickets && <TicketSummary propertyId={propertyId} enabled={ready} />}
       </section>
+
+      {seeTickets && <TicketKpi propertyId={propertyId} enabled={ready} compact />}
     </>
   );
 }

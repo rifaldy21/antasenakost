@@ -27,6 +27,7 @@ import {
   UpdateRoomTypeDto,
 } from './rooms.dto';
 import { RoomsService } from './rooms.service';
+import { RequireView } from '../auth/view-access';
 
 @ApiTags('rooms')
 @Controller('room-types')
@@ -34,6 +35,7 @@ export class RoomTypesController {
   constructor(private readonly rooms: RoomsService) {}
 
   @Get()
+  @RequireView('rooms')
   list(@CurrentUser() user: AuthUser, @Query() q: RoomTypeQueryDto) {
     return this.rooms.roomTypes(user, q.property);
   }
@@ -91,6 +93,7 @@ export class PropertyRoomsController {
 
   /** Denah: semua kamar properti beserta penghuni dan transisi status yang valid (S2-05). */
   @Get()
+  @RequireView('rooms')
   list(
     @CurrentUser() user: AuthUser,
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
@@ -118,6 +121,7 @@ export class RoomsController {
   constructor(private readonly rooms: RoomsService) {}
 
   @Get(':id')
+  @RequireView('rooms')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.rooms.get(user, id);
   }

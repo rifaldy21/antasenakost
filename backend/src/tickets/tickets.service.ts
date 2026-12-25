@@ -3,15 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { Prisma, TicketStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
-import {
-  can,
-  propertyScope,
-  scopeWhere,
-  type AuthUser,
-} from '../auth/auth-user';
+import { can, propertyScope, type AuthUser } from '../auth/auth-user';
 import { PORTAL_CONTRACT_STATUSES } from '../auth/auth-user.loader';
 import type { TenantPrincipal } from '../auth/decorators';
 import { AppException } from '../common/http/http-exception.filter';
+import { jakartaDate } from '../common/time/jakarta';
 import { paginate, toSkipTake } from '../common/http/pagination';
 import type { Env } from '../config/env';
 import { FilesService } from '../files/files.service';
@@ -20,14 +16,21 @@ import { PrismaService } from '../prisma/prisma.service';
 import { manualTargets, ROOM_STATUS_LABEL } from '../rooms/room-rules';
 import { RoomsService } from '../rooms/rooms.service';
 import {
+  isMonitor,
+  seesAllTickets,
+  visibleTicketsWhere,
+} from './ticket-access';
+import {
   ACTIVE_STATUSES,
   autoCloseBefore,
   averageRating,
   isActive,
   isSlaBreached,
+  monthRange,
   SLA_HOURS,
   slaDueAt,
   staffTargets,
+  ticketKpi,
   TICKET_CATEGORY_LABEL,
   TICKET_PRIORITY_LABEL,
   TICKET_STATUS_LABEL,
@@ -37,6 +40,7 @@ import type {
   RateTicketDto,
   ReopenTicketDto,
   TicketMaintenanceDto,
+  TicketKpiQueryDto,
   TicketNoteDto,
   TicketQueryDto,
   UpdateTicketDto,
@@ -103,6 +107,26 @@ type DetailRow = Prisma.TicketGetPayload<{ select: typeof DETAIL_SELECT }>;
  *   Job: eskalasi SLA terlewat (S8-04) dan tutup otomatis tiket Selesai (S8-03, BR-21).
  * Setiap perubahan dicatat di timeline (`ticket_updates`) yang juga dilihat penghuni.
  */
+/**
+ * Pengguna yang bisa ditugaskan menangani keluhan di sebuah properti: staff/peran per properti
+ * yang penugasannya memuat `ticket.handle`, atau peran kustom global (mis. "Teknisi" untuk semua
+ * properti) yang izinnya memuat `ticket.handle`. Izin peran adalah batas atas penugasan,
+ * jadi peran juga harus memuat izin itu.
+ */
+const assigneeWhere = (propertyId: string): Prisma.UserWhereInput => ({
+  isActive: true,
+  roleDef: { permissions: { has: 'ticket.handle' } },
+  OR: [
+    {
+      role: 'STAFF',
+      assignments: {
+        some: { propertyId, permissions: { has: 'ticket.handle' } },
+      },
+    },
+    { role: 'CUSTOM_GLOBAL' },
+  ],
+});
+
 @Injectable()
 export class TicketsService {
   private readonly logger = new Logger(TicketsService.name);
@@ -177,10 +201,11 @@ export class TicketsService {
         },
         tx,
       );
-      // FR-M12-03: staff properti yang punya ticket.handle langsung diberi tahu.
+      // FR-M12-03: staff properti yang bisa menugaskan keluhan langsung diberi tahu
+      // (teknisi baru diberi tahu saat keluhan ditugaskan kepadanya).
       await this.notifications.notifyStaff(
         tx,
-        'ticket.handle',
+        'ticket.assign',
         contract.room.propertyId,
         {
           title: `${dto.priority === 'EMERGENCY' ? 'DARURAT · ' : ''}Keluhan baru ${number}`,
@@ -332,7 +357,7 @@ export class TicketsService {
       else
         await this.notifications.notifyStaff(
           tx,
-          'ticket.handle',
+          'ticket.assign',
           row.propertyId,
           msg,
         );
@@ -349,7 +374,7 @@ export class TicketsService {
 
   async list(user: AuthUser, q: TicketQueryDto) {
     const where: Prisma.TicketWhereInput = {
-      ...scopeWhere(user, q.property),
+      ...visibleTicketsWhere(user, q.property),
       ...this.tabWhere(q.status),
       ...(q.mine ? { assigneeId: user.id } : {}),
       ...(q.q?.trim() ? this.searchWhere(q.q.trim()) : {}),
@@ -374,7 +399,7 @@ export class TicketsService {
 
   /** KPI halaman keluhan & ringkasan dashboard (FR-M12-04). */
   async summary(user: AuthUser, property?: string) {
-    const scope = scopeWhere(user, property);
+    const scope = visibleTicketsWhere(user, property);
     const now = new Date();
     const [byStatus, emergency, breached, ratings, latest] = await Promise.all([
       this.prisma.ticket.groupBy({
@@ -431,6 +456,50 @@ export class TicketsService {
     };
   }
 
+  /**
+   * KPI penyelesaian tugas per petugas untuk satu bulan. Pemilik `ticket.assign` dan pemantau
+   * melihat semua petugas; teknisi hanya melihat KPI miliknya sendiri.
+   */
+  async kpi(user: AuthUser, q: TicketKpiQueryDto) {
+    const month = q.month ?? jakartaDate().slice(0, 7);
+    const range = monthRange(month);
+    const all = isMonitor(user) || can(user, 'ticket.assign');
+    const rows = await this.prisma.ticket.findMany({
+      where: {
+        AND: [
+          visibleTicketsWhere(user, q.property),
+          all ? { assigneeId: { not: null } } : { assigneeId: user.id },
+          {
+            OR: [
+              { createdAt: { gte: range.from, lt: range.to } },
+              { resolvedAt: { gte: range.from, lt: range.to } },
+              { status: { in: ACTIVE_STATUSES } },
+            ],
+          },
+        ],
+      },
+      select: {
+        status: true,
+        createdAt: true,
+        slaDueAt: true,
+        resolvedAt: true,
+        rating: true,
+        assignee: { select: { id: true, name: true } },
+      },
+    });
+    const kpi = ticketKpi(
+      rows.flatMap((r) => (r.assignee ? [{ ...r, assignee: r.assignee }] : [])),
+      range,
+    );
+    // Teknisi yang belum punya tugas tetap melihat barisnya sendiri (angka nol).
+    if (!all && !kpi.rows.length)
+      kpi.rows.push({
+        assignee: { id: user.id, name: user.name },
+        ...kpi.total,
+      });
+    return { month, scope: all ? 'ALL' : 'MINE', ...kpi };
+  }
+
   async get(user: AuthUser, id: string) {
     const row = await this.loadForUser(this.prisma, user, id);
     return this.presentDetail(this.prisma, user, row);
@@ -457,6 +526,12 @@ export class TicketsService {
       let assignee: { id: string; name: string } | null | undefined;
 
       if (dto.assigneeId !== undefined && dto.assigneeId !== row.assigneeId) {
+        if (!can(user, 'ticket.assign', row.propertyId))
+          throw new AppException(
+            403,
+            'FORBIDDEN',
+            'Anda tidak memiliki izin menugaskan keluhan di properti ini.',
+          );
         assignee = dto.assigneeId
           ? await this.assertAssignable(tx, dto.assigneeId, row.propertyId)
           : null;
@@ -839,6 +914,9 @@ export class TicketsService {
     const scope = propertyScope(user);
     if (!row || (scope !== null && !scope.includes(row.propertyId)))
       throw this.notFound();
+    // Teknisi: keluhan yang tidak ditugaskan kepadanya = 404.
+    if (!seesAllTickets(user, row.propertyId) && row.assigneeId !== user.id)
+      throw this.notFound();
     return row;
   }
 
@@ -864,34 +942,21 @@ export class TicketsService {
   /** BR-20: petugas = staff aktif yang punya `ticket.handle` di properti tiket. */
   private async assertAssignable(db: Db, userId: string, propertyId: string) {
     const u = await db.user.findFirst({
-      where: {
-        id: userId,
-        isActive: true,
-        role: 'STAFF',
-        assignments: {
-          some: { propertyId, permissions: { has: 'ticket.handle' } },
-        },
-      },
+      where: { id: userId, ...assigneeWhere(propertyId) },
       select: { id: true, name: true },
     });
     if (!u)
       throw new AppException(
         422,
         'ASSIGNEE_INVALID',
-        'Petugas harus staff yang punya izin menangani keluhan di properti ini.',
+        'Petugas harus pengguna yang punya izin menangani keluhan di properti ini.',
       );
     return u;
   }
 
   private assignees(db: Db, propertyId: string) {
     return db.user.findMany({
-      where: {
-        isActive: true,
-        role: 'STAFF',
-        assignments: {
-          some: { propertyId, permissions: { has: 'ticket.handle' } },
-        },
-      },
+      where: assigneeWhere(propertyId),
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });
@@ -989,6 +1054,7 @@ export class TicketsService {
       tenant: r.tenant,
       assignee: r.assignee,
       canHandle: can(user, 'ticket.handle', r.propertyId),
+      canAssign: can(user, 'ticket.assign', r.propertyId),
     };
   }
 
@@ -997,7 +1063,7 @@ export class TicketsService {
     const handle = item.canHandle;
     const [attachments, assignees, occupied] = await Promise.all([
       this.attachmentsOf(db, r.photoIds),
-      handle && r.status !== 'CLOSED'
+      item.canAssign && r.status !== 'CLOSED'
         ? this.assignees(db, r.propertyId)
         : Promise.resolve([]),
       db.contract.count({ where: { roomId: r.roomId, status: 'RUNNING' } }),

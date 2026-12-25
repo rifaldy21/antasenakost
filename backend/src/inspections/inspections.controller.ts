@@ -22,6 +22,7 @@ import {
   TodayQueryDto,
 } from './inspections.dto';
 import { InspectionsService } from './inspections.service';
+import { RequireView } from '../auth/view-access';
 
 @ApiTags('inspections')
 @Controller('inspections')
@@ -30,12 +31,14 @@ export class InspectionsController {
 
   /** S5-01: jadwal check-in & check-out (terlambat, hari ini, N hari ke depan). */
   @Get('today')
+  @RequireView('inspections')
   today(@CurrentUser() user: AuthUser, @Query() q: TodayQueryDto) {
     return this.inspections.today(user, q.property, q.days);
   }
 
   /** S5-03: berita acara PDF. */
   @Get(':id/pdf')
+  @RequireView('contracts')
   @ApiProduces('application/pdf')
   async pdf(
     @CurrentUser() user: AuthUser,
@@ -60,6 +63,7 @@ export class ContractInspectionsController {
 
   /** Syarat check-in & template checklist. */
   @Get(':id/checkin')
+  @RequireView('inspections')
   checkinForm(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -81,6 +85,7 @@ export class ContractInspectionsController {
 
   /** Template inspeksi (kondisi saat check-in), tunggakan, dan status penyelesaian deposit. */
   @Get(':id/checkout')
+  @RequireView('inspections')
   checkoutForm(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { properties } from '@/lib/data';
 import { useBadges } from '@/lib/api/report';
-import type { NavBadge } from '@/lib/roles';
+import { STAFF_FULL, type NavBadge } from '@/lib/roles';
 import GlobalSearch from './GlobalSearch';
 import NotificationBell from './NotificationBell';
 import { useRole } from './RoleProvider';
@@ -36,7 +36,7 @@ export function Sidebar() {
           {props.map((p) => (
             <span key={p.id} className="prop-select" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               {p.name.replace('Kost Living ', '')}
-              {def.id === 'staff' && <span style={{ fontSize: 11, color: 'var(--champ-soft)' }}>{(def.assign?.find((x) => x.propertyId === p.id)?.perms.length ?? 0) >= 9 ? 'penuh' : 'terbatas'}</span>}
+              {def.id === 'staff' && <span style={{ fontSize: 11, color: 'var(--champ-soft)' }}>{(def.assign?.find((x) => x.propertyId === p.id)?.perms.length ?? 0) >= STAFF_FULL.length ? 'penuh' : 'terbatas'}</span>}
             </span>
           ))}
         </div>

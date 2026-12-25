@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { propertyScope, type AuthUser } from '../auth/auth-user';
+import { canView } from '../auth/view-access';
 import { INVOICE_STATUS_LABEL } from '../billing/billing-rules';
 import { CONTRACT_STATUS_LABEL } from '../contracts/contract-rules';
 import { PrismaService } from '../prisma/prisma.service';
@@ -20,57 +21,70 @@ export class SearchService {
     const scope = propertyScope(user);
     const inScope = scope === null ? {} : { propertyId: { in: scope } };
     const text = { contains: q, mode: 'insensitive' as const };
+    // Hanya area yang boleh dilihat pengguna (mis. teknisi tidak menemukan kamar/tenant).
+    const none = Promise.resolve([] as never[]);
     const [rooms, tenants, contracts, invoices] = await Promise.all([
-      this.prisma.room.findMany({
-        where: { ...inScope, number: { startsWith: q, mode: 'insensitive' } },
-        select: {
-          id: true,
-          number: true,
-          floor: true,
-          status: true,
-          property: PROPERTY,
-        },
-        orderBy: [{ number: 'asc' }],
-        take: LIMIT,
-      }),
-      this.prisma.tenant.findMany({
-        where: this.tenants.searchScope(user, q),
-        select: { id: true, fullName: true, phone: true, status: true },
-        orderBy: { fullName: 'asc' },
-        take: LIMIT,
-      }),
-      this.prisma.contract.findMany({
-        where: { room: inScope, number: text },
-        select: {
-          id: true,
-          number: true,
-          status: true,
-          tenant: { select: { fullName: true } },
-          room: { select: { number: true, property: PROPERTY } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: LIMIT,
-      }),
-      this.prisma.invoice.findMany({
-        where: {
-          contract: { room: inScope },
-          OR: [{ number: text }, { receiptNo: text }],
-        },
-        select: {
-          id: true,
-          number: true,
-          status: true,
-          total: true,
-          contract: {
-            select: {
-              tenant: { select: { fullName: true } },
-              room: { select: { number: true } },
+      !canView(user, 'rooms')
+        ? none
+        : this.prisma.room.findMany({
+            where: {
+              ...inScope,
+              number: { startsWith: q, mode: 'insensitive' },
             },
-          },
-        },
-        orderBy: { dueDate: 'desc' },
-        take: LIMIT,
-      }),
+            select: {
+              id: true,
+              number: true,
+              floor: true,
+              status: true,
+              property: PROPERTY,
+            },
+            orderBy: [{ number: 'asc' }],
+            take: LIMIT,
+          }),
+      !canView(user, 'tenants')
+        ? none
+        : this.prisma.tenant.findMany({
+            where: this.tenants.searchScope(user, q),
+            select: { id: true, fullName: true, phone: true, status: true },
+            orderBy: { fullName: 'asc' },
+            take: LIMIT,
+          }),
+      !canView(user, 'contracts')
+        ? none
+        : this.prisma.contract.findMany({
+            where: { room: inScope, number: text },
+            select: {
+              id: true,
+              number: true,
+              status: true,
+              tenant: { select: { fullName: true } },
+              room: { select: { number: true, property: PROPERTY } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: LIMIT,
+          }),
+      !canView(user, 'billing')
+        ? none
+        : this.prisma.invoice.findMany({
+            where: {
+              contract: { room: inScope },
+              OR: [{ number: text }, { receiptNo: text }],
+            },
+            select: {
+              id: true,
+              number: true,
+              status: true,
+              total: true,
+              contract: {
+                select: {
+                  tenant: { select: { fullName: true } },
+                  room: { select: { number: true } },
+                },
+              },
+            },
+            orderBy: { dueDate: 'desc' },
+            take: LIMIT,
+          }),
     ]);
     return {
       q,

@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -120,6 +121,19 @@ export class TicketQueryDto extends ListQueryDto {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   mine?: boolean;
+}
+
+/** KPI penyelesaian tugas per petugas; periode bulan WIB (default bulan berjalan). */
+export class TicketKpiQueryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  property?: string;
+
+  @ApiPropertyOptional({ example: '2026-12' })
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Format periode YYYY-MM.' })
+  month?: string;
 }
 
 export class TicketSummaryQueryDto {

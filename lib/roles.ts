@@ -5,7 +5,7 @@ export type RoleId = 'superadmin' | 'owner' | 'staff' | 'custom' | 'tenant';
 export type Perm =
   | 'property.manage' | 'room.status' | 'room.price' | 'tenant.create' | 'tenant.blacklist' | 'tenant.blacklist.request'
   | 'booking.create' | 'checkin' | 'payment.verify' | 'payment.cancel' | 'payment.cancel.request' | 'approve'
-  | 'report.revenue' | 'users.manage' | 'audit.view' | 'room.create' | 'ticket.handle';
+  | 'report.revenue' | 'users.manage' | 'audit.view' | 'room.create' | 'ticket.handle' | 'ticket.assign';
 export type IconName = 'home' | 'bed' | 'user' | 'bill' | 'more' | 'check' | 'chart' | 'doc' | 'key' | 'tool';
 
 /** Badge menu: angka diambil dari API (GET /dashboard/badges), bukan angka tetap. */
@@ -23,13 +23,13 @@ export interface RoleDef {
 }
 
 /** Semua izin staff (dipakai untuk staff penuh di satu properti). */
-export const STAFF_FULL: Perm[] = ['room.status', 'room.create', 'tenant.create', 'tenant.blacklist.request', 'booking.create', 'checkin', 'payment.verify', 'payment.cancel.request', 'ticket.handle'];
+export const STAFF_FULL: Perm[] = ['room.status', 'room.create', 'tenant.create', 'tenant.blacklist.request', 'booking.create', 'checkin', 'payment.verify', 'payment.cancel.request', 'ticket.handle', 'ticket.assign'];
 
 /** Label izin staff untuk layar Pengguna & Akses. */
 export const STAFF_PERM_LABELS: { perm: Perm; label: string }[] = [
   { perm: 'room.status', label: 'Ubah status kamar' }, { perm: 'room.create', label: 'Tambah kamar' }, { perm: 'tenant.create', label: 'Daftar tenant' },
   { perm: 'booking.create', label: 'Booking & kontrak' }, { perm: 'checkin', label: 'Check-in / out' }, { perm: 'payment.verify', label: 'Verifikasi bayar' },
-  { perm: 'ticket.handle', label: 'Tangani keluhan' }, { perm: 'tenant.blacklist.request', label: 'Ajukan blacklist' }, { perm: 'payment.cancel.request', label: 'Ajukan batal invoice' },
+  { perm: 'ticket.handle', label: 'Tangani keluhan' }, { perm: 'ticket.assign', label: 'Tugaskan & lihat semua keluhan' }, { perm: 'tenant.blacklist.request', label: 'Ajukan blacklist' }, { perm: 'payment.cancel.request', label: 'Ajukan batal invoice' },
 ];
 
 export const ROLES: Record<RoleId, RoleDef> = {
@@ -50,7 +50,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
       { href: '/dashboard', label: 'Beranda', icon: 'home' }, { href: '/kamar', label: 'Kamar', icon: 'bed' }, { href: '/tagihan', label: 'Tagihan', icon: 'bill' },
       { href: '/persetujuan', label: 'Approval', icon: 'check' }, { href: '/menu', label: 'Lainnya', icon: 'more' },
     ],
-    perms: ['property.manage', 'room.status', 'room.price', 'tenant.create', 'tenant.blacklist', 'booking.create', 'checkin', 'payment.verify', 'payment.cancel', 'approve', 'report.revenue', 'users.manage', 'audit.view', 'room.create', 'ticket.handle'],
+    perms: ['property.manage', 'room.status', 'room.price', 'tenant.create', 'tenant.blacklist', 'booking.create', 'checkin', 'payment.verify', 'payment.cancel', 'approve', 'report.revenue', 'users.manage', 'audit.view', 'room.create', 'ticket.handle', 'ticket.assign'],
   },
   owner: {
     id: 'owner', label: 'Owner', user: 'Rina Susanti', initials: 'RS', title: 'Owner · semua properti', email: 'rina@antasena.id',
@@ -86,7 +86,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     ],
     perms: STAFF_FULL,
   },
-  // Menu peran kustom disaring dari izin pengguna saat login (lihat customNav).
+  // Menu peran kustom disaring dari izin pengguna saat login (lihat navFor).
   custom: {
     id: 'custom', label: 'Peran kustom', user: '', initials: '', title: 'Semua properti', email: '',
     scope: [], home: '/dashboard', summary: 'Peran buatan Super Admin; menu mengikuti izin perannya.',
@@ -120,30 +120,60 @@ export const ROLE_OF: Record<ApiRole, RoleId> = { SUPERADMIN: 'superadmin', OWNE
 /** Sesi yang sudah diverifikasi (klaim JWT). Penugasan memakai kode properti (BGR/CLD). */
 export interface SessionInfo { uid?: string; role: RoleId; name: string; email?: string; assign: Assignment[]; /** Nama peran, mis. "Finance". */ roleName?: string; /** Izin peran global. */ global?: Perm[]; }
 
-/** Menu lengkap; peran kustom global hanya melihat yang izinnya dimiliki. */
-const FULL_NAV: { name: string; items: (NavItem & { need?: Perm })[] }[] = [
+/**
+ * Izin yang membuka setiap menu (cukup salah satu). Menu tanpa entri (Dashboard) selalu tampil.
+ * Dipakai untuk peran yang menunya mengikuti izin: staff/peran per properti dan peran kustom global.
+ * Selaras dengan hak lihat data di backend (backend/src/auth/view-access.ts).
+ */
+const NAV_NEED: Record<string, Perm[]> = {
+  '/properti': ['property.manage'],
+  '/kamar': ['room.create', 'room.status', 'room.price'],
+  '/tenant': ['tenant.create', 'tenant.blacklist', 'tenant.blacklist.request'],
+  '/booking': ['booking.create'],
+  '/checkin': ['checkin'],
+  '/tagihan': ['payment.verify', 'payment.cancel', 'payment.cancel.request', 'approve'],
+  '/keluhan': ['ticket.handle'],
+  '/persetujuan': ['approve'],
+  '/laporan': ['report.revenue', 'payment.verify', 'payment.cancel', 'payment.cancel.request'],
+  '/audit': ['audit.view'],
+  '/pengaturan': ['users.manage'],
+};
+
+const navAllowed = (href: string, perms: Perm[]) => !NAV_NEED[href] || NAV_NEED[href]!.some((p) => perms.includes(p));
+
+/** Menu lengkap untuk peran kustom global. */
+const FULL_NAV: { name: string; items: NavItem[] }[] = [
   { name: 'Utama', items: [
     { href: '/dashboard', label: 'Dashboard' }, { href: '/properti', label: 'Properti' }, { href: '/kamar', label: 'Kamar' }, { href: '/tenant', label: 'Tenant' },
-    { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' }, { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections', need: 'checkin' },
+    { href: '/booking', label: 'Booking & Kontrak', badge: 'bookings' }, { href: '/checkin', label: 'Check-in / Check-out', badge: 'inspections' },
     { href: '/tagihan', label: 'Tagihan & Pembayaran', badge: 'payments' }, { href: '/keluhan', label: 'Keluhan penghuni', badge: 'tickets' },
   ] },
   { name: 'Kontrol & Sistem', items: [
-    { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals', need: 'approve' }, { href: '/laporan', label: 'Laporan' },
-    { href: '/audit', label: 'Audit Log', need: 'audit.view' }, { href: '/pengaturan', label: 'Pengguna & Akses', need: 'users.manage' },
+    { href: '/persetujuan', label: 'Persetujuan', badge: 'approvals' }, { href: '/laporan', label: 'Laporan' },
+    { href: '/audit', label: 'Audit Log' }, { href: '/pengaturan', label: 'Pengguna & Akses' },
   ] },
 ];
 
-function customNav(perms: Perm[]): Pick<RoleDef, 'nav' | 'mobile'> {
-  const nav = FULL_NAV
-    .map((g) => ({ name: g.name, items: g.items.filter((i) => !i.need || perms.includes(i.need)).map(({ need: _need, ...i }) => i) }))
+/** Kandidat menu bawah (ponsel), urut prioritas; diambil 4 pertama yang diizinkan + Lainnya. */
+const MOBILE_CANDIDATES: RoleDef['mobile'] = [
+  { href: '/dashboard', label: 'Beranda', icon: 'home' },
+  { href: '/keluhan', label: 'Keluhan', icon: 'tool' },
+  { href: '/tagihan', label: 'Tagihan', icon: 'bill' },
+  { href: '/persetujuan', label: 'Approval', icon: 'check' },
+  { href: '/kamar', label: 'Kamar', icon: 'bed' },
+  { href: '/booking', label: 'Booking', icon: 'doc' },
+  { href: '/tenant', label: 'Tenant', icon: 'user' },
+  { href: '/checkin', label: 'Check-in', icon: 'key' },
+  { href: '/laporan', label: 'Laporan', icon: 'chart' },
+];
+
+/** Saring menu sesuai izin; menu bawah ikut menu yang tersisa. */
+function navFor(base: RoleDef['nav'], perms: Perm[]): Pick<RoleDef, 'nav' | 'mobile'> {
+  const nav = base
+    .map((g) => ({ name: g.name, items: g.items.filter((i) => navAllowed(i.href, perms)) }))
     .filter((g) => g.items.length);
-  const mobile: RoleDef['mobile'] = [
-    { href: '/dashboard', label: 'Beranda', icon: 'home' },
-    { href: '/tagihan', label: 'Tagihan', icon: 'bill' },
-    perms.includes('approve') ? { href: '/persetujuan', label: 'Approval', icon: 'check' } : { href: '/laporan', label: 'Laporan', icon: 'chart' },
-    { href: '/kamar', label: 'Kamar', icon: 'bed' },
-    { href: '/menu', label: 'Lainnya', icon: 'more' },
-  ];
+  const hrefs = new Set(nav.flatMap((g) => g.items.map((i) => i.href)));
+  const mobile = [...MOBILE_CANDIDATES.filter((m) => hrefs.has(m.href)).slice(0, 4), { href: '/menu', label: 'Lainnya', icon: 'more' as const }];
   return { nav, mobile };
 }
 
@@ -159,7 +189,9 @@ export function defFromSession(s: SessionInfo): RoleDef {
     ? `${roleName} · ${s.assign.map((a) => PROPERTY_SHORT[a.propertyId] ?? a.propertyId).join(' & ') || 'belum ditugaskan'}`
     : s.role === 'custom' ? `${roleName} · semua properti` : base.title;
   const perms = s.global ?? [...new Set(s.assign.flatMap((a) => a.perms))];
-  const extra = s.role === 'custom' ? { ...customNav(perms), label: roleName, perms } : {};
+  // Staff/peran per properti dan peran kustom: menu hanya yang izinnya dimiliki.
+  const extra = s.role === 'custom' ? { ...navFor(FULL_NAV, perms), label: roleName, perms }
+    : s.role === 'staff' ? { ...navFor(base.nav, perms), perms } : {};
   return { ...base, ...extra, uid: s.uid, user: s.name, initials: initialsOf(s.name), title, email: s.email ?? '', assign: s.assign, global: s.global, scope: s.assign.map((a) => a.propertyId) };
 }
 
